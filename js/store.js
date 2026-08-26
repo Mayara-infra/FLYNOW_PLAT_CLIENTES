@@ -178,6 +178,9 @@ const Store = {
       itens: itensPorFicha[f.id] || [],
       custosAdicionais: { embalagem: Number(f.embalagem)||0, frete: Number(f.frete)||0, taxas: Number(f.taxas_extra)||0, outros: Number(f.outros_custos)||0 },
       precoAtual: f.preco_atual==null ? null : Number(f.preco_atual),
+      // Etapa 7.3 — preço de compra, só relevante para tipo_produto=revenda
+      // (lucro automático = precoAtual − precoCompra, ver Calc.lucroRevenda).
+      precoCompra: f.preco_compra==null ? null : Number(f.preco_compra),
       margemDesejadaPct: f.margem_desejada_pct==null ? 30 : Number(f.margem_desejada_pct),
       volumeVendidoMensal: f.volume_vendido_mensal==null ? null : Number(f.volume_vendido_mensal),
       avisoCustoAlterado: !!f.aviso_custo_alterado,
@@ -489,7 +492,9 @@ const Store = {
       unidadeVenda: dados.unidadeVenda || '1 unidade',
       itens: [],
       custosAdicionais: { embalagem:0, frete:0, taxas:0, outros:0 },
-      precoAtual: null,
+      precoAtual: dados.precoAtual ?? null,
+      // Etapa 7.3 — preço de compra (só usado quando tipoProduto=revenda).
+      precoCompra: dados.precoCompra ?? null,
       margemDesejadaPct: dados.margemDesejadaPct ?? 30,
       volumeVendidoMensal: null,
       avisoCustoAlterado: false,
@@ -512,7 +517,8 @@ const Store = {
       embalagem: 0, frete: 0, taxas_extra: 0, outros_custos: 0, aviso_custo_alterado: false,
       codigo: ficha.codigo, fornecedor: ficha.fornecedor,
       estoque_qtd: ficha.estoqueQtd, estoque_repor_em: ficha.estoqueReporEm,
-      tipo_produto: ficha.tipoProduto, estoque_minimo: ficha.estoqueMinimo, estoque_maximo: ficha.estoqueMaximo
+      tipo_produto: ficha.tipoProduto, estoque_minimo: ficha.estoqueMinimo, estoque_maximo: ficha.estoqueMaximo,
+      preco_atual: ficha.precoAtual, preco_compra: ficha.precoCompra
     }), `ficha técnica "${ficha.nome}"`);
     return ficha;
   },
@@ -530,6 +536,7 @@ const Store = {
     if('categoria' in dados) patch.categoria = ficha.categoria;
     if('unidadeVenda' in dados) patch.unidade_venda = ficha.unidadeVenda;
     if('precoAtual' in dados) patch.preco_atual = ficha.precoAtual;
+    if('precoCompra' in dados) patch.preco_compra = ficha.precoCompra;
     if('margemDesejadaPct' in dados) patch.margem_desejada_pct = ficha.margemDesejadaPct;
     if('volumeVendidoMensal' in dados) patch.volume_vendido_mensal = ficha.volumeVendidoMensal;
     if('avisoCustoAlterado' in dados) patch.aviso_custo_alterado = ficha.avisoCustoAlterado;

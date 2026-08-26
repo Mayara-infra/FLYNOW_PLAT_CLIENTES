@@ -395,3 +395,33 @@ No SQL Editor do seu Supabase, rode `sql/011_etapa7_cadastro_produtos_insumos.sq
 ### 11.5 Próximos passos
 
 Com sua validação desta etapa, sigo para a **Etapa 7.3 (Entrada e saída de estoque)** — o formulário único de "Nova Entrada" com desconto/acréscimo automático de saldo, seguindo a ordem de implementação combinada.
+
+## 12. Etapa 7.3 (parte 1) — Estoque exclusivo + preço de compra/venda/lucro automático
+
+Depois da 7.2, você pediu ajustes adicionais nas telas de Estoque, Precificação, Caixinhas e Dashboard (ver `FLYNOW GESTÃO - Etapa 7 Ajustes` no seu Project, com a análise completa e as decisões que você confirmou). Esta é a primeira parte, que você aprovou para começar: um grupo de menu exclusivo para Estoque, e os campos de preço de compra/venda/lucro automático nos produtos de revenda. As próximas partes (Nova Entrada única, sinalização verde/vermelho + lista de compras, precificação por markup, caixinhas editáveis, Caixa Geral) seguem uma de cada vez, com sua validação entre elas.
+
+### 12.1 O que rodar
+
+No SQL Editor do seu Supabase, rode `sql/012_etapa7_produtos_revenda_preco_compra.sql`. Depois suba os arquivos `.js` alterados (lista abaixo) no GitHub — o Vercel publica sozinho.
+
+### 12.2 O que mudou
+
+- **Menu lateral:** "Insumos" e "Produtos" (antes "Fichas Técnicas") saíram de dentro do grupo "Precificação" e agora têm um grupo próprio, **"Estoque"** — exatamente o que você apontou que estava faltando. O grupo "Precificação" continua com Serviços, Taxas, Precificação e Simulador.
+- **Produtos do tipo Revenda** (comprado pronto, sem receita) ganharam dois campos novos: **Preço de compra** e **Preço de venda** (esse já existia, era o antigo "preço atual" usado em Vendas — não duplicamos o dado). O **Lucro** aparece automaticamente (venda − compra), tanto em R$ quanto em % — e essa porcentagem já é calculada **sobre o custo** (markup), como você pediu, não sobre o preço de venda. Produtos do tipo Fabricado continuam sem esses campos, porque o custo deles vem da ficha técnica (insumos), não de uma compra.
+- Esses campos aparecem no cadastro de produto novo, na edição, na listagem (coluna "Lucro") e no detalhe do produto (seção "Compra e venda") — sempre escondidos automaticamente quando o produto é do tipo Fabricado, para não confundir.
+
+### 12.3 Testes realizados
+
+- **Automatizado, em Node** (`tests/test-etapa7-3-produtos-revenda.js`, 15 checks): a fórmula de lucro (R$ e % sobre o custo), incluindo os casos de dado faltando, compra igual a zero (sem dividir por zero) e lucro negativo (venda abaixo do custo — o sistema não esconde isso); e o cadastro/edição de produto persistindo os campos novos sem apagar o que já existia.
+- **Automatizado, num navegador real** (`tests/test-etapa7-3-estoque-render.js`, 17 checks): o grupo "Estoque" aparecendo no menu com exatamente Produtos e Insumos dentro; a coluna Lucro na listagem (calculada para revenda, travessão para fabricado); o formulário de novo produto e o de editar mostrando/escondendo os campos de compra e venda conforme o tipo escolhido; e o detalhe do produto mostrando (ou não) a seção "Compra e venda" corretamente.
+- **Regressão completa**: os 12 arquivos de teste das Etapas 1 a 7.2 rodados de novo depois da mudança de menu — todos passando, confirmando que mover Produtos/Insumos de grupo não quebrou nenhuma badge, rota ou teste que dependia deles.
+
+### 12.4 Checklist para você validar na plataforma
+
+1. Veja se o menu lateral agora mostra um grupo "Estoque" com Produtos e Insumos.
+2. Cadastre (ou edite) um produto de Revenda com preço de compra e de venda, e confira se o lucro aparece certo na listagem e no detalhe do produto.
+3. Confirme que um produto Fabricado não mostra os campos de compra/venda em lugar nenhum.
+
+### 12.5 Próximos passos
+
+Com sua validação, sigo para o próximo bloco combinado: unificar "Nova Entrada" e "Nova Venda" num só formulário (item opcional, cliente, semana automática, taxas/desconto opcionais).

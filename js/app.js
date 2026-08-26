@@ -33,14 +33,21 @@ const NAV_GROUPS = [
     {rota:'clientes', label:'Clientes', ic:'🧑‍🤝‍🧑'},
     {rota:'caixinhas', label:'4 Caixinhas', ic:'🧰'}
   ]},
+  // Etapa 7.3 — grupo próprio de Estoque (antes "Insumos"/"Fichas Técnicas"
+  // estavam escondidos dentro de "Precificação", o que a usuária apontou
+  // como confuso: ela esperava uma aba exclusiva de controle de estoque).
+  // "Fichas Técnicas" virou "Produtos" no rótulo do menu (o nome interno
+  // da tela/rota "fichas" não mudou, só como aparece aqui).
+  { label: 'Estoque', items: [
+    {rota:'fichas', label:'Produtos', ic:'📦'},
+    {rota:'insumos', label:'Insumos', ic:'🧺'}
+  ]},
   { label: 'Cadastre seus custos', items: [
     {rota:'categorias', label:'Categorias', ic:'🏷️'},
     {rota:'custos-fixos', label:'Custos Fixos (Precificação)', ic:'🏢'},
     {rota:'planejado', label:'Planejado x Realizado', ic:'📈'}
   ]},
   { label: 'Precificação', items: [
-    {rota:'insumos', label:'Insumos', ic:'🧺'},
-    {rota:'fichas', label:'Fichas Técnicas', ic:'📋'},
     {rota:'servicos', label:'Serviços', ic:'🛠️'},
     {rota:'taxas', label:'Taxas e Despesas', ic:'٪'},
     {rota:'precificacao', label:'Precificação', ic:'💰'},
@@ -98,9 +105,9 @@ const ATENDENTE_NAV_GROUPS = [
     {rota:'entradas', label:'Entradas', ic:'💵'},
     {rota:'saidas', label:'Saídas', ic:'💸'}
   ]},
-  { label: 'Produtos', items: [
-    {rota:'insumos', label:'Insumos', ic:'🧺'},
-    {rota:'fichas', label:'Produtos', ic:'📋'}
+  { label: 'Estoque', items: [
+    {rota:'fichas', label:'Produtos', ic:'📦'},
+    {rota:'insumos', label:'Insumos', ic:'🧺'}
   ]}
 ];
 /** Rotas que o Atendente de caixa pode acessar — usado como reforço visual em App.render() (a proteção real é o RLS). */
@@ -116,7 +123,7 @@ const TITULOS = {
   'contratos':['Contratos','Contratos com parcelas — cada parcela recebida vira uma entrada financeira automaticamente'],
   'caixinhas':['4 Caixinhas','Operacional, Investimento, Reserva de Emergência e Pró-labore — divida a semana e acompanhe o saldo de cada uma'],
   'insumos':['Base de Insumos','Cadastre cada insumo uma única vez e use em quantas fichas técnicas precisar'],
-  'fichas':['Fichas Técnicas','Monte seus produtos a partir dos insumos já cadastrados'],
+  'fichas':['Produtos','Cadastre os produtos que você vende — revenda (comprado pronto) ou fabricado (com receita e insumos) — com estoque, preço e lucro'],
   'servicos':['Serviços','Cadastre serviços vendidos — sem insumo, sem estoque'],
   'custos-fixos':['Custos Fixos','Seus custos mensais que não variam com o volume de vendas'],
   'taxas':['Taxas e Despesas','Impostos, taxas de cartão, delivery, comissões e marketplace'],

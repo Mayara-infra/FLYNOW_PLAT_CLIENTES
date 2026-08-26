@@ -414,6 +414,24 @@ const Calc = {
   },
 
   /**
+   * Lucro automático de um produto de REVENDA (comprado pronto, sem
+   * receita): lucro = preço de venda − preço de compra. Não se aplica a
+   * produtos "fabricado" (o custo deles vem da ficha técnica/insumos,
+   * não de um "preço de compra"). % é sempre sobre o CUSTO (markup),
+   * conforme pedido — nunca sobre o preço de venda (isso seria margem,
+   * um conceito diferente, que o sistema também usa em outras telas).
+   * Retorna null nos campos que faltam, em vez de assumir zero.
+   */
+  lucroRevenda({precoCompra, precoVenda}){
+    const compra = (precoCompra==null || precoCompra==='') ? null : Number(precoCompra);
+    const venda = (precoVenda==null || precoVenda==='') ? null : Number(precoVenda);
+    if(compra==null || venda==null) return { lucroRS:null, lucroPctSobreCusto:null };
+    const lucroRS = venda - compra;
+    const lucroPctSobreCusto = compra>0 ? (lucroRS/compra)*100 : null;
+    return { lucroRS, lucroPctSobreCusto };
+  },
+
+  /**
    * Saldo inicial de um mês/ano = tudo que entrou menos tudo que saiu
    * ANTES do primeiro dia desse mês (saldo acumulado real até ali).
    * Nunca é um valor digitado ou estimado — é a soma de entradas e

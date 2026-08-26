@@ -29,19 +29,21 @@ function renderListaFichas(){
   card.innerHTML = `
     ${baixoEstoque.length>0 ? `<div class="note-box warn"><span class="icon">⚠️</span><span>${baixoEstoque.length} produto(s) no estoque mínimo ou abaixo dele: ${baixoEstoque.map(f=>escapeHtml(f.nome)).join(', ')}.</span></div>` : ''}
     <table class="data-table">
-      <thead><tr><th>Produto</th><th>Tipo</th><th>Código</th><th>Categoria</th><th class="num">Custo total</th><th class="num">Estoque</th><th></th><th></th></tr></thead>
+      <thead><tr><th>Produto</th><th>Tipo</th><th>Código</th><th>Categoria</th><th class="num">Custo total</th><th class="num">Lucro</th><th class="num">Estoque</th><th></th><th></th></tr></thead>
       <tbody>
         ${state.fichas.map(f=>{
           const c = Calc.calcularCustoFicha(f, insumosPorId);
           const minimo = f.estoqueMinimo ?? f.estoqueReporEm;
           const estoqueBaixo = f.estoqueQtd!=null && minimo!=null && f.estoqueQtd<=minimo;
+          const lucro = f.tipoProduto==='revenda' ? Calc.lucroRevenda({precoCompra:f.precoCompra, precoVenda:f.precoAtual}) : null;
           return `
           <tr style="cursor:pointer;" onclick="App.navigate('fichas','${f.id}')">
             <td data-label="Produto"><b>${escapeHtml(f.nome)}</b> ${f.avisoCustoAlterado?'<span class="badge badge-alerta">custo alterado</span>':''}${f.criadoPor?`<div class="small-muted" style="font-size:11.5px;">Cadastrado por: ${escapeHtml(Store.nomeUsuario(f.criadoPor))}</div>`:''}</td>
             <td data-label="Tipo">${badgeTipoProduto(f.tipoProduto)}</td>
             <td data-label="Código">${escapeHtml(f.codigo)||'<span class="small-muted">—</span>'}</td>
             <td data-label="Categoria"><span class="badge badge-neutro">${escapeHtml(f.categoria)}</span></td>
-            <td data-label="Custo total" class="num"><b>${fmtBRL(c.custoVariavelUnitario)}</b></td>
+            <td data-label="Custo total" class="num"><b>${f.tipoProduto==='revenda' ? (f.precoCompra!=null?fmtBRL(f.precoCompra):'—') : fmtBRL(c.custoVariavelUnitario)}</b></td>
+            <td data-label="Lucro" class="num">${lucro==null ? '<span class="small-muted">—</span>' : (lucro.lucroRS==null ? '<span class="small-muted">informe compra e venda</span>' : `${fmtBRL(lucro.lucroRS)}${lucro.lucroPctSobreCusto!=null?` <span class="small-muted">(${fmtPct(lucro.lucroPctSobreCusto)})</span>`:''}`)}</td>
             <td data-label="Estoque" class="num">${f.estoqueQtd!=null ? `${fmtNum(f.estoqueQtd,f.estoqueQtd%1?2:0)} ${estoqueBaixo?'<span class=\"badge badge-alerta\" title=\"No estoque mínimo ou abaixo\">baixo</span>':''}` : '<span class="small-muted">não controlado</span>'}</td>
             <td data-label="" style="text-align:right;" onclick="event.stopPropagation();"><button class="btn btn-secondary btn-sm" onclick="App.navigate('fichas','${f.id}')">Abrir</button></td>
             <td data-label="" style="text-align:right;" onclick="event.stopPropagation();"><button class="btn-icon" title="Excluir" onclick="excluirFicha('${f.id}')">🗑️</button></td>
@@ -72,11 +74,22 @@ function abrirFormNovaFicha(){
       </div>
       <div class="field">
         <label>Tipo de produto</label>
-        <select id="nf_tipoProduto">
+        <select id="nf_tipoProduto" onchange="_nfToggleCamposRevenda()">
           <option value="fabricado">Fabricado (tem receita, usa insumos)</option>
           <option value="revenda">Revenda (comprado pronto, sem receita)</option>
         </select>
         <span class="help">Pode mudar depois em "Editar dados do produto".</span>
+      </div>
+    </div>
+    <div class="form-grid" id="nf_camposRevenda" style="display:none;">
+      <div class="field">
+        <label>Preço de compra</label>
+        <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="nf_precoCompra" placeholder="0,00"></div>
+      </div>
+      <div class="field">
+        <label>Preço de venda</label>
+        <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="nf_precoVenda" placeholder="0,00"></div>
+        <span class="help">O lucro (venda − compra) é calculado automaticamente.</span>
       </div>
     </div>
     <div class="modal-actions">
@@ -86,12 +99,21 @@ function abrirFormNovaFicha(){
   `;
   Modal.openCustom(html);
 }
+/** Mostra os campos de preço de compra/venda só quando o tipo é "revenda" — produto fabricado tem custo vindo da ficha técnica, não de um preço de compra. */
+function _nfToggleCamposRevenda(){
+  const tipo = document.getElementById('nf_tipoProduto').value;
+  const box = document.getElementById('nf_camposRevenda');
+  if(box) box.style.display = tipo==='revenda' ? '' : 'none';
+}
 function salvarNovaFicha(){
   const nome = txtInput('nf_nome');
   if(!nome){ setErro('nf_nome', true); showToast('Informe o nome do produto.', 'erro'); return; }
+  const tipoProduto = document.getElementById('nf_tipoProduto').value;
   const ficha = Store.addFicha({
     nome, categoria: txtInput('nf_categoria')||'Outros', unidadeVenda: txtInput('nf_unidade')||'1 unidade',
-    tipoProduto: document.getElementById('nf_tipoProduto').value
+    tipoProduto,
+    precoCompra: tipoProduto==='revenda' ? (numInput('nf_precoCompra') || null) : null,
+    precoAtual: tipoProduto==='revenda' ? (numInput('nf_precoVenda') || null) : null
   });
   Modal.closeCustom();
   App.navigate('fichas', ficha.id);
@@ -139,7 +161,19 @@ function renderFichaDetalhe(root, id){
           <span>O custo deste produto mudou devido à alteração no preço de um ou mais insumos. <button class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="Store.confirmarRevisaoCusto('${ficha.id}');App.rerender();">Marcar como revisado</button></span>
         </div>` : ''}
 
-      <div class="card-header" style="margin-top:6px;"><h2 style="font-size:15px;">Insumos deste produto</h2><div class="actions"><button class="btn btn-primary btn-sm" onclick="abrirAdicionarInsumoFicha('${ficha.id}')">+ Adicionar insumo</button></div></div>
+      ${ficha.tipoProduto==='revenda' ? (()=>{
+        const lucro = Calc.lucroRevenda({precoCompra: ficha.precoCompra, precoVenda: ficha.precoAtual});
+        return `
+      <div class="card-header" style="margin-top:6px;"><h2 style="font-size:15px;">Compra e venda</h2></div>
+      <div class="result-grid">
+        <div class="kpi-tile"><div class="lbl">Preço de compra</div><div class="val">${ficha.precoCompra!=null?fmtBRL(ficha.precoCompra):'—'}</div></div>
+        <div class="kpi-tile"><div class="lbl">Preço de venda</div><div class="val">${ficha.precoAtual!=null?fmtBRL(ficha.precoAtual):'—'}</div></div>
+        <div class="kpi-tile highlight"><div class="lbl">Lucro (automático)</div><div class="val">${lucro.lucroRS!=null?fmtBRL(lucro.lucroRS):'—'}</div>${lucro.lucroPctSobreCusto!=null?`<div class="sub">${fmtPct(lucro.lucroPctSobreCusto)} sobre o custo</div>`:''}</div>
+      </div>
+      ${(ficha.precoCompra==null || ficha.precoAtual==null) ? `<p class="small-muted" style="margin-top:6px;">Preencha preço de compra e de venda em "Editar dados do produto" para ver o lucro calculado.</p>` : ''}
+      `;})() : ''}
+
+      <div class="card-header" style="margin-top:20px;"><h2 style="font-size:15px;">Insumos deste produto</h2><div class="actions"><button class="btn btn-primary btn-sm" onclick="abrirAdicionarInsumoFicha('${ficha.id}')">+ Adicionar insumo</button></div></div>
       ${ficha.tipoProduto==='revenda' ? `<div class="note-box info"><span class="icon">ℹ️</span><span>Este produto está marcado como "Revenda" — normalmente não tem insumos, porque já é comprado pronto. Se ele na verdade for fabricado com receita, mude o tipo em "Editar dados do produto".</span></div>` : ''}
 
       ${ficha.itens.length===0 ? `<p class="small-muted">Nenhum insumo adicionado ainda.</p>` : `
@@ -212,11 +246,24 @@ function abrirEditarFicha(id){
       <div class="field"><label>Fornecedor <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label><input type="text" id="ef_fornecedor" value="${escapeHtml(ficha.fornecedor||'')}"></div>
       <div class="field">
         <label>Tipo de produto</label>
-        <select id="ef_tipoProduto">
+        <select id="ef_tipoProduto" onchange="_efToggleCamposRevenda()">
           <option value="fabricado" ${ficha.tipoProduto!=='revenda'?'selected':''}>Fabricado (tem receita, usa insumos)</option>
           <option value="revenda" ${ficha.tipoProduto==='revenda'?'selected':''}>Revenda (comprado pronto, sem receita)</option>
         </select>
       </div>
+    </div>
+    <div class="form-grid" id="ef_camposRevenda" style="${ficha.tipoProduto==='revenda'?'':'display:none;'}">
+      <div class="field">
+        <label>Preço de compra</label>
+        <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="ef_precoCompra" value="${ficha.precoCompra??''}" placeholder="0,00"></div>
+      </div>
+      <div class="field">
+        <label>Preço de venda</label>
+        <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="ef_precoVenda" value="${ficha.precoAtual??''}" placeholder="0,00"></div>
+        <span class="help">O lucro (venda − compra) é calculado automaticamente.</span>
+      </div>
+    </div>
+    <div class="form-grid">
       <div class="field">
         <label>Estoque atual <span style="font-weight:400;color:var(--texto-fraco)">(opcional — deixe vazio para não controlar estoque)</span></label>
         <input type="number" step="0.01" id="ef_estoque" value="${ficha.estoqueQtd??''}" placeholder="Ex: 20">
@@ -239,6 +286,12 @@ function abrirEditarFicha(id){
   `;
   Modal.openCustom(html);
 }
+/** Mostra os campos de preço de compra/venda só quando o tipo é "revenda" — mesma lógica do form de criação. */
+function _efToggleCamposRevenda(){
+  const tipo = document.getElementById('ef_tipoProduto').value;
+  const box = document.getElementById('ef_camposRevenda');
+  if(box) box.style.display = tipo==='revenda' ? '' : 'none';
+}
 function salvarEdicaoFicha(id){
   const nome = txtInput('ef_nome');
   if(!nome){ showToast('Informe o nome do produto.', 'erro'); return; }
@@ -246,6 +299,8 @@ function salvarEdicaoFicha(id){
   const estoque = document.getElementById('ef_estoque').value;
   const estoqueMinimo = document.getElementById('ef_estoqueMinimo').value;
   const estoqueMaximo = document.getElementById('ef_estoqueMaximo').value;
+  const precoCompra = document.getElementById('ef_precoCompra').value;
+  const precoVenda = document.getElementById('ef_precoVenda').value;
   Store.updateFicha(id, {
     nome, categoria: txtInput('ef_categoria')||'Outros', unidadeVenda: txtInput('ef_unidade')||'1 unidade',
     volumeVendidoMensal: volume==='' ? null : parseFloat(volume),
@@ -253,7 +308,9 @@ function salvarEdicaoFicha(id){
     tipoProduto: document.getElementById('ef_tipoProduto').value,
     estoqueQtd: estoque==='' ? null : parseFloat(estoque),
     estoqueMinimo: estoqueMinimo==='' ? null : parseFloat(estoqueMinimo),
-    estoqueMaximo: estoqueMaximo==='' ? null : parseFloat(estoqueMaximo)
+    estoqueMaximo: estoqueMaximo==='' ? null : parseFloat(estoqueMaximo),
+    precoCompra: precoCompra==='' ? null : parseFloat(precoCompra),
+    precoAtual: precoVenda==='' ? null : parseFloat(precoVenda)
   });
   Modal.closeCustom();
   App.rerender();
