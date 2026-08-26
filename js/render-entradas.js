@@ -49,8 +49,7 @@ function renderEntradas(root){
         <input type="number" id="ent_filtroAno" value="${ano}" onchange="mudarFiltroEntradas()">
       </div>
       <div class="actions" style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn btn-secondary" onclick="abrirFormVenda()">🧾 + Nova venda</button>
-        <button class="btn btn-primary" onclick="abrirFormEntrada()">+ Nova entrada simples</button>
+        <button class="btn btn-primary" onclick="abrirFormLancamento()">+ Nova entrada</button>
       </div>
     </div>
 
@@ -64,17 +63,27 @@ function renderEntradas(root){
 
     <div class="card">
       ${categorias.length===0 ? `<div class="note-box info"><span class="icon">ℹ️</span><span>Você ainda não tem categorias de entrada cadastradas. <a href="#" onclick="App.navigate('categorias');return false;">Cadastre em Categorias</a> antes (ou cadastre a entrada sem categoria e organize depois).</span></div>` : ''}
-      ${doMes.length===0 ? `<div class="empty-state"><div class="ic">💵</div><h3>Nenhuma entrada neste período</h3><button class="btn btn-primary" onclick="abrirFormEntrada()">+ Nova entrada</button></div>` : `
+      ${doMes.length===0 ? `<div class="empty-state"><div class="ic">💵</div><h3>Nenhuma entrada neste período</h3><button class="btn btn-primary" onclick="abrirFormLancamento()">+ Nova entrada</button></div>` : `
       <table class="data-table">
-        <thead><tr><th>Data</th><th>Categoria</th><th>Descrição</th><th>Forma de pagamento</th><th class="num">Valor</th><th></th></tr></thead>
+        <thead><tr><th>Data</th><th>Semana</th><th>Categoria</th><th>Item</th><th class="num">Qtd</th><th>Cliente</th><th>Forma de pagamento</th><th class="num">Valor</th><th></th></tr></thead>
         <tbody>
           ${doMes.map(e=>{
             const cat = state.categorias.find(c=>c.id===e.categoriaId);
+            // Se esta entrada veio de uma venda com um único item, mostramos qual produto foi
+            // e a quantidade — do jeito que a usuária pediu para ver na listagem ("O que foi vendido").
+            const venda = e.vendaId ? state.vendas.find(v=>v.id===e.vendaId) : null;
+            const itemVenda = venda && venda.itens && venda.itens.length===1 ? venda.itens[0] : null;
+            const fichaItem = itemVenda && itemVenda.tipo==='produto' ? state.fichas.find(f=>f.id===itemVenda.fichaId) : null;
+            const servicoItem = itemVenda && itemVenda.tipo==='servico' ? state.servicos.find(s=>s.id===itemVenda.servicoId) : null;
+            const nomeItem = fichaItem ? fichaItem.nome : (servicoItem ? servicoItem.nome : null);
             return `
             <tr>
               <td data-label="Data">${fmtData(e.data+'T00:00:00')}</td>
+              <td data-label="Semana">${Calc.semanaDoAno(e.data) ?? '—'}</td>
               <td data-label="Categoria">${cat?`<span class="badge badge-verde">${escapeHtml(cat.nome)}</span>`:'<span class="small-muted">—</span>'}</td>
-              <td data-label="Descrição">${escapeHtml(e.descricao)||'—'}${e.clienteNome?`<div class="small-muted" style="font-size:11.5px;">Cliente: ${escapeHtml(e.clienteNome)}</div>`:''}${e.criadoPor?`<div class="small-muted" style="font-size:11.5px;">Lançado por: ${escapeHtml(Store.nomeUsuario(e.criadoPor))}</div>`:''}${e.vendaId?`<div style="margin-top:4px;"><span class="badge badge-info" title="Esta entrada foi gerada por uma venda registrada nesta mesma tela">🧾 venda</span></div>`:''}${e.contratoId?`<div style="margin-top:4px;"><span class="badge badge-info" style="cursor:pointer;" onclick="App.navigate('contratos')" title="Esta entrada foi gerada por um contrato — ir para Contratos">📄 contrato</span></div>`:''}</td>
+              <td data-label="Item">${nomeItem?escapeHtml(nomeItem):(escapeHtml(e.descricao)||'<span class="small-muted">—</span>')}${e.contratoId?`<div style="margin-top:4px;"><span class="badge badge-info" style="cursor:pointer;" onclick="App.navigate('contratos')" title="Esta entrada foi gerada por um contrato — ir para Contratos">📄 contrato</span></div>`:''}</td>
+              <td data-label="Qtd" class="num">${itemVenda?fmtNum(itemVenda.quantidade, itemVenda.quantidade%1?2:0):'—'}</td>
+              <td data-label="Cliente">${escapeHtml(e.clienteNome)||'<span class="small-muted">—</span>'}${e.criadoPor?`<div class="small-muted" style="font-size:11.5px;">Lançado por: ${escapeHtml(Store.nomeUsuario(e.criadoPor))}</div>`:''}</td>
               <td data-label="Forma de pagamento">${escapeHtml(e.formaPagamento)||'—'}</td>
               <td data-label="Valor" class="num"><b>${fmtBRL(e.valor)}</b></td>
               <td data-label="" style="text-align:right;">

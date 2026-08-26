@@ -146,25 +146,29 @@ const path = require('path');
   check('Form de editar insumo pré-preenche o estoque mínimo cadastrado', await page.evaluate(() => document.getElementById('fi_estoqueMinimo').value === '5'));
   await page.click('button.modal-close');
 
-  /* ============ Vendas — busca no seletor de produto/serviço ============ */
+  /* ============ Nova entrada (unificada) — busca no seletor de item ============
+     Nota (Ajuste pós-7.2): o antigo botão "Nova venda" (abrirFormVenda) não é mais
+     usado na tela de Entradas — foi substituído pelo form único "+ Nova entrada"
+     (abrirFormLancamento). O comportamento de busca/filtro no seletor de produto
+     é o mesmo de antes, só que agora no campo #lc_item. */
   await page.evaluate(() => { location.hash = '#/entradas'; });
   await page.waitForTimeout(150);
-  await page.click('button[onclick="abrirFormVenda()"]');
+  await page.click('button[onclick="abrirFormLancamento()"]');
   await page.waitForTimeout(150);
-  check('Form de nova venda tem o campo de busca do item', await page.evaluate(() => !!document.querySelector('.busca-mini')));
-  check('Antes de buscar, as 3 fichas aparecem como opção', await page.evaluate(() => document.querySelectorAll('#vendaSelectItem_0 option').length === 3));
+  check('Form de nova entrada tem o campo de busca do item', await page.evaluate(() => !!document.querySelector('.busca-mini')));
+  check('Antes de buscar, as 3 fichas aparecem como opção (+ "nenhum produto")', await page.evaluate(() => document.querySelectorAll('#lc_item option').length === 4));
 
   await page.fill('.busca-mini', 'coca');
   await page.waitForTimeout(100);
-  check('Busca "coca" esconde as opções que não combinam', await page.evaluate(() => {
-    const opcoes = [...document.querySelectorAll('#vendaSelectItem_0 option')];
-    const visiveis = opcoes.filter(o=>o.style.display!=='none');
+  check('Busca "coca" esconde as opções que não combinam (mantém só Coca-Cola)', await page.evaluate(() => {
+    const opcoes = [...document.querySelectorAll('#lc_item option')];
+    const visiveis = opcoes.filter(o=>o.style.display!=='none' && o.value!=='');
     return visiveis.length===1 && visiveis[0].value==='ficha-coca';
   }));
 
-  await page.selectOption('#vendaSelectItem_0', 'ficha-coca');
+  await page.selectOption('#lc_item', 'ficha-coca');
   await page.waitForTimeout(100);
-  check('Selecionar a opção filtrada funciona normalmente (troca o item da venda)', await page.evaluate(() => window._vendaItens[0].fichaId === 'ficha-coca'));
+  check('Selecionar a opção filtrada funciona normalmente (troca o item selecionado)', await page.evaluate(() => document.getElementById('lc_item').value === 'ficha-coca'));
   await page.click('button.modal-close');
 
   /* ============ Usuários — rótulo "Colaborador" + campo Função ============ */

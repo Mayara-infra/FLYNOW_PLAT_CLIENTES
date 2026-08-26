@@ -425,3 +425,36 @@ No SQL Editor do seu Supabase, rode `sql/012_etapa7_produtos_revenda_preco_compr
 ### 12.5 Próximos passos
 
 Com sua validação, sigo para o próximo bloco combinado: unificar "Nova Entrada" e "Nova Venda" num só formulário (item opcional, cliente, semana automática, taxas/desconto opcionais).
+
+## 13. Etapa 7 Ajustes, parte 2 — "Nova entrada" única
+
+Você reforçou o pedido (mostrando sua planilha de referência: Data, Semana, Categoria, O que foi vendido, Quantidade, Cliente, Descrição, Valor, Pagamento, Taxas) de ter uma única forma de lançar uma entrada, no lugar dos dois botões separados "Nova venda" e "Nova entrada simples". Esta parte entrega exatamente isso.
+
+### 13.1 O que rodar
+
+No SQL Editor do seu Supabase, rode `sql/013_etapa7_entrada_unica.sql`. Depois suba os arquivos `.js` alterados no GitHub — o Vercel publica sozinho.
+
+### 13.2 O que mudou
+
+- A tela de Entradas agora tem **um único botão: "+ Nova entrada"**. Os antigos "🧾 + Nova venda" e "+ Nova entrada simples" saíram — o "Registrar uma venda" do Dashboard também foi atualizado para abrir o mesmo formulário novo.
+- O formulário novo tem: **Data** (hoje, editável), **Semana** (calculada sozinha a partir da data — só o número, do jeito que você já usava na sua planilha), **Categoria**, **"O que foi vendido"** (busca/seleciona um produto já cadastrado — opcional, pode deixar em branco para um recebimento sem produto vinculado, como um aporte), **Quantidade** e **Status** (aparecem só quando um produto é escolhido), **Cliente** (digitado livremente, sem precisar cadastrar cliente antes), **Descrição**, **Valor** (calculado sozinho como preço de venda × quantidade, menos o desconto informado — mas sempre editável depois, à mão), **Forma de pagamento**, **Taxas** (opcional) e **Desconto** (opcional).
+- **Quando um produto é escolhido**: o lançamento continua virando uma Venda por trás (mesmo motor de sempre) — por isso o estoque é baixado automaticamente e os indicadores de nº de vendas/ticket médio/produtos mais vendidos continuam corretos, exatamente como já era.
+- **Quando nenhum produto é escolhido**: vira uma Entrada simples, sem efeito nenhum no estoque.
+- A listagem de Entradas ganhou as colunas **Semana**, **Item** e **Qtd** (além das que já existiam), para você ver de relance o que foi lançado — igual à sua planilha.
+- "Taxas" é só informativo (não muda o valor lançado, é uma lembrança de quanto foi cobrado de taxa da maquininha, por exemplo). "Desconto" já deve estar refletido no campo Valor final — fica guardado à parte só de lembrete.
+
+### 13.3 Testes realizados
+
+- **Automatizado, em Node** (`tests/test-etapa7-3-entrada-unica-store.js`, 27 checks): o cálculo da semana a partir de uma data; uma venda com item guardando cliente/categoria/descrição/taxas/desconto e gerando a Entrada automaticamente com esses mesmos dados; o mesmo fluxo para uma venda fiado (a entrada só nasce no recebimento); uma entrada sem item não mexendo em estoque; e a persistência de tudo isso no banco.
+- **Automatizado, num navegador real** (`tests/test-etapa7-3-entrada-unica-render.js`, 22 checks): o botão único substituindo os dois antigos; o toggle de Quantidade/Status ao escolher um item; o cálculo automático do valor (e a redução pelo desconto); o valor continuando editável; o aviso de estoque baixo no form; salvar com item baixando estoque e aparecendo certo na listagem; salvar sem item não mexendo em estoque.
+- **Regressão completa**: os 19 arquivos de teste anteriores rodados de novo — todos passando. Dois testes antigos (`test-etapa5-ajuste7-render.js`, `test-etapa7-2-render.js`) tiveram checagens pontuais atualizadas porque testavam diretamente os botões "Nova venda"/"Nova entrada simples", que foram intencionalmente substituídos pelo botão único — a mesma lógica de "teste desatualizado por uma mudança de tela intencional" já usada na 7.2 com a renomeação para "Colaborador".
+
+### 13.4 Checklist para você validar na plataforma
+
+1. Veja se a tela de Entradas agora mostra só o botão "+ Nova entrada".
+2. Registre uma entrada COM produto escolhido: confira se o valor calcula sozinho, se dá pra editar, se o estoque desconta, e se a linha aparece na listagem com Semana/Item/Quantidade certos.
+3. Registre uma entrada SEM produto (deixando "O que foi vendido" em branco): confira que ela aparece normalmente e não mexe em nenhum estoque.
+
+### 13.5 Próximos passos
+
+Com sua validação, sigo para o próximo bloco: sinalização verde/vermelho de estoque + lista de compras automática.

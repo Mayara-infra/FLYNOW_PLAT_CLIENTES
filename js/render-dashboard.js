@@ -400,7 +400,7 @@ function renderDashboard(root){
       <div class="form-grid">
         <div class="sentence-box" style="cursor:pointer;" onclick="App.navigate('entradas')">💵 Registrar uma entrada</div>
         <div class="sentence-box" style="cursor:pointer;" onclick="App.navigate('saidas')">💸 Registrar uma saída</div>
-        <div class="sentence-box" style="cursor:pointer;" onclick="abrirFormVenda()">🧾 Registrar uma venda</div>
+        <div class="sentence-box" style="cursor:pointer;" onclick="abrirFormLancamento()">🧾 Registrar uma venda</div>
         <div class="sentence-box" style="cursor:pointer;" onclick="App.navigate('insumos')">🧺 Cadastrar ou revisar insumos</div>
         <div class="sentence-box" style="cursor:pointer;" onclick="App.navigate('fichas')">📋 Criar ou editar fichas técnicas</div>
         <div class="sentence-box" style="cursor:pointer;" onclick="App.navigate('precificacao')">💰 Ver precificação sugerida</div>

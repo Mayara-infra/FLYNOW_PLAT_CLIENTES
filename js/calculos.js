@@ -650,6 +650,21 @@ const Calc = {
     return this.dataParaSemanaISO(new Date());
   },
 
+  /**
+   * Número da semana do ano (1-53) de uma data "AAAA-MM-DD" — usado no
+   * form único de "Nova entrada" (Ajuste pós-7.2) para mostrar a semana
+   * automaticamente a partir da data escolhida, sem o "W" nem o ano
+   * (só o número, do jeito que a usuária já preenchia na planilha dela).
+   * Retorna null se a data for inválida/vazia.
+   */
+  semanaDoAno(dataStr){
+    if(!dataStr) return null;
+    const d = new Date(dataStr + 'T00:00:00');
+    if(isNaN(d.getTime())) return null;
+    const m = /^\d{4}-W(\d{2})$/.exec(this.dataParaSemanaISO(d));
+    return m ? parseInt(m[1], 10) : null;
+  },
+
   /** Converte uma string "AAAA-Www" (valor de <input type="week">) no intervalo {inicio, fim} (segunda a domingo, "AAAA-MM-DD"). Retorna null se a string for inválida. */
   semanaISOParaIntervalo(semanaStr){
     const m = /^(\d{4})-W(\d{2})$/.exec(String(semanaStr||''));

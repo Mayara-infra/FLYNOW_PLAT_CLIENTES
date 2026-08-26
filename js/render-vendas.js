@@ -245,3 +245,173 @@ function excluirVenda(id){
   Store.removeVenda(id);
   App.rerender();
 }
+
+/* =====================================================================
+   AJUSTE PÓS-7.2 — "NOVA ENTRADA" ÚNICA
+   ---------------------------------------------------------------------
+   A usuária pediu (ponto 10 dos ajustes) uma única forma de lançar uma
+   entrada, com data automática (mas editável), semana automática,
+   categoria, item (automático dos produtos cadastrados, mas opcional),
+   quantidade, cliente, descrição, valor automático (preço de venda x
+   quantidade, editável), forma de pagamento, taxas (opcional) e
+   desconto (opcional) — substituindo os antigos botões separados
+   "Nova venda" e "Nova entrada simples" na tela de Entradas.
+
+   Quando um item é escolhido: vira uma Venda de um item só (Store.
+   addVenda) — assim o estoque é baixado automaticamente e os KPIs de
+   vendas continuam corretos, exatamente como já acontecia. Quando
+   nenhum item é escolhido: vira uma Entrada simples (Store.addEntrada),
+   sem efeito nenhum sobre estoque — para recebimentos que não são
+   venda de produto (ex: um aporte, um reembolso).
+
+   "Taxas" é só informativo (não muda o valor lançado). "Desconto" já
+   deve estar refletido no campo Valor (que é sempre o valor final) —
+   fica guardado à parte só para lembrar depois que houve desconto.
+
+   As funções abrirFormVenda/salvarVenda (multi-item) continuam
+   existindo por trás — não são mais alcançadas por nenhum botão do
+   menu, mas Store.addVenda (que ambas usam) é o mesmo motor.
+   ===================================================================== */
+function abrirFormLancamento(){
+  const state = Store.get();
+  const categorias = state.categorias.filter(c=>c.tipo==='entrada');
+  const hoje = new Date().toISOString().substring(0,10);
+  const html = `
+    <button class="modal-close" onclick="Modal.closeCustom()">×</button>
+    <h3>Nova entrada</h3>
+    <div class="form-grid">
+      <div class="field"><label>Data <span class="req">*</span></label><input type="date" id="lc_data" value="${hoje}" onchange="_lanc_atualizarSemana()"></div>
+      <div class="field"><label>Semana</label><input type="text" id="lc_semana" value="${Calc.semanaDoAno(hoje) ?? ''}" disabled></div>
+      <div class="field">
+        <label>Categoria</label>
+        <select id="lc_categoria">
+          <option value="">Sem categoria</option>
+          ${categorias.map(c=>`<option value="${c.id}">${escapeHtml(c.nome)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="field" style="grid-column:1/-1;">
+        <label>O que foi vendido <span style="font-weight:400;color:var(--texto-fraco)">(opcional — deixe em branco para um recebimento sem produto vinculado)</span></label>
+        <input type="text" class="busca-mini" placeholder="Buscar produto..." oninput="filtrarSelectPorTexto(this,'lc_item')" style="width:100%;margin-bottom:4px;font-size:12.5px;padding:4px 8px;">
+        <select id="lc_item" onchange="_lanc_mudarItem()">
+          <option value="">— Nenhum produto específico —</option>
+          ${state.fichas.map(f=>`<option value="${f.id}" data-busca="${escapeHtml(f.nome.toLowerCase())}">${escapeHtml(f.nome)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="field" id="lc_qtdWrap" style="display:none;"><label>Quantidade</label><input type="number" min="0.01" step="0.01" id="lc_quantidade" value="1" oninput="_lanc_recalcularValor()"></div>
+      <div class="field"><label>Cliente <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label><input type="text" id="lc_cliente" placeholder="Nome do cliente"></div>
+      <div class="field" style="grid-column:1/-1;"><label>Descrição <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label><input type="text" id="lc_descricao" placeholder="Opcional"></div>
+      <div class="field">
+        <label>Valor <span class="req">*</span></label>
+        <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="lc_valor" value="0.00" placeholder="0,00"></div>
+        <span class="error-msg">Informe um valor válido (maior ou igual a zero).</span>
+      </div>
+      <div class="field">
+        <label>Forma de pagamento</label>
+        <select id="lc_formaPagamento">
+          <option value="">Não informado</option>
+          ${FORMAS_PAGAMENTO.map(f=>`<option value="${f}">${f}</option>`).join('')}
+        </select>
+      </div>
+      <div class="field"><label>Taxas <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label><div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="lc_taxas" placeholder="0,00"></div></div>
+      <div class="field"><label>Desconto <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label><div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="lc_desconto" placeholder="0,00" oninput="_lanc_recalcularValor()"></div></div>
+      <div class="field" id="lc_statusWrap" style="display:none;">
+        <label>Status</label>
+        <select id="lc_status">
+          <option value="pago">Pago (gera a entrada agora)</option>
+          <option value="fiado">Fiado / a receber (só gera a entrada quando for recebido)</option>
+        </select>
+      </div>
+    </div>
+    <div id="lc_avisoEstoque"></div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarLancamento()">Salvar</button>
+    </div>
+  `;
+  Modal.openCustom(html);
+}
+function _lanc_atualizarSemana(){
+  const data = document.getElementById('lc_data').value;
+  const el = document.getElementById('lc_semana');
+  if(el) el.value = Calc.semanaDoAno(data) ?? '';
+}
+/** Mostra/esconde os campos que só fazem sentido quando um produto foi escolhido (quantidade, status fiado) e recalcula o valor sugerido. */
+function _lanc_mudarItem(){
+  const fichaId = document.getElementById('lc_item').value;
+  const wrapQtd = document.getElementById('lc_qtdWrap');
+  const wrapStatus = document.getElementById('lc_statusWrap');
+  if(wrapQtd) wrapQtd.style.display = fichaId ? '' : 'none';
+  if(wrapStatus) wrapStatus.style.display = fichaId ? '' : 'none';
+  _lanc_recalcularValor();
+}
+/** Valor sugerido = preço de venda do item x quantidade, menos o desconto informado — sempre editável depois. */
+function _lanc_recalcularValor(){
+  const state = Store.get();
+  const fichaId = document.getElementById('lc_item').value;
+  const avisoEl = document.getElementById('lc_avisoEstoque');
+  if(!fichaId){
+    if(avisoEl) avisoEl.innerHTML = '';
+    return;
+  }
+  const ficha = state.fichas.find(f=>f.id===fichaId);
+  const qtd = parseFloat(document.getElementById('lc_quantidade').value) || 0;
+  const desconto = parseFloat(document.getElementById('lc_desconto').value) || 0;
+  const precoUnit = ficha ? _precoSugeridoOuAtual(ficha) : 0;
+  const sugerido = Math.max(0, (precoUnit*qtd) - desconto);
+  const valorEl = document.getElementById('lc_valor');
+  if(valorEl) valorEl.value = sugerido.toFixed(2);
+  if(avisoEl){
+    if(ficha && ficha.estoqueQtd!=null){
+      const restante = ficha.estoqueQtd - qtd;
+      const minimo = ficha.estoqueMinimo ?? ficha.estoqueReporEm;
+      const baixo = minimo!=null && restante<=minimo;
+      avisoEl.innerHTML = `<div class="small-muted" style="margin-top:4px;${baixo?'color:var(--alerta,#b45309);':''}">Estoque atual: ${fmtNum(ficha.estoqueQtd, ficha.estoqueQtd%1?2:0)} · após esta entrada: ${fmtNum(restante, restante%1?2:0)}${baixo?' — vai ficar no mínimo ou abaixo':''}</div>`;
+    }else{
+      avisoEl.innerHTML = '';
+    }
+  }
+}
+function salvarLancamento(){
+  const state = Store.get();
+  const data = document.getElementById('lc_data').value;
+  const valor = numInput('lc_valor');
+  const dataInvalida = !data;
+  const valorInvalido = valor<0 || document.getElementById('lc_valor').value==='';
+  setErro('lc_data', dataInvalida);
+  setErro('lc_valor', valorInvalido);
+  if(dataInvalida || valorInvalido){ showToast('Verifique os campos destacados.', 'erro'); return; }
+
+  const fichaId = document.getElementById('lc_item').value || null;
+  const categoriaId = document.getElementById('lc_categoria').value || null;
+  const clienteNome = txtInput('lc_cliente');
+  const descricao = txtInput('lc_descricao');
+  const formaPagamento = document.getElementById('lc_formaPagamento').value;
+  const taxasVal = document.getElementById('lc_taxas').value;
+  const descontoVal = document.getElementById('lc_desconto').value;
+  const taxas = taxasVal==='' ? null : (parseFloat(taxasVal)||0);
+  const desconto = descontoVal==='' ? null : (parseFloat(descontoVal)||0);
+
+  if(fichaId){
+    const ficha = state.fichas.find(f=>f.id===fichaId);
+    const quantidade = parseFloat(document.getElementById('lc_quantidade').value) || 0;
+    if(quantidade<=0){ showToast('Informe uma quantidade maior que zero.', 'erro'); return; }
+    const status = document.getElementById('lc_status').value;
+    // O valor final (já com desconto/edição manual considerados) é sempre respeitado —
+    // por isso reconstruímos o preço unitário efetivo a partir dele, em vez de aplicar
+    // o desconto uma segunda vez dentro de Store.addVenda.
+    const precoUnitarioEfetivo = quantidade>0 ? valor/quantidade : 0;
+    Store.addVenda({
+      data, clienteNome, categoriaId, descricao: descricao || (ficha ? ficha.nome : ''), formaPagamento, status,
+      taxas, desconto,
+      itens: [{ tipo:'produto', fichaId, quantidade, precoUnitario: precoUnitarioEfetivo }]
+    });
+    Modal.closeCustom();
+    App.rerender();
+    showToast(status==='pago' ? 'Entrada registrada e estoque atualizado.' : 'Registrado como fiado (a receber).');
+  }else{
+    Store.addEntrada({ data, valor, categoriaId, formaPagamento, clienteNome, descricao, taxas, desconto });
+    Modal.closeCustom();
+    App.rerender();
+    showToast('Entrada salva.');
+  }
+}

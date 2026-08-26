@@ -221,7 +221,9 @@ const Store = {
       id: e.id, data: e.data, valor: Number(e.valor), categoriaId: e.categoria_id,
       descricao: e.descricao || '', formaPagamento: e.forma_pagamento || '',
       clienteNome: e.cliente_nome || '', vendaId: e.venda_id || null,
-      contratoId: e.contrato_id || null, criadoPor: e.criado_por || null, criadoEm: e.criado_em
+      contratoId: e.contrato_id || null, criadoPor: e.criado_por || null, criadoEm: e.criado_em,
+      // Ajuste pós-7.2 — campos informativos opcionais do form único de "Nova entrada".
+      taxas: e.taxas==null ? null : Number(e.taxas), desconto: e.desconto==null ? null : Number(e.desconto)
     }));
 
     estado.saidas = (saidasRes.data || []).map(s=>({
@@ -251,7 +253,13 @@ const Store = {
     });
     estado.vendas = (vendasRes.data || []).map(v=>({
       id: v.id, data: v.data, clienteId: v.cliente_id, formaPagamento: v.forma_pagamento || '',
-      status: v.status, valorTotal: Number(v.valor_total), itens: itensPorVenda[v.id] || [], criadoEm: v.criado_em
+      status: v.status, valorTotal: Number(v.valor_total), itens: itensPorVenda[v.id] || [], criadoEm: v.criado_em,
+      // Ajuste pós-7.2 — campos do form único de "Nova entrada" quando o lançamento
+      // tem um item vinculado (nome de cliente digitado livremente, categoria,
+      // descrição e os campos informativos de taxas/desconto).
+      clienteNome: v.cliente_nome || '', categoriaId: v.categoria_id || null,
+      descricao: v.descricao || '', taxas: v.taxas==null ? null : Number(v.taxas),
+      desconto: v.desconto==null ? null : Number(v.desconto)
     }));
 
     // ---------------- Etapa 4 ----------------
@@ -725,13 +733,18 @@ const Store = {
       id, data: dados.data, valor: dados.valor, categoriaId: dados.categoriaId || null,
       descricao: dados.descricao || '', formaPagamento: dados.formaPagamento || '',
       clienteNome: dados.clienteNome || '', vendaId: dados.vendaId || null,
-      contratoId: dados.contratoId || null, criadoEm: new Date().toISOString()
+      contratoId: dados.contratoId || null,
+      // Ajuste pós-7.2 — campos informativos opcionais do form único de "Nova entrada".
+      taxas: dados.taxas!=null && dados.taxas!=='' ? Number(dados.taxas) : null,
+      desconto: dados.desconto!=null && dados.desconto!=='' ? Number(dados.desconto) : null,
+      criadoEm: new Date().toISOString()
     };
     this._state.entradas.unshift(item);
     _persistir(_sb().from('entradas').insert({
       id, company_id: this._companyId, data: item.data, valor: item.valor, categoria_id: item.categoriaId,
       descricao: item.descricao, forma_pagamento: item.formaPagamento, cliente_nome: item.clienteNome,
-      venda_id: item.vendaId, contrato_id: item.contratoId
+      venda_id: item.vendaId, contrato_id: item.contratoId,
+      taxas: item.taxas, desconto: item.desconto
     }), 'entrada');
     return item;
   },
@@ -744,7 +757,8 @@ const Store = {
     Object.assign(item, dados);
     _persistir(_sb().from('entradas').update({
       data: item.data, valor: item.valor, categoria_id: item.categoriaId,
-      descricao: item.descricao, forma_pagamento: item.formaPagamento, cliente_nome: item.clienteNome
+      descricao: item.descricao, forma_pagamento: item.formaPagamento, cliente_nome: item.clienteNome,
+      taxas: item.taxas ?? null, desconto: item.desconto ?? null
     }).eq('id', id), 'entrada');
     return item;
   },
@@ -865,13 +879,20 @@ const Store = {
     const valorTotal = itens.reduce((s,it)=>s + (it.quantidade*it.precoUnitario), 0);
     const venda = {
       id, data: dados.data, clienteId: dados.clienteId || null, formaPagamento: dados.formaPagamento || '',
-      status: dados.status || 'pago', valorTotal, itens, criadoEm: new Date().toISOString()
+      status: dados.status || 'pago', valorTotal, itens, criadoEm: new Date().toISOString(),
+      // Ajuste pós-7.2 — campos do form único de "Nova entrada" (todos opcionais).
+      clienteNome: dados.clienteNome || '', categoriaId: dados.categoriaId || null,
+      descricao: dados.descricao || '',
+      taxas: dados.taxas!=null && dados.taxas!=='' ? Number(dados.taxas) : null,
+      desconto: dados.desconto!=null && dados.desconto!=='' ? Number(dados.desconto) : null
     };
     this._state.vendas.unshift(venda);
 
     const companyId = this._companyId;
     let escrita = _sb().from('vendas').insert({
-      id, company_id: companyId, data: venda.data, cliente_id: venda.clienteId,
+      id, company_id: companyId, data: venda.data, cliente_id: venda.clienteId, cliente_nome: venda.clienteNome || null,
+      categoria_id: venda.categoriaId, descricao: venda.descricao || null,
+      taxas: venda.taxas, desconto: venda.desconto,
       forma_pagamento: venda.formaPagamento, status: venda.status, valor_total: venda.valorTotal
     }).then(async r=>{
       if(r.error) return r;
@@ -902,7 +923,10 @@ const Store = {
       const cliente = venda.clienteId ? this.getCliente(venda.clienteId) : null;
       this.addEntrada({
         data: venda.data, valor: venda.valorTotal, formaPagamento: venda.formaPagamento,
-        clienteNome: cliente ? cliente.nome : '', descricao: `Venda${itens.length>1?` (${itens.length} itens)`:''}`,
+        clienteNome: venda.clienteNome || (cliente ? cliente.nome : ''),
+        categoriaId: venda.categoriaId,
+        descricao: venda.descricao || `Venda${itens.length>1?` (${itens.length} itens)`:''}`,
+        taxas: venda.taxas, desconto: venda.desconto,
         vendaId: id
       });
     }
@@ -921,7 +945,10 @@ const Store = {
     this.addEntrada({
       data: dataRecebimento || new Date().toISOString().substring(0,10),
       valor: venda.valorTotal, formaPagamento: venda.formaPagamento,
-      clienteNome: cliente ? cliente.nome : '', descricao: `Recebimento de venda fiado`,
+      clienteNome: venda.clienteNome || (cliente ? cliente.nome : ''),
+      categoriaId: venda.categoriaId,
+      descricao: venda.descricao || `Recebimento de venda fiado`,
+      taxas: venda.taxas, desconto: venda.desconto,
       vendaId: id
     });
     return venda;

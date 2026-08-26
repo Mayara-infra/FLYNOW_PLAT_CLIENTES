@@ -103,8 +103,10 @@ const path = require('path');
   await page.evaluate(() => { location.hash = '#/entradas'; });
   await page.waitForTimeout(200);
   check('Menu lateral NÃO tem mais o item "Vendas" separado', await page.evaluate(() => ![...document.querySelectorAll('.nav-item')].some(n=>n.dataset.rota==='vendas')));
-  check('Botão "Nova venda" aparece na tela de Entradas', await page.evaluate(() => !!document.querySelector('button[onclick="abrirFormVenda()"]')));
-  check('Botão "Nova entrada simples" aparece na tela de Entradas', await page.evaluate(() => !!document.querySelector('button[onclick="abrirFormEntrada()"]')));
+  // Nota (Ajuste pós-7.2): os antigos botões separados "Nova venda" e "Nova entrada
+  // simples" foram unificados num único botão "+ Nova entrada" (abrirFormLancamento) —
+  // ver tests/test-etapa7-3-entrada-unica-render.js para a cobertura do form novo.
+  check('Botão único "+ Nova entrada" aparece na tela de Entradas (substituiu os 2 botões antigos)', await page.evaluate(() => !!document.querySelector('button[onclick="abrirFormLancamento()"]')));
   let entradasTexto = await page.locator('#viewRoot').innerText();
   check('KPI "Total de entradas" mostra só o que já entrou de fato (1.500,00, sem contar o fiado)', entradasTexto.includes('1.500,00'));
   const kpiNumVendas = await page.evaluate(() => {
