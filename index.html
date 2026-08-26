@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FLYNOW GESTÃO</title>
+<meta name="description" content="Organize. Controle. Analise. Cresça. — FLYNOW CONSULTORIA DE NEGÓCIOS">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/styles.css?v=17">
+<!-- Bibliotecas incluídas localmente em /vendor para funcionar mesmo sem CDN -->
+<script src="vendor/chart.umd.min.js"></script>
+<script src="vendor/jspdf.umd.min.js"></script>
+<script src="vendor/xlsx.mini.min.js"></script>
+<script src="vendor/supabase.umd.js"></script>
+</head>
+<body>
+
+<!-- ===================== TELA DE LOGIN ===================== -->
+<div class="login-screen no-print" id="loginScreen" style="display:none;">
+  <div>
+    <div class="login-box">
+      <div class="logo-wrap"><img id="loginLogo" alt="FLYNOW Consultoria de Negócios"></div>
+      <p class="subtitulo">Organize. Controle. Analise. Cresça.</p>
+      <div class="login-erro" id="loginErro"></div>
+      <form id="formLogin" onsubmit="return false;">
+        <div class="field">
+          <label>E-mail</label>
+          <input type="email" id="loginEmail" autocomplete="username" required>
+        </div>
+        <div class="field">
+          <label>Senha</label>
+          <input type="password" id="loginSenha" autocomplete="current-password" required>
+        </div>
+        <button type="submit" class="btn btn-primary" id="btnEntrar" onclick="Auth.entrar()">Entrar</button>
+      </form>
+      <div class="login-links">
+        <a onclick="Auth.esqueciSenha()">Esqueci minha senha</a>
+        <a onclick="Auth.mostrarAvisoContaNova()">Criar conta</a>
+      </div>
+    </div>
+    <div class="login-footer">FLYNOW CONSULTORIA DE NEGÓCIOS</div>
+  </div>
+</div>
+
+<!-- ===================== APLICAÇÃO (após login) ===================== -->
+<div class="app-shell" id="appShell" style="display:none;">
+
+  <!-- SIDEBAR -->
+  <nav class="sidebar no-print" id="sidebar">
+    <div class="sidebar-brand">
+      <div class="logo-chip"><img id="sidebarLogo" alt="FLYNOW" style="height:22px;"></div>
+      <div class="txt">
+        <div>FLYNOW GESTÃO</div>
+        <div id="sidebarEmpresaNome">FLYNOW Consultoria de Negócios</div>
+      </div>
+    </div>
+    <div class="sidebar-nav" id="sidebarNav"></div>
+    <div class="sidebar-footer" id="sidebarUserInfo">v1.0 · carregando sessão…</div>
+  </nav>
+
+  <!-- MAIN -->
+  <div class="main-area">
+    <div class="topbar no-print">
+      <div style="display:flex;align-items:center;gap:8px;">
+        <button class="menu-toggle" id="menuToggle" aria-label="Abrir menu">☰</button>
+        <div>
+          <h1 id="topbarTitulo">Dashboard</h1>
+          <p class="sub" id="topbarSub">Organize. Controle. Analise. Cresça.</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button class="btn btn-secondary btn-sm" id="btnNotificacoes">🔔 <span id="notifCount"></span></button>
+        <button class="btn btn-secondary btn-sm" id="btnSobreFormula">Sobre o cálculo</button>
+        <button class="btn btn-secondary btn-sm" id="btnSair" onclick="Auth.sair()">Sair</button>
+      </div>
+    </div>
+
+    <div class="view-root" id="viewRoot"></div>
+  </div>
+</div>
+
+<div class="modal-overlay no-print" id="modalGeral">
+  <div class="modal-box" id="modalGeralBox"></div>
+</div>
+
+<div class="modal-overlay no-print" id="modalFormula">
+  <div class="modal-box">
+    <button class="modal-close" onclick="Modal.close('modalFormula')">×</button>
+    <h3>Sobre o cálculo (interface administrativa)</h3>
+    <div class="note-box warn">
+      <span class="icon">⚠️</span>
+      <span>A metodologia oficial de precificação da FLYNOW ainda <b>não foi definida</b>. A fórmula abaixo é <b>provisória</b>, criada apenas para viabilizar este protótipo, e foi projetada para ser facilmente substituída — está isolada em uma única função no arquivo <code>js/calculos.js</code> (<code>Calc.calcularPrecoSugerido</code>).</span>
+    </div>
+    <p style="font-size:13.5px;">Fórmula provisória usada (método do "divisor", margem sobre o preço de venda):</p>
+    <p><code>Preço sugerido = Custo variável unitário / (1 − (Margem desejada + % impostos/taxas/comissões))</code></p>
+    <ul>
+      <li><b>Custo variável unitário</b> = custo dos insumos da ficha técnica (calculado automaticamente a partir da base de insumos) + custos adicionais do produto.</li>
+      <li><b>Margem desejada</b> é tratada como percentual sobre o preço de venda (margem de lucro), <b>não</b> é o mesmo que markup sobre o custo.</li>
+      <li>Impostos, taxas de cartão, delivery, comissões e marketplace (cadastrados em "Taxas e Despesas") incidem, nesta versão, sobre todos os produtos igualmente.</li>
+      <li>Margem de contribuição, nesta versão, ainda não distribui custos fixos por unidade — por isso pode coincidir com o lucro estimado por unidade.</li>
+    </ul>
+    <p style="font-size:12px;color:var(--texto-suave);">Todo o sistema (dashboard, precificação, simulador, relatórios, exportações) lê o preço sugerido apenas através desta função. Quando a FLYNOW validar a metodologia oficial, basta substituir o corpo dela.</p>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="js/brand.js?v=17"></script>
+<script src="js/supabase-config.js?v=17"></script>
+<script src="js/utils.js?v=17"></script>
+<script src="js/auth.js?v=17"></script>
+<script src="js/store.js?v=17"></script>
+<script src="js/calculos.js?v=17"></script>
+<script src="js/alertas.js?v=17"></script>
+<script src="js/analise.js?v=17"></script>
+<script src="js/render-dashboard.js?v=17"></script>
+<script src="js/render-entradas.js?v=17"></script>
+<script src="js/render-saidas.js?v=17"></script>
+<script src="js/render-categorias.js?v=17"></script>
+<script src="js/render-planejado.js?v=17"></script>
+<script src="js/render-clientes.js?v=17"></script>
+<script src="js/render-vendas.js?v=17"></script>
+<script src="js/render-contratos.js?v=17"></script>
+<script src="js/render-caixinhas.js?v=17"></script>
+<script src="js/render-insumos.js?v=17"></script>
+<script src="js/render-fichas.js?v=17"></script>
+<script src="js/render-servicos.js?v=17"></script>
+<script src="js/render-custosfixos.js?v=17"></script>
+<script src="js/render-taxas.js?v=17"></script>
+<script src="js/render-precificacao.js?v=17"></script>
+<script src="js/render-simulador.js?v=17"></script>
+<script src="js/render-analise.js?v=17"></script>
+<script src="js/render-relatorios.js?v=17"></script>
+<script src="js/render-config.js?v=17"></script>
+<script src="js/export-pdf.js?v=17"></script>
+<script src="js/export-excel.js?v=17"></script>
+<script src="js/store-admin.js?v=17"></script>
+<script src="js/render-admin-dashboard.js?v=17"></script>
+<script src="js/render-admin-empresas.js?v=17"></script>
+<script src="js/render-admin-planos.js?v=17"></script>
+<script src="js/app.js?v=17"></script>
+</body>
+</html>

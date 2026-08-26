@@ -1,0 +1,819 @@
+/* =====================================================================
+   PRECIFICAÇÃO FLYNOW — Módulo de CÁLCULOS (Calc)
+   ---------------------------------------------------------------------
+   Toda fórmula financeira do sistema mora aqui, e só aqui. Nenhuma tela
+   (render-*.js) faz conta por conta própria — todas chamam este módulo.
+
+   Isso é proposital (pedido explícito do briefing, item 27/30): quando a
+   FLYNOW validar a metodologia oficial de precificação, basta alterar as
+   funções marcadas como "PROVISÓRIO" abaixo. O resto do sistema (telas,
+   dashboard, relatórios, exportações) não precisa mudar.
+
+   ⚠️ AVISO GERAL: a fórmula de preço sugerido usada aqui é PROVISÓRIA,
+   criada apenas para viabilizar este protótipo. A metodologia oficial de
+   precificação da FLYNOW ainda não foi definida pela equipe.
+   ===================================================================== */
+
+const Calc = {
+
+  /* ---------------------------------------------------------------
+     CONVERSÃO DE UNIDADES
+     Famílias com conversão automática: peso (kg/g) e volume (l/ml) e
+     contagem (unidade/dúzia). "Caixa", "pacote" e "outra" não têm um
+     tamanho padrão — por isso são tratadas como unidades fechadas: a
+     conversão só é automática se a unidade de uso for igual à unidade
+     de compra; caso contrário, a quantidade é usada como está e um
+     aviso é mostrado na tela.
+  --------------------------------------------------------------- */
+  FAMILIAS_UNIDADE: {
+    kg: 'peso', g: 'peso',
+    l: 'volume', ml: 'volume',
+    un: 'contagem', dz: 'contagem',
+    cx: 'fechada', pacote: 'fechada', outra: 'fechada'
+  },
+  FATORES_UNIDADE: { kg:1000, g:1, l:1000, ml:1, un:1, dz:12, cx:1, pacote:1, outra:1 },
+  UNIDADES_DISPONIVEIS: [
+    {valor:'kg', label:'kg'}, {valor:'g', label:'g'},
+    {valor:'l', label:'litro'}, {valor:'ml', label:'ml'},
+    {valor:'un', label:'unidade'}, {valor:'dz', label:'dúzia'},
+    {valor:'cx', label:'caixa'}, {valor:'pacote', label:'pacote'},
+    {valor:'outra', label:'outra'}
+  ],
+
+  /** Converte a unidade de compra p/ conseguir comparar com a unidade de uso. */
+  conversaoCompativel(unidadeCompra, unidadeUso){
+    return this.FAMILIAS_UNIDADE[unidadeCompra] === this.FAMILIAS_UNIDADE[unidadeUso]
+      && this.FAMILIAS_UNIDADE[unidadeCompra] !== 'fechada';
+  },
+
+  /** Custo por unidade de compra informada (ex: R$/kg, R$/l, R$/un). */
+  custoPorUnidadeCompra(insumo){
+    const qtd = Number(insumo.qtdComprada) || 0;
+    const valor = Number(insumo.valorPago) || 0;
+    if(qtd <= 0) return 0;
+    return valor / qtd;
+  },
+
+  /** Custo por unidade "base" da família (g, ml ou un) — usado internamente para converter. */
+  custoPorUnidadeBase(insumo){
+    const qtd = Number(insumo.qtdComprada) || 0;
+    const valor = Number(insumo.valorPago) || 0;
+    const fator = this.FATORES_UNIDADE[insumo.unidadeCompra] || 1;
+    const qtdBase = qtd * fator;
+    if(qtdBase <= 0) return 0;
+    return valor / qtdBase;
+  },
+
+  /**
+   * Calcula o custo de UM item (linha de insumo) dentro de uma ficha técnica.
+   * Busca o preço automaticamente do insumo — o usuário nunca digita o
+   * preço de novo na ficha técnica.
+   */
+  calcularItemFicha(item, insumo){
+    if(!insumo) return { custo:0, erro:'Insumo não encontrado (pode ter sido excluído).', compativel:true };
+    const qtdUso = Number(item.qtdUtilizada) || 0;
+    const compativel = this.conversaoCompativel(insumo.unidadeCompra, item.unidadeUso) || insumo.unidadeCompra===item.unidadeUso;
+    let custo;
+    if(insumo.unidadeCompra === item.unidadeUso){
+      custo = this.custoPorUnidadeCompra(insumo) * qtdUso;
+    } else if(this.conversaoCompativel(insumo.unidadeCompra, item.unidadeUso)){
+      const fatorUso = this.FATORES_UNIDADE[item.unidadeUso] || 1;
+      custo = this.custoPorUnidadeBase(insumo) * qtdUso * fatorUso;
+    } else {
+      // Unidades de famílias diferentes (ex: comprou em "caixa", usa em "g"): não há conversão
+      // automática possível. Usamos a quantidade como proporção direta e sinalizamos o problema.
+      custo = this.custoPorUnidadeCompra(insumo) * qtdUso;
+    }
+    return { custo, erro: null, compativel };
+  },
+
+  /**
+   * Calcula o custo total de uma ficha técnica (produto), somando todos os
+   * insumos + custos adicionais. Sempre recalcula "ao vivo" a partir do
+   * preço ATUAL de cada insumo na base — é assim que a atualização de
+   * preço de um insumo se propaga automaticamente para todas as fichas
+   * que o utilizam (não existe custo "congelado" salvo em disco).
+   */
+  calcularCustoFicha(ficha, insumosPorId){
+    const itens = (ficha.itens||[]).map(item=>{
+      const insumo = insumosPorId[item.insumoId];
+      const r = this.calcularItemFicha(item, insumo);
+      return { item, insumo, custo: r.custo, erro: r.erro, compativel: r.compativel };
+    });
+    const custoInsumos = itens.reduce((soma,i)=>soma + (i.custo||0), 0);
+    const ca = ficha.custosAdicionais || {embalagem:0,frete:0,taxas:0,outros:0};
+    const custoAdicionais = (Number(ca.embalagem)||0) + (Number(ca.frete)||0) + (Number(ca.taxas)||0) + (Number(ca.outros)||0);
+    const custoVariavelUnitario = custoInsumos + custoAdicionais;
+    return { itens, custoInsumos, custoAdicionais, custoVariavelUnitario };
+  },
+
+  /* ---------------------------------------------------------------
+     PRECIFICAÇÃO — FÓRMULA PROVISÓRIA (⚠️ substituir quando a FLYNOW
+     validar a metodologia oficial). Está isolada nesta única função.
+
+     Premissa provisória adotada: "margem de lucro" = percentual sobre o
+     PREÇO DE VENDA (não sobre o custo — isso seria markup, que é um
+     conceito diferente). Impostos, taxas e comissões também incidem
+     sobre o preço de venda.
+
+         Preço sugerido = Custo variável unitário
+                           ────────────────────────────────────────
+                           1 − (margem desejada % + percentuais %)
+  --------------------------------------------------------------- */
+  calcularPrecoSugerido({custoVariavelUnitario, margemDesejadaPct, percentuaisSobrePrecoPct}){
+    const m = (Number(margemDesejadaPct)||0) / 100;
+    const p = (Number(percentuaisSobrePrecoPct)||0) / 100;
+    const divisor = 1 - (m + p);
+    if(divisor <= 0){
+      return { erro:true, mensagem:'A soma da margem desejada com os percentuais informados (impostos, taxas, comissões) é igual ou maior que 100%. Não é possível calcular um preço válido com esta fórmula provisória — reduza a margem ou os percentuais.' };
+    }
+    if(custoVariavelUnitario <= 0){
+      return { erro:true, mensagem:'Este produto ainda não tem custo (adicione insumos na ficha técnica) ou o custo está zerado.' };
+    }
+    return { erro:false, preco: custoVariavelUnitario / divisor };
+  },
+
+  /** Soma dos percentuais de taxas/despesas cadastrados (impostos, cartão, delivery, comissão...). */
+  somaPercentuaisTaxas(taxas){
+    return (taxas||[]).reduce((soma,t)=>soma + (Number(t.percentual)||0), 0);
+  },
+
+  /**
+   * Monta a precificação completa de uma ficha técnica: custo, preço
+   * sugerido, lucro, margem de contribuição e ponto de equilíbrio.
+   * Função "de mais alto nível" que orquestra as funções acima — é a
+   * que as telas devem chamar.
+   */
+  calcularPrecificacaoFicha(ficha, insumosPorId, taxas, custosFixosMensaisTotal){
+    const custoFicha = this.calcularCustoFicha(ficha, insumosPorId);
+    const percentuaisSoma = this.somaPercentuaisTaxas(taxas);
+    const resultadoPreco = this.calcularPrecoSugerido({
+      custoVariavelUnitario: custoFicha.custoVariavelUnitario,
+      margemDesejadaPct: ficha.margemDesejadaPct,
+      percentuaisSobrePrecoPct: percentuaisSoma
+    });
+
+    if(resultadoPreco.erro){
+      return { ...custoFicha, percentuaisSoma, erro:true, mensagem: resultadoPreco.mensagem };
+    }
+
+    const preco = resultadoPreco.preco;
+    const valorPercentuaisRS = preco * (percentuaisSoma/100);
+    const custoTotalUnitario = custoFicha.custoVariavelUnitario + valorPercentuaisRS;
+    const lucroUnit = preco - custoTotalUnitario;
+    const margemContribuicaoUnit = preco - custoFicha.custoVariavelUnitario - valorPercentuaisRS;
+
+    let pontoEquilibrioUnidades = null, pontoEquilibrioReceita = null;
+    if(custosFixosMensaisTotal>0 && margemContribuicaoUnit>0){
+      pontoEquilibrioUnidades = custosFixosMensaisTotal / margemContribuicaoUnit;
+      pontoEquilibrioReceita = pontoEquilibrioUnidades * preco;
+    }
+
+    let comparacaoPrecoAtual = null;
+    if(ficha.precoAtual && ficha.precoAtual>0){
+      const diff = preco - ficha.precoAtual;
+      const margemAtualPct = ((ficha.precoAtual - custoTotalUnitario) / ficha.precoAtual) * 100;
+      // custo total unitário pode variar ligeiramente com o preço atual (percentuais incidem sobre o preço);
+      // recalculamos o custo total "no preço atual" para a margem atual ficar coerente.
+      const custoTotalNoPrecoAtual = custoFicha.custoVariavelUnitario + (ficha.precoAtual*(percentuaisSoma/100));
+      const lucroAtualEstimado = ficha.precoAtual - custoTotalNoPrecoAtual;
+      const margemAtualCorrigida = (lucroAtualEstimado/ficha.precoAtual)*100;
+      comparacaoPrecoAtual = {
+        precoAtual: ficha.precoAtual,
+        diferencaRS: diff,
+        diferencaPct: (diff/ficha.precoAtual)*100,
+        margemAtualPct: margemAtualCorrigida,
+        lucroAtualEstimado
+      };
+    }
+
+    return {
+      ...custoFicha,
+      percentuaisSoma, erro:false,
+      preco, valorPercentuaisRS, custoTotalUnitario, lucroUnit, margemContribuicaoUnit,
+      pontoEquilibrioUnidades, pontoEquilibrioReceita,
+      comparacaoPrecoAtual
+    };
+  },
+
+  /* ---------------------------------------------------------------
+     SIMULADOR — recalcula lucro/faturamento/margem para um cenário
+     hipotético de preço, margem e quantidade, sem alterar os dados
+     cadastrados.
+  --------------------------------------------------------------- */
+  simularCenario({custoVariavelUnitario, percentuaisSobrePrecoPct, preco, quantidade, custosFixosMensaisTotal}){
+    const p = (Number(percentuaisSobrePrecoPct)||0)/100;
+    const custoPercentualRS = preco * p;
+    const lucroUnit = preco - custoVariavelUnitario - custoPercentualRS;
+    const faturamento = preco * quantidade;
+    const resultadoMensal = (lucroUnit*quantidade) - (Number(custosFixosMensaisTotal)||0);
+    const margemPct = preco>0 ? (lucroUnit/preco)*100 : 0;
+    return { lucroUnit, faturamento, resultadoMensal, margemPct };
+  },
+
+  /* ---------------------------------------------------------------
+     META DE FATURAMENTO
+  --------------------------------------------------------------- */
+  calcularMetaFaturamento({metaRS, preco, lucroUnit, custosFixosMensaisTotal, diasVenda}){
+    if(!metaRS || metaRS<=0 || !preco || preco<=0) return null;
+    const unidades = metaRS/preco;
+    const dias = diasVenda>0 ? diasVenda : 26;
+    const porDia = unidades/dias;
+    const faturamentoEstimado = unidades*preco;
+    const resultadoEstimado = (unidades*lucroUnit) - (Number(custosFixosMensaisTotal)||0);
+    return { unidades, porDia, faturamentoEstimado, resultadoEstimado };
+  },
+
+  /** Total de custos fixos mensais cadastrados. */
+  totalCustosFixos(custosFixos){
+    return (custosFixos||[]).reduce((s,c)=>s + (Number(c.valorMensal)||0), 0);
+  },
+
+  arredonda(v){ return Math.round(((Number(v)||0)+Number.EPSILON)*100)/100; },
+
+  /* ---------------------------------------------------------------
+     ETAPA 2 — ENTRADAS / SAÍDAS / PLANEJADO x REALIZADO
+     Segue o princípio do Documento 03 (metodologia financeira): a
+     pergunta central do controle é "quanto entra, quanto sai e qual é
+     o resultado", e a comparação estimado x realizado deve ajudar a
+     entender POR QUE o realizado ficou diferente do planejado — não só
+     apontar a diferença. As funções abaixo só somam e comparam valores
+     já cadastrados pelo usuário; nada aqui é estimado ou inventado.
+  --------------------------------------------------------------- */
+
+  /** Filtra lançamentos (entradas ou saídas) de um mês/ano específico. */
+  filtrarPorMes(lancamentos, mes, ano){
+    return (lancamentos||[]).filter(l=>{
+      if(!l.data) return false;
+      const d = new Date(l.data + 'T00:00:00');
+      return (d.getMonth()+1)===mes && d.getFullYear()===ano;
+    });
+  },
+
+  /** Soma o valor de uma lista de lançamentos (entradas ou saídas). */
+  somaLancamentos(lancamentos){
+    return (lancamentos||[]).reduce((s,l)=>s + (Number(l.valor)||0), 0);
+  },
+
+  /** Resumo de entradas, saídas e saldo de um mês/ano. */
+  resumoMovimentacaoMes(entradas, saidas, mes, ano){
+    const entradasMes = this.filtrarPorMes(entradas, mes, ano);
+    const saidasMes = this.filtrarPorMes(saidas, mes, ano);
+    const totalEntradas = this.somaLancamentos(entradasMes);
+    const totalSaidas = this.somaLancamentos(saidasMes);
+    return { totalEntradas, totalSaidas, saldo: totalEntradas - totalSaidas, entradasMes, saidasMes };
+  },
+
+  /**
+   * Monta a comparação Planejado x Realizado de um mês/ano, categoria a
+   * categoria. Para cada categoria com planejado OU com lançamentos
+   * naquele mês, calcula o realizado (soma real de entradas/saídas) e
+   * compara com o valor estimado cadastrado (quando existir).
+   */
+  planejadoXRealizado(state, mes, ano){
+    const entradasMes = this.filtrarPorMes(state.entradas, mes, ano);
+    const saidasMes = this.filtrarPorMes(state.saidas, mes, ano);
+    const planejadoMes = (state.planejado||[]).filter(p=>p.mes===mes && p.ano===ano);
+
+    const categoriasRelevantes = new Set();
+    planejadoMes.forEach(p=>categoriasRelevantes.add(p.categoriaId));
+    entradasMes.forEach(e=>{ if(e.categoriaId) categoriasRelevantes.add(e.categoriaId); });
+    saidasMes.forEach(s=>{ if(s.categoriaId) categoriasRelevantes.add(s.categoriaId); });
+
+    const linhas = [...categoriasRelevantes].map(categoriaId=>{
+      const categoria = (state.categorias||[]).find(c=>c.id===categoriaId);
+      if(!categoria) return null;
+      const planejado = planejadoMes.find(p=>p.categoriaId===categoriaId);
+      const estimado = planejado ? Number(planejado.valorEstimado) : null;
+      const realizado = categoria.tipo==='entrada'
+        ? this.somaLancamentos(entradasMes.filter(e=>e.categoriaId===categoriaId))
+        : this.somaLancamentos(saidasMes.filter(s=>s.categoriaId===categoriaId));
+      const diferenca = estimado!=null ? (realizado - estimado) : null;
+      const diferencaPct = (estimado!=null && estimado>0) ? (diferenca/estimado)*100 : null;
+      return { categoria, estimado, realizado, diferenca, diferencaPct };
+    }).filter(Boolean);
+
+    linhas.sort((a,b)=> a.categoria.tipo===b.categoria.tipo ? a.categoria.nome.localeCompare(b.categoria.nome) : (a.categoria.tipo==='entrada'?-1:1));
+    return linhas;
+  },
+
+  /* ---------------------------------------------------------------
+     ETAPA 3 — VENDAS, TICKET MÉDIO, PRODUTOS MAIS VENDIDOS
+     A Metodologia de Crescimento FLYNOW é explícita: "não inventar
+     ticket médio quando o dado não estiver disponível". Por isso estas
+     funções só calculam em cima de vendas realmente registradas —
+     nunca estimam ou simulam um valor.
+  --------------------------------------------------------------- */
+
+  /** Filtra vendas de um mês/ano específico. */
+  filtrarVendasPorMes(vendas, mes, ano){
+    return (vendas||[]).filter(v=>{
+      if(!v.data) return false;
+      const d = new Date(v.data + 'T00:00:00');
+      return (d.getMonth()+1)===mes && d.getFullYear()===ano;
+    });
+  },
+
+  /** Ticket médio = faturamento total das vendas ÷ número de vendas. null se não houver vendas. */
+  ticketMedio(vendas){
+    if(!vendas || vendas.length===0) return null;
+    const total = vendas.reduce((s,v)=>s + (Number(v.valorTotal)||0), 0);
+    return total / vendas.length;
+  },
+
+  /** Ranking de produtos (fichas técnicas) por quantidade vendida, a partir dos itens das vendas informadas. */
+  produtosMaisVendidos(vendas, fichas){
+    const porFicha = {};
+    (vendas||[]).forEach(v=>{
+      (v.itens||[]).forEach(it=>{
+        if(!porFicha[it.fichaId]) porFicha[it.fichaId] = { fichaId: it.fichaId, quantidade:0, faturamento:0 };
+        porFicha[it.fichaId].quantidade += Number(it.quantidade)||0;
+        porFicha[it.fichaId].faturamento += (Number(it.quantidade)||0) * (Number(it.precoUnitario)||0);
+      });
+    });
+    return Object.values(porFicha).map(p=>{
+      const ficha = (fichas||[]).find(f=>f.id===p.fichaId);
+      return { ...p, nome: ficha ? ficha.nome : 'Produto removido' };
+    }).sort((a,b)=>b.quantidade-a.quantidade);
+  },
+
+  /** Total vendido (faturamento) e contagem, separando pago x fiado — para indicadores de recebimento. */
+  resumoVendas(vendas){
+    const pagas = (vendas||[]).filter(v=>v.status==='pago');
+    const fiado = (vendas||[]).filter(v=>v.status==='fiado');
+    return {
+      totalVendas: vendas.length,
+      faturamentoTotal: vendas.reduce((s,v)=>s + (Number(v.valorTotal)||0), 0),
+      totalFiado: fiado.reduce((s,v)=>s + (Number(v.valorTotal)||0), 0),
+      quantidadeFiado: fiado.length,
+      totalPago: pagas.reduce((s,v)=>s + (Number(v.valorTotal)||0), 0)
+    };
+  },
+
+  /* ---------------------------------------------------------------
+     ETAPA 4 — PRODUTOS/SERVIÇOS, ESTOQUE, CUSTOS FIXOS X VARIÁVEIS,
+     SALDO INICIAL.
+     Mesma regra de sempre: só calcula em cima de dados que o usuário
+     realmente cadastrou (estoque preenchido, categoria classificada,
+     lançamentos reais) — nunca estima ou inventa um valor.
+  --------------------------------------------------------------- */
+
+  /** Ranking de produtos E serviços vendidos, a partir dos itens das vendas informadas. */
+  itensMaisVendidos(vendas, fichas, servicos){
+    const porItem = {};
+    (vendas||[]).forEach(v=>{
+      (v.itens||[]).forEach(it=>{
+        const chave = it.tipo==='servico' ? `servico:${it.servicoId}` : `produto:${it.fichaId}`;
+        if(!porItem[chave]) porItem[chave] = { chave, tipo: it.tipo||'produto', fichaId: it.fichaId, servicoId: it.servicoId, quantidade:0, faturamento:0 };
+        porItem[chave].quantidade += Number(it.quantidade)||0;
+        porItem[chave].faturamento += (Number(it.quantidade)||0) * (Number(it.precoUnitario)||0);
+      });
+    });
+    return Object.values(porItem).map(p=>{
+      let nome = 'Item removido';
+      if(p.tipo==='servico'){
+        const s = (servicos||[]).find(x=>x.id===p.servicoId);
+        nome = s ? s.nome : 'Serviço removido';
+      }else{
+        const f = (fichas||[]).find(x=>x.id===p.fichaId);
+        nome = f ? f.nome : 'Produto removido';
+      }
+      return { ...p, nome };
+    }).sort((a,b)=>b.quantidade-a.quantidade);
+  },
+
+  /** Produtos com estoque controlado (estoqueQtd preenchido) que chegaram no ponto de reposição ou abaixo dele. */
+  produtosComEstoqueBaixo(fichas){
+    return (fichas||[]).filter(f=>f.estoqueQtd!=null && f.estoqueReporEm!=null && f.estoqueQtd<=f.estoqueReporEm);
+  },
+
+  /**
+   * Saldo inicial de um mês/ano = tudo que entrou menos tudo que saiu
+   * ANTES do primeiro dia desse mês (saldo acumulado real até ali).
+   * Nunca é um valor digitado ou estimado — é a soma de entradas e
+   * saídas que o usuário já registrou.
+   */
+  saldoInicial(entradas, saidas, mes, ano){
+    const inicioMes = new Date(ano, mes-1, 1);
+    const antes = (lancamentos)=> (lancamentos||[]).filter(l=>{
+      if(!l.data) return false;
+      const d = new Date(l.data + 'T00:00:00');
+      return d < inicioMes;
+    });
+    const totalEntradas = this.somaLancamentos(antes(entradas));
+    const totalSaidas = this.somaLancamentos(antes(saidas));
+    return totalEntradas - totalSaidas;
+  },
+
+  /**
+   * Agrupa as categorias de SAÍDA em "fixo" / "variável" / "não
+   * classificado" (categorias antigas que ainda não foram marcadas) e
+   * monta Estimado (do Planejado) x Real (soma das Saídas do mês) por
+   * categoria, dentro de cada grupo.
+   */
+  custosPorGrupo(state, mes, ano){
+    const saidasMes = this.filtrarPorMes(state.saidas, mes, ano);
+    const planejadoMes = (state.planejado||[]).filter(p=>p.mes===mes && p.ano===ano);
+    const categoriasSaida = (state.categorias||[]).filter(c=>c.tipo==='saida');
+
+    const montarGrupo = (grupoChave)=>{
+      const categorias = categoriasSaida.filter(c=>(c.grupo||null)===grupoChave);
+      const linhas = categorias.map(c=>{
+        const planejado = planejadoMes.find(p=>p.categoriaId===c.id);
+        const estimado = planejado ? Number(planejado.valorEstimado) : null;
+        const realizado = this.somaLancamentos(saidasMes.filter(s=>s.categoriaId===c.id));
+        return { categoria: c, estimado, realizado };
+      });
+      return {
+        estimado: linhas.reduce((s,l)=>s+(l.estimado||0),0),
+        real: linhas.reduce((s,l)=>s+l.realizado,0),
+        linhas
+      };
+    };
+
+    return {
+      fixos: montarGrupo('fixo'),
+      variaveis: montarGrupo('variavel'),
+      naoClassificados: montarGrupo(null)
+    };
+  },
+
+  /** Soma das Entradas do mês que vieram de um recebimento de venda fiado (não de uma venda paga na hora). */
+  recebidosFiadoNoMes(entradas, mes, ano){
+    return this.somaLancamentos(
+      this.filtrarPorMes(entradas, mes, ano).filter(e=>e.vendaId && e.descricao==='Recebimento de venda fiado')
+    );
+  },
+
+  /**
+   * Movimentação dia a dia de um mês/ano: para cada dia do mês, soma de
+   * entradas, soma de saídas, lucro (entradas-saídas) e nº de vendas.
+   * Usado na tabela de movimentação diária e no gráfico de vendas por dia
+   * do Dashboard.
+   */
+  movimentacaoDiaria(state, mes, ano){
+    const ultimoDia = new Date(ano, mes, 0).getDate();
+    const entradasMes = this.filtrarPorMes(state.entradas, mes, ano);
+    const saidasMes = this.filtrarPorMes(state.saidas, mes, ano);
+    const vendasMes = this.filtrarVendasPorMes(state.vendas, mes, ano);
+    const diaDe = (dataStr)=> new Date(dataStr + 'T00:00:00').getDate();
+    const linhas = [];
+    for(let d=1; d<=ultimoDia; d++){
+      const totalEntradas = this.somaLancamentos(entradasMes.filter(e=>diaDe(e.data)===d));
+      const totalSaidas = this.somaLancamentos(saidasMes.filter(s=>diaDe(s.data)===d));
+      const nVendas = vendasMes.filter(v=>diaDe(v.data)===d).length;
+      linhas.push({ dia: d, label: String(d).padStart(2,'0'), entradas: totalEntradas, saidas: totalSaidas, lucro: totalEntradas-totalSaidas, vendas: nVendas });
+    }
+    return linhas;
+  },
+
+  /* ---------------------------------------------------------------
+     ETAPA 5 — CONTRATOS
+     Mesma regra de sempre: o status "atrasada" de uma parcela é sempre
+     CALCULADO comparando a data prevista com hoje — nunca é gravado no
+     banco nem muda sozinho o campo "status" do contrato (esse campo é
+     sempre escolhido pelo usuário).
+  --------------------------------------------------------------- */
+
+  /** Resumo de um contrato: quantas parcelas, quantas pagas/pendentes/atrasadas, valor recebido e valor ainda a receber. */
+  contratoResumo(contrato){
+    const hoje = new Date(); hoje.setHours(0,0,0,0);
+    const parcelas = contrato.parcelas || [];
+    const pagas = parcelas.filter(p=>p.status==='pago');
+    const pendentes = parcelas.filter(p=>p.status!=='pago');
+    const atrasadas = pendentes.filter(p=>p.dataPrevista && new Date(p.dataPrevista+'T00:00:00') < hoje);
+    return {
+      totalParcelas: parcelas.length,
+      pagas: pagas.length,
+      pendentes: pendentes.length,
+      atrasadas: atrasadas.length,
+      valorRecebido: pagas.reduce((s,p)=>s+(Number(p.valor)||0), 0),
+      valorPendente: pendentes.reduce((s,p)=>s+(Number(p.valor)||0), 0)
+    };
+  },
+
+  /** Contratos com pelo menos uma parcela pendente vencida — usado só para um aviso informativo na tela. */
+  contratosComParcelaAtrasada(contratos){
+    return (contratos||[]).filter(c=>this.contratoResumo(c).atrasadas>0);
+  },
+
+  /**
+   * Parcelas de contratos com data prevista dentro do mês/ano informado
+   * e AINDA NÃO recebidas — usado só como lembrete visual na tela de
+   * Entradas e para o KPI "Valor previsto de recebimento do mês".
+   * IMPORTANTE: isto NUNCA entra no total de Entradas nem em nenhum
+   * outro cálculo financeiro do sistema (Faturamento, Lucro, etc.) —
+   * dinheiro só é contado quando realmente entra, via
+   * Store.marcarParcelaRecebida (que gera a Entrada de verdade).
+   */
+  parcelasPrevistasNoMes(contratos, mes, ano){
+    const hoje = new Date(); hoje.setHours(0,0,0,0);
+    const linhas = [];
+    (contratos||[]).forEach(c=>{
+      (c.parcelas||[]).forEach(p=>{
+        if(p.status==='pago' || !p.dataPrevista) return;
+        const d = new Date(p.dataPrevista+'T00:00:00');
+        if((d.getMonth()+1)===mes && d.getFullYear()===ano){
+          linhas.push({ contrato:c, parcela:p, atrasada: d<hoje });
+        }
+      });
+    });
+    return linhas.sort((a,b)=>a.parcela.dataPrevista.localeCompare(b.parcela.dataPrevista));
+  },
+
+  /** Soma do valor das parcelas previstas (ainda não recebidas) do mês — ver `parcelasPrevistasNoMes` acima. */
+  valorPrevistoRecebimentoMes(contratos, mes, ano){
+    return this.parcelasPrevistasNoMes(contratos, mes, ano).reduce((s,l)=>s+(Number(l.parcela.valor)||0), 0);
+  },
+
+  /* ---------------------------------------------------------------
+     ANÁLISE FLYNOW (Dashboard)
+     Mesma regra de sempre: nunca inventa dado. A "meta sugerida" é uma
+     regra simples e PROVISÓRIA (mesmo espírito da fórmula de
+     precificação, documentada em "Sobre o cálculo") — isolada nesta
+     única função para ser fácil de revisar ou substituir quando a
+     FLYNOW definir uma metodologia oficial de metas. Se não houver ao
+     menos um mês anterior com lançamentos reais, nenhuma meta é
+     sugerida — o sistema nunca "chuta" um número sem base.
+  --------------------------------------------------------------- */
+
+  /** Mês/ano anterior ao informado, com virada de ano tratada corretamente. */
+  mesAnterior(mes, ano){
+    return mes===1 ? { mes:12, ano:ano-1 } : { mes:mes-1, ano };
+  },
+
+  /** Mês/ano seguinte ao informado, com virada de ano tratada corretamente. */
+  proximoMes(mes, ano){
+    return mes===12 ? { mes:1, ano:ano+1 } : { mes:mes+1, ano };
+  },
+
+  /**
+   * Faturamento (total de entradas) dos últimos `maxMeses` meses ANTERIORES
+   * ao mês/ano informado que realmente têm lançamentos cadastrados (entrada
+   * ou saída) — meses sem nenhum lançamento são ignorados, não contados
+   * como "zero". Retorna a lista (mais recente primeiro) e a média.
+   */
+  historicoFaturamentoMesesAnteriores(state, mes, ano, maxMeses=3){
+    const meses = [];
+    let cursor = { mes, ano };
+    while(meses.length < maxMeses){
+      cursor = this.mesAnterior(cursor.mes, cursor.ano);
+      const resumo = this.resumoMovimentacaoMes(state.entradas, state.saidas, cursor.mes, cursor.ano);
+      const temDados = resumo.entradasMes.length>0 || resumo.saidasMes.length>0;
+      if(temDados){
+        meses.push({ mes:cursor.mes, ano:cursor.ano, faturamento:resumo.totalEntradas, gastos:resumo.totalSaidas, lucro:resumo.saldo });
+      }
+      // Evita loop infinito se o negócio for muito novo: para de procurar depois de 24 meses para trás.
+      if((ano - cursor.ano)*12 + (mes - cursor.mes) > 24) break;
+    }
+    const media = meses.length ? meses.reduce((s,m)=>s+m.faturamento,0) / meses.length : null;
+    return { meses, media };
+  },
+
+  /**
+   * Meta de faturamento sugerida para o próximo mês — regra provisória e
+   * simples (crescimento de 5% sobre a média do faturamento dos últimos
+   * meses com dados), só para dar um ponto de partida. NUNCA é gravada
+   * sozinha como Meta do mês — é sempre apresentada como sugestão, e só
+   * vira Meta de verdade se o usuário confirmar pela tela.
+   */
+  metaSugeridaProximoMes(mediaFaturamentoAnterior){
+    if(mediaFaturamentoAnterior==null || mediaFaturamentoAnterior<=0) return null;
+    return Math.round(mediaFaturamentoAnterior * 1.05 * 100) / 100;
+  },
+
+  /* ---------------------------------------------------------------
+     SEMANA DO ANO (ISO 8601) — usado pelo card semanal do Dashboard e
+     pela tela de 4 Caixinhas. Segue a regra padrão ISO: a semana começa
+     na segunda-feira, e a semana 1 do ano é a que contém a 1ª
+     quinta-feira (equivalente: a que contém o dia 4 de janeiro).
+  --------------------------------------------------------------- */
+
+  /** Converte uma data (objeto Date) na string "AAAA-Www" da semana ISO correspondente. */
+  dataParaSemanaISO(data){
+    const d = new Date(data.getFullYear(), data.getMonth(), data.getDate());
+    const diaISO = d.getDay() || 7; // segunda=1 ... domingo=7
+    d.setDate(d.getDate() + (4 - diaISO)); // quinta-feira desta semana ISO
+    const anoISO = d.getFullYear();
+    const inicioAno = new Date(anoISO, 0, 1);
+    const diaDoAno = Math.round((d - inicioAno) / 86400000) + 1; // 1º de janeiro = 1
+    const semana = Math.floor((diaDoAno - 1) / 7) + 1;
+    return `${anoISO}-W${String(semana).padStart(2,'0')}`;
+  },
+
+  /** String "AAAA-Www" da semana ISO de hoje — usado como valor padrão dos seletores de semana. */
+  semanaAtualISO(){
+    return this.dataParaSemanaISO(new Date());
+  },
+
+  /** Converte uma string "AAAA-Www" (valor de <input type="week">) no intervalo {inicio, fim} (segunda a domingo, "AAAA-MM-DD"). Retorna null se a string for inválida. */
+  semanaISOParaIntervalo(semanaStr){
+    const m = /^(\d{4})-W(\d{2})$/.exec(String(semanaStr||''));
+    if(!m) return null;
+    const ano = parseInt(m[1],10), semana = parseInt(m[2],10);
+    // 4 de janeiro está sempre na semana 1 (regra ISO 8601) — a partir dele
+    // encontramos a segunda-feira da semana 1 e contamos as semanas seguintes.
+    const jan4 = new Date(ano, 0, 4);
+    const diaISOJan4 = jan4.getDay() || 7; // segunda=1 ... domingo=7
+    const segundaSemana1 = new Date(jan4);
+    segundaSemana1.setDate(jan4.getDate() - (diaISOJan4 - 1));
+    const inicio = new Date(segundaSemana1);
+    inicio.setDate(segundaSemana1.getDate() + (semana-1)*7);
+    const fim = new Date(inicio);
+    fim.setDate(inicio.getDate() + 6);
+    const fmt = (d)=> `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+    return { inicio: fmt(inicio), fim: fmt(fim) };
+  },
+
+  /**
+   * Resumo de entradas, saídas e saldo dentro de um intervalo de datas
+   * (inclusive, "AAAA-MM-DD" nos dois extremos) — usado pelo card semanal
+   * do Dashboard e pela divisão da semana nas 4 Caixinhas. Mesma regra de
+   * sempre: só soma lançamentos REAIS já cadastrados.
+   */
+  resumoSemana(entradas, saidas, dataInicio, dataFim){
+    const dentro = (lancamentos)=> (lancamentos||[]).filter(l=> l.data && l.data>=dataInicio && l.data<=dataFim);
+    const entradasSemana = dentro(entradas);
+    const saidasSemana = dentro(saidas);
+    const totalEntradas = this.somaLancamentos(entradasSemana);
+    const totalSaidas = this.somaLancamentos(saidasSemana);
+    return { totalEntradas, totalSaidas, saldo: totalEntradas - totalSaidas, entradasSemana, saidasSemana };
+  },
+
+  /* ---------------------------------------------------------------
+     4 CAIXINHAS
+     Mesma regra de sempre: nada aqui inventa percentual, nome ou saldo —
+     só soma o que o usuário já cadastrou (Store.salvarPercentuaisCaixinhas
+     / Store.addLancamentoCaixinha).
+  --------------------------------------------------------------- */
+
+  /** Soma dos percentuais já salvos das 4 caixinhas (percentuais nulos contam como 0 na soma, mas ver `caixinhasPercentuaisCompletos` para saber se falta preencher alguma). */
+  somaPercentuaisCaixinhas(caixinhas){
+    return (caixinhas||[]).reduce((s,c)=>s + (Number(c.percentual)||0), 0);
+  },
+
+  /** Saldo acumulado (entradas − saídas) de uma caixinha específica, a partir de todos os lançamentos já registrados. */
+  saldoCaixinha(lancamentos, tipo){
+    const doTipo = (lancamentos||[]).filter(l=>l.caixinhaTipo===tipo);
+    const totalEntradas = doTipo.filter(l=>l.tipo==='entrada').reduce((s,l)=>s+(Number(l.valor)||0), 0);
+    const totalSaidas = doTipo.filter(l=>l.tipo==='saida').reduce((s,l)=>s+(Number(l.valor)||0), 0);
+    return {
+      totalEntradas, totalSaidas, saldo: totalEntradas - totalSaidas,
+      lancamentos: [...doTipo].sort((a,b)=>b.data.localeCompare(a.data))
+    };
+  },
+
+  /* ---------------------------------------------------------------
+     VISÃO ANUAL (Dashboard — alternância "Mês" / "Ano inteiro")
+     Mesma regra de sempre: tudo aqui soma dados REAIS já cadastrados —
+     nunca estima o ano a partir de um único mês, nunca trata mês sem
+     lançamento/meta/reserva como zero (só não entra na soma). Meta e
+     Reserva anuais são a SOMA das metas/reservas mensais que o usuário
+     já definiu manualmente — continuam nunca sendo calculadas ou
+     sugeridas pelo sistema.
+  --------------------------------------------------------------- */
+
+  /** Filtra vendas de um ano inteiro (qualquer mês). */
+  filtrarVendasPorAno(vendas, ano){
+    return (vendas||[]).filter(v=>{
+      if(!v.data) return false;
+      return new Date(v.data+'T00:00:00').getFullYear()===ano;
+    });
+  },
+
+  /** Resumo de entradas, saídas e saldo de um ano inteiro (mesma forma de resumoMovimentacaoMes). */
+  resumoMovimentacaoAno(entradas, saidas, ano){
+    const dentroDoAno = (lista)=> (lista||[]).filter(l=> l.data && new Date(l.data+'T00:00:00').getFullYear()===ano);
+    const entradasAno = dentroDoAno(entradas);
+    const saidasAno = dentroDoAno(saidas);
+    const totalEntradas = this.somaLancamentos(entradasAno);
+    const totalSaidas = this.somaLancamentos(saidasAno);
+    return { totalEntradas, totalSaidas, saldo: totalEntradas - totalSaidas, entradasAno, saidasAno };
+  },
+
+  /** Soma das Entradas do ano que vieram de recebimento de venda fiado (mesma regra de recebidosFiadoNoMes). */
+  recebidosFiadoNoAno(entradas, ano){
+    return this.somaLancamentos(
+      (entradas||[]).filter(e=> e.data && new Date(e.data+'T00:00:00').getFullYear()===ano && e.vendaId && e.descricao==='Recebimento de venda fiado')
+    );
+  },
+
+  /**
+   * Movimentação mês a mês de um ano inteiro (equivalente anual de
+   * movimentacaoDiaria): para cada um dos 12 meses, soma de entradas,
+   * saídas, lucro e nº de vendas.
+   */
+  movimentacaoMensal(state, ano){
+    const linhas = [];
+    for(let m=1; m<=12; m++){
+      const resumo = this.resumoMovimentacaoMes(state.entradas, state.saidas, m, ano);
+      const nVendas = this.filtrarVendasPorMes(state.vendas, m, ano).length;
+      linhas.push({ mes:m, label: NOMES_MESES[m-1].slice(0,3), entradas: resumo.totalEntradas, saidas: resumo.totalSaidas, lucro: resumo.saldo, vendas: nVendas });
+    }
+    return linhas;
+  },
+
+  /** Soma das Metas mensais já definidas dentro de um ano — meses sem meta definida não entram na soma. Retorna null se nenhum mês do ano tiver meta definida (nunca inventa meta anual do zero). */
+  metaAnual(metas, ano){
+    const doAno = (metas||[]).filter(m=>m.ano===ano);
+    if(doAno.length===0) return null;
+    return { valor: doAno.reduce((s,m)=>s+(Number(m.valor)||0),0), mesesDefinidos: doAno.length };
+  },
+
+  /** Soma das Reservas mensais já definidas dentro de um ano (mesma regra de metaAnual). */
+  reservaAnual(reservas, ano){
+    const doAno = (reservas||[]).filter(r=>r.ano===ano);
+    if(doAno.length===0) return null;
+    return { valor: doAno.reduce((s,r)=>s+(Number(r.valor)||0),0), mesesDefinidos: doAno.length };
+  },
+
+  /** Comparação Fixo x Variável (Estimado x Real) de um ANO inteiro — mesma lógica de custosPorGrupo, somando os 12 meses. */
+  custosPorGrupoAno(state, ano){
+    const saidasAno = (state.saidas||[]).filter(s=> s.data && new Date(s.data+'T00:00:00').getFullYear()===ano);
+    const planejadoAno = (state.planejado||[]).filter(p=>p.ano===ano);
+    const categoriasSaida = (state.categorias||[]).filter(c=>c.tipo==='saida');
+
+    const montarGrupo = (grupoChave)=>{
+      const categorias = categoriasSaida.filter(c=>(c.grupo||null)===grupoChave);
+      const linhas = categorias.map(c=>{
+        const estimadoLinhas = planejadoAno.filter(p=>p.categoriaId===c.id);
+        const estimado = estimadoLinhas.length ? estimadoLinhas.reduce((s,p)=>s+(Number(p.valorEstimado)||0),0) : null;
+        const realizado = this.somaLancamentos(saidasAno.filter(s=>s.categoriaId===c.id));
+        return { categoria: c, estimado, realizado };
+      });
+      return {
+        estimado: linhas.reduce((s,l)=>s+(l.estimado||0),0),
+        real: linhas.reduce((s,l)=>s+l.realizado,0),
+        linhas
+      };
+    };
+
+    return {
+      fixos: montarGrupo('fixo'),
+      variaveis: montarGrupo('variavel'),
+      naoClassificados: montarGrupo(null)
+    };
+  },
+
+  /* ---------------------------------------------------------------
+     TOP CLIENTES
+     Ranking calculado só com vendas que têm cliente identificado — uma
+     venda sem cliente selecionado nunca é atribuída "no chute" a
+     ninguém, mesmo princípio de nunca inventar/misturar dado.
+  --------------------------------------------------------------- */
+  topClientesPeriodo(vendas, clientes, limite=3){
+    const porCliente = {};
+    (vendas||[]).forEach(v=>{
+      if(!v.clienteId) return;
+      if(!porCliente[v.clienteId]) porCliente[v.clienteId] = { clienteId: v.clienteId, valor:0, quantidade:0 };
+      porCliente[v.clienteId].valor += Number(v.valorTotal)||0;
+      porCliente[v.clienteId].quantidade += 1;
+    });
+    return Object.values(porCliente).map(p=>{
+      const cliente = (clientes||[]).find(c=>c.id===p.clienteId);
+      return { ...p, nome: cliente ? cliente.nome : 'Cliente removido' };
+    }).sort((a,b)=>b.valor-a.valor).slice(0, limite);
+  },
+
+  /**
+   * Valor faturado por cliente, olhando TODO o histórico (a tela de
+   * Clientes não tem filtro de mês/ano): soma do valor das vendas com
+   * esse cliente identificado + o valor total dos contratos vinculados a
+   * ele. É "faturado" no sentido comercial (vendido/contratado) — inclui
+   * vendas fiado ainda não recebidas e contratos com parcelas pendentes,
+   * por isso NÃO deve ser confundido com saldo em caixa.
+   */
+  faturamentoPorCliente(clienteId, vendas, contratos){
+    const totalVendas = (vendas||[]).filter(v=>v.clienteId===clienteId).reduce((s,v)=>s+(Number(v.valorTotal)||0),0);
+    const totalContratos = (contratos||[]).filter(c=>c.clienteId===clienteId).reduce((s,c)=>s+(Number(c.valor)||0),0);
+    return totalVendas + totalContratos;
+  },
+
+  /* ---------------------------------------------------------------
+     PONTO DE EQUILÍBRIO DO NEGÓCIO (Dashboard)
+     Fórmula clássica: Custos Fixos ÷ Margem de Contribuição (%). Usa os
+     MESMOS números reais já classificados em Categorias (Gastos fixos x
+     variáveis, Etapa 4) — não usa a tabela "Custos Fixos" da
+     Precificação (conceito diferente, para ponto de equilíbrio POR
+     PRODUTO). Regra provisória e isolada nesta única função, mesmo
+     espírito das outras fórmulas provisórias do sistema — fácil de
+     revisar quando a FLYNOW validar a metodologia oficial.
+  --------------------------------------------------------------- */
+  pontoEquilibrioNegocio(faturamentoReal, custosVariaveisReais, custosFixosReais){
+    if(!custosFixosReais || custosFixosReais<=0){
+      return { erro:true, mensagem:'Classifique suas categorias de saída como Fixo/Variável (e registre alguma saída fixa) para calcular o ponto de equilíbrio.' };
+    }
+    if(!faturamentoReal || faturamentoReal<=0){
+      return { erro:true, mensagem:'Ainda não há faturamento real no período para calcular a margem de contribuição.' };
+    }
+    const margemContribuicaoPct = (faturamentoReal - (Number(custosVariaveisReais)||0)) / faturamentoReal;
+    if(margemContribuicaoPct<=0){
+      return { erro:true, mensagem:'Os gastos variáveis reais consomem todo o faturamento (ou mais) neste período — não há margem de contribuição positiva para calcular um ponto de equilíbrio. Revise preços ou custos variáveis.' };
+    }
+    return {
+      erro:false,
+      margemContribuicaoPct: margemContribuicaoPct*100,
+      pontoEquilibrioReceita: custosFixosReais / margemContribuicaoPct
+    };
+  }
+};

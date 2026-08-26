@@ -1,0 +1,334 @@
+/* =====================================================================
+   PRECIFICAÇÃO FLYNOW — app.js
+   ---------------------------------------------------------------------
+   Orquestração: navegação (rotas por hash), montagem do menu lateral,
+   modais genéricos e o helper que junta Store + Calc para produzir a
+   precificação de todas as fichas técnicas de uma vez (usado por várias
+   telas: dashboard, análise, relatórios, exportação).
+   ===================================================================== */
+
+/**
+ * Menu lateral agrupado (Etapa 5). Estrutura escolhida pelo usuário entre
+ * 3 opções apresentadas: agrupar "por área do negócio" (Precificação /
+ * Fluxo de Caixa / Cadastre seus custos), mantendo Dashboard e
+ * Configurações soltos (sem grupo) no topo/rodapé.
+ *
+ * Nota importante preservada aqui de propósito: o item "Custos Fixos"
+ * deste grupo é o custo fixo mensal usado SÓ na Precificação (ponto de
+ * equilíbrio) — é uma tabela (`custos_fixos`) totalmente separada do
+ * campo "grupo" (fixo/variável) que existe dentro de Categorias, usado
+ * no Dashboard para separar Gastos Fixos x Variáveis das Saídas. São
+ * dois sistemas diferentes que só coincidem no nome — por isso o rótulo
+ * no menu foi ajustado para "Custos Fixos (Precificação)", pra não dar
+ * a impressão de que é a mesma coisa que a classificação de Categorias.
+ */
+const NAV_GROUPS = [
+  { label: null, items: [
+    {rota:'dashboard', label:'Dashboard', ic:'🏠'}
+  ]},
+  { label: 'Fluxo de Caixa', items: [
+    {rota:'entradas', label:'Entradas', ic:'💵'},
+    {rota:'saidas', label:'Saídas', ic:'💸'},
+    {rota:'contratos', label:'Contratos', ic:'📄'},
+    {rota:'clientes', label:'Clientes', ic:'🧑‍🤝‍🧑'},
+    {rota:'caixinhas', label:'4 Caixinhas', ic:'🧰'}
+  ]},
+  { label: 'Cadastre seus custos', items: [
+    {rota:'categorias', label:'Categorias', ic:'🏷️'},
+    {rota:'custos-fixos', label:'Custos Fixos (Precificação)', ic:'🏢'},
+    {rota:'planejado', label:'Planejado x Realizado', ic:'📈'}
+  ]},
+  { label: 'Precificação', items: [
+    {rota:'insumos', label:'Insumos', ic:'🧺'},
+    {rota:'fichas', label:'Fichas Técnicas', ic:'📋'},
+    {rota:'servicos', label:'Serviços', ic:'🛠️'},
+    {rota:'taxas', label:'Taxas e Despesas', ic:'٪'},
+    {rota:'precificacao', label:'Precificação', ic:'💰'},
+    {rota:'simulador', label:'Simulador', ic:'🎛️'}
+  ]},
+  { label: 'Análise & Relatórios', items: [
+    {rota:'analise', label:'Análise Gerencial', ic:'📊'},
+    {rota:'relatorios', label:'Relatórios', ic:'📄'}
+  ]},
+  { label: null, items: [
+    {rota:'config', label:'Configurações', ic:'⚙️'}
+  ]}
+];
+/** Lista plana derivada dos grupos — mantida por compatibilidade com qualquer código/teste que precise iterar todas as rotas do menu sem se importar com o agrupamento. */
+const NAV_ITEMS = NAV_GROUPS.flatMap(g=>g.items);
+
+/**
+ * Grupo do menu exclusivo do Admin Flynow (Etapa 6.1). Fica FORA de
+ * NAV_GROUPS/NAV_ITEMS de propósito: é anexado condicionalmente em
+ * App.montarMenu() só quando Auth.state.papel === 'flynow_admin', pra
+ * não alterar a lista de rotas que qualquer código/teste existente já
+ * espera encontrar em NAV_GROUPS/NAV_ITEMS para usuários comuns.
+ *
+ * As rotas usam hífen (admin-empresas, admin-planos) em vez de barra
+ * (admin/empresas) porque App.parseHash() só reconhece um segmento de
+ * parâmetro depois da rota (rota/param) — isso já é usado por outras
+ * telas (ex: #/fichas/<id>). "admin-empresas/<id>" encaixa nesse mesmo
+ * padrão sem precisar alterar parseHash().
+ */
+const ADMIN_NAV_GROUP = { label: 'Admin Flynow', items: [
+  {rota:'admin', label:'Painel Admin', ic:'🛡️'},
+  {rota:'admin-empresas', label:'Empresas', ic:'🏢'},
+  {rota:'admin-planos', label:'Planos', ic:'🗂️'}
+]};
+const TITULOS = {
+  'dashboard':['Dashboard','Visão geral do seu negócio'],
+  'entradas':['Entradas','Registre suas vendas e entradas — tudo o que entrou na empresa, num lugar só'],
+  'vendas':['Entradas','Registre suas vendas e entradas — tudo o que entrou na empresa, num lugar só'],
+  'saidas':['Saídas','Registre o dinheiro que saiu da empresa'],
+  'categorias':['Categorias','Organize suas entradas e saídas em categorias'],
+  'planejado':['Planejado x Realizado','Compare o que foi estimado com o que realmente aconteceu, por categoria'],
+  'clientes':['Clientes','Cadastro simples de clientes'],
+  'contratos':['Contratos','Contratos com parcelas — cada parcela recebida vira uma entrada financeira automaticamente'],
+  'caixinhas':['4 Caixinhas','Operacional, Investimento, Reserva de Emergência e Pró-labore — divida a semana e acompanhe o saldo de cada uma'],
+  'insumos':['Base de Insumos','Cadastre cada insumo uma única vez e use em quantas fichas técnicas precisar'],
+  'fichas':['Fichas Técnicas','Monte seus produtos a partir dos insumos já cadastrados'],
+  'servicos':['Serviços','Cadastre serviços vendidos — sem insumo, sem estoque'],
+  'custos-fixos':['Custos Fixos','Seus custos mensais que não variam com o volume de vendas'],
+  'taxas':['Taxas e Despesas','Impostos, taxas de cartão, delivery, comissões e marketplace'],
+  'precificacao':['Precificação','Custo, margem e preço sugerido de cada produto'],
+  'simulador':['Simulador','Simule cenários de preço, margem e quantidade'],
+  'analise':['Análise Gerencial','Comparação entre produtos e alertas inteligentes'],
+  'relatorios':['Relatórios','Relatório profissional pronto para exportar'],
+  'config':['Configurações','Dados da empresa e opções do sistema'],
+  // Etapa 6.1 — Admin Flynow (área exclusiva da equipe FLYNOW)
+  'admin':['Admin Flynow','Painel administrativo exclusivo da equipe FLYNOW'],
+  'admin-empresas':['Empresas','Empresas clientes cadastradas no FLYNOW GESTÃO'],
+  'admin-planos':['Planos','Catálogo de planos comerciais do FLYNOW GESTÃO']
+};
+
+const Modal = {
+  open(id){ document.getElementById(id).classList.add('open'); },
+  close(id){ document.getElementById(id).classList.remove('open'); },
+  openCustom(html){
+    document.getElementById('modalGeralBox').innerHTML = html;
+    this.open('modalGeral');
+  },
+  closeCustom(){ this.close('modalGeral'); }
+};
+
+const App = {
+  rotaAtual: 'dashboard',
+  paramAtual: null,
+  _uiPronta: false,
+
+  /** Chamado uma única vez quando a página carrega, independente de login. */
+  wireStaticUI(){
+    if(this._uiPronta) return;
+    this._uiPronta = true;
+    window.addEventListener('hashchange', ()=>this.render());
+    document.getElementById('menuToggle').addEventListener('click', ()=>{
+      document.getElementById('sidebar').classList.toggle('open');
+    });
+    document.getElementById('btnSobreFormula').addEventListener('click', ()=>Modal.open('modalFormula'));
+    document.getElementById('btnNotificacoes').addEventListener('click', ()=>this.abrirNotificacoes());
+    document.getElementById('modalGeral').addEventListener('click', (e)=>{ if(e.target.id==='modalGeral') Modal.closeCustom(); });
+    document.getElementById('modalFormula').addEventListener('click', (e)=>{ if(e.target.id==='modalFormula') Modal.close('modalFormula'); });
+  },
+
+  /**
+   * Chamado pelo Auth logo depois de confirmar a sessão e carregar o
+   * perfil (empresa + papel). Só a partir daqui os dados da empresa são
+   * buscados no banco — nada é carregado antes do login.
+   */
+  async iniciarAposLogin(){
+    if(this._entrando){
+      console.log('[App] iniciarAposLogin() já estava em andamento — ignorando chamada duplicada.');
+      return;
+    }
+    this._entrando = true;
+    try{
+      console.log('[App] iniciarAposLogin() chamado.');
+      this.wireStaticUI();
+      const root = document.getElementById('viewRoot');
+      root.innerHTML = `<div class="card"><p class="small-muted">Carregando dados da empresa…</p></div>`;
+
+      // Timeout de segurança: se o banco não responder em 15s, mostra um
+      // erro claro em vez de deixar a tela "carregando" para sempre (o que
+      // parece uma tela em branco para quem não está olhando o console).
+      const timeoutMs = 15000;
+      const timeout = new Promise((_, rej)=>setTimeout(()=>rej(new Error('TIMEOUT: Store.init() não respondeu em '+timeoutMs+'ms')), timeoutMs));
+
+      try{
+        console.log('[App] Chamando Store.init()…');
+        await Promise.race([Store.init(), timeout]);
+        console.log('[App] Store.init() concluído com sucesso.', Store.get());
+      }catch(e){
+        console.error('[App] Falha em Store.init():', e);
+        root.innerHTML = `<div class="note-box error"><span class="icon">⚠️</span><span>Não foi possível carregar os dados da empresa agora (${escapeHtml(e && e.message ? e.message : 'erro desconhecido')}). Recarregue a página (Ctrl+Shift+R) ou tente novamente em instantes.</span></div>`;
+        return;
+      }
+      console.log('[App] Montando menu e renderizando…');
+      this.montarMenu();
+      if(!location.hash) location.hash = '#/dashboard';
+      this.render();
+      console.log('[App] Render inicial concluído.');
+    }finally{
+      this._entrando = false;
+    }
+  },
+
+  montarMenu(){
+    const nav = document.getElementById('sidebarNav');
+    // Grupo do Admin Flynow só é anexado ao menu quando o papel do usuário
+    // logado é flynow_admin — reforço visual apenas. Quem garante de
+    // verdade que dados de outras empresas não vazam é o RLS no banco
+    // (sql/008_etapa6_planos_admin.sql), não este "if" no front.
+    const grupos = (Auth.state && Auth.state.papel==='flynow_admin') ? [...NAV_GROUPS, ADMIN_NAV_GROUP] : NAV_GROUPS;
+    nav.innerHTML = grupos.map(grupo=>`
+      ${grupo.label ? `<div class="nav-group-label">${grupo.label}</div>` : ''}
+      ${grupo.items.map(item=>`
+        <div class="nav-item" data-rota="${item.rota}" onclick="App.navigate('${item.rota}')">
+          <span class="ic">${item.ic}</span>
+          <span>${item.label}</span>
+          ${item.rota==='insumos' || item.rota==='fichas' ? `<span class="badge-count" id="badgeNav_${item.rota}" style="display:none;"></span>` : ''}
+        </div>
+      `).join('')}
+    `).join('');
+  },
+
+  navigate(rota, param){
+    location.hash = param ? `#/${rota}/${param}` : `#/${rota}`;
+  },
+
+  parseHash(){
+    const partes = (location.hash || '#/dashboard').replace('#/','').split('/');
+    return { rota: partes[0] || 'dashboard', param: partes[1] || null };
+  },
+
+  render(){
+    const {rota, param} = this.parseHash();
+    this.rotaAtual = rota;
+    this.paramAtual = param;
+    document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active', n.dataset.rota===rota));
+    document.getElementById('sidebar').classList.remove('open');
+    const [titulo, sub] = TITULOS[rota] || ['FLYNOW GESTÃO',''];
+    document.getElementById('topbarTitulo').textContent = titulo;
+    document.getElementById('topbarSub').textContent = sub;
+
+    const root = document.getElementById('viewRoot');
+    root.innerHTML = '';
+    window.scrollTo({top:0});
+
+    try{
+      switch(rota){
+        case 'dashboard': renderDashboard(root); break;
+        case 'entradas': renderEntradas(root); break;
+        case 'saidas': renderSaidas(root); break;
+        case 'categorias': renderCategorias(root); break;
+        case 'planejado': renderPlanejadoXRealizado(root); break;
+        case 'clientes': renderClientes(root); break;
+        // "vendas" não é mais uma tela separada (Ajuste 7 — fundida com Entradas):
+        // mantido como alias para não quebrar links/atalhos antigos com #/vendas.
+        case 'vendas': renderEntradas(root); break;
+        case 'contratos': renderContratos(root); break;
+        case 'caixinhas': renderCaixinhas(root); break;
+        case 'insumos': renderInsumos(root); break;
+        case 'fichas': param ? renderFichaDetalhe(root, param) : renderFichas(root); break;
+        case 'servicos': renderServicos(root); break;
+        case 'custos-fixos': renderCustosFixos(root); break;
+        case 'taxas': renderTaxas(root); break;
+        case 'precificacao': param ? renderPrecificacaoDetalhe(root, param) : renderPrecificacao(root); break;
+        case 'simulador': renderSimulador(root, param); break;
+        case 'analise': renderAnalise(root); break;
+        case 'relatorios': renderRelatorios(root, param); break;
+        case 'config': renderConfig(root); break;
+        // ---------------- Etapa 6.1 — Admin Flynow ----------------
+        case 'admin': this._entrarAreaAdmin(root, ()=>renderAdminDashboard(root)); break;
+        case 'admin-empresas': this._entrarAreaAdmin(root, ()=> param ? renderAdminEmpresaDetalhe(root, param) : renderAdminEmpresas(root)); break;
+        case 'admin-planos': this._entrarAreaAdmin(root, ()=>renderAdminPlanos(root)); break;
+        default: renderDashboard(root);
+      }
+    }catch(e){
+      console.error(e);
+      root.innerHTML = `<div class="note-box error"><span class="icon">⚠️</span><span>Ocorreu um erro ao carregar esta tela. Detalhes no console do navegador.</span></div>`;
+    }
+    this.atualizarBadges();
+  },
+
+  /**
+   * Guarda de rota do Admin Flynow (Etapa 6.1). Bloqueia visualmente
+   * quem não é flynow_admin — mas isso é só REFORÇO: a proteção real é
+   * o RLS (is_flynow_admin() nas policies de plans/plan_features/
+   * companies/users/admin_audit_logs). Mesmo que alguém contorne esta
+   * checagem no navegador, o banco continua recusando os dados de
+   * outras empresas.
+   *
+   * Carrega o AdminStore sob demanda (só na primeira vez que uma rota
+   * admin é acessada) — o Store principal (dados da própria empresa)
+   * não é alterado nem duplicado por isso.
+   */
+  async _entrarAreaAdmin(root, callback){
+    if(!Auth.state || Auth.state.papel !== 'flynow_admin'){
+      root.innerHTML = `<div class="note-box error"><span class="icon">🔒</span><span>Esta área é exclusiva da equipe FLYNOW Consultoria. Se você acredita que deveria ter acesso, entre em contato com o suporte.</span></div>`;
+      return;
+    }
+    if(AdminStore._state){ callback(); return; }
+    root.innerHTML = `<div class="card"><p class="small-muted">Carregando dados administrativos…</p></div>`;
+    try{
+      await AdminStore.init();
+      callback();
+    }catch(e){
+      console.error('[App] Falha ao carregar AdminStore:', e);
+      root.innerHTML = `<div class="note-box error"><span class="icon">⚠️</span><span>Não foi possível carregar os dados administrativos agora (${escapeHtml(e && e.message ? e.message : 'erro desconhecido')}). Tente novamente em instantes.</span></div>`;
+    }
+  },
+
+  rerender(){ this.render(); },
+
+  atualizarBadges(){
+    const state = Store.get();
+    const naoLidas = Store.notificacoesNaoLidas().length;
+    document.getElementById('notifCount').textContent = naoLidas>0 ? naoLidas : '';
+    const badgeFichas = document.getElementById('badgeNav_fichas');
+    if(badgeFichas){
+      const emAviso = new Set([
+        ...state.fichas.filter(f=>f.avisoCustoAlterado).map(f=>f.id),
+        ...Calc.produtosComEstoqueBaixo(state.fichas).map(f=>f.id)
+      ]);
+      badgeFichas.style.display = emAviso.size>0 ? 'inline-block' : 'none';
+      badgeFichas.textContent = emAviso.size;
+    }
+  },
+
+  abrirNotificacoes(){
+    const state = Store.get();
+    const lista = state.notificacoes.slice(0,20);
+    const html = `
+      <button class="modal-close" onclick="Modal.closeCustom()">×</button>
+      <h3>Notificações</h3>
+      ${lista.length===0 ? '<p class="small-muted">Nenhuma notificação por enquanto.</p>' : lista.map(n=>`
+        <div class="alert-card nivel-${n.tipo==='insumo'?'atencao':'info'}" style="${n.lida?'opacity:.55;':''}">
+          <div class="alert-titulo">${fmtData(n.data)}</div>
+          <div class="alert-msg">${escapeHtml(n.mensagem)}</div>
+          ${!n.lida ? `<button class="btn btn-secondary btn-sm" style="margin-top:8px;" onclick="Store.marcarNotificacaoLida('${n.id}');App.abrirNotificacoes();App.atualizarBadges();">Marcar como lida</button>` : ''}
+        </div>
+      `).join('')}
+    `;
+    Modal.openCustom(html);
+  }
+};
+
+/* ---------------------------------------------------------------------
+   Helper compartilhado: calcula a precificação de TODAS as fichas
+   técnicas de uma vez (usado por dashboard, análise, relatórios e
+   exportação). Fica aqui (e não em calculos.js) porque combina dados
+   de várias partes do Store — é orquestração, não fórmula.
+--------------------------------------------------------------------- */
+function obterPrecificacoesTodasFichas(){
+  const state = Store.get();
+  const insumosPorId = {};
+  state.insumos.forEach(i=>{ insumosPorId[i.id] = i; });
+  const custosFixosTotal = Calc.totalCustosFixos(state.custosFixos);
+  return state.fichas.map(ficha=>({
+    ficha,
+    resultado: Calc.calcularPrecificacaoFicha(ficha, insumosPorId, state.taxas, custosFixosTotal)
+  }));
+}
+
+// O App não inicia mais sozinho no carregamento da página: quem dispara
+// App.iniciarAposLogin() é o Auth, depois de confirmar sessão + empresa.

@@ -1,0 +1,328 @@
+/* =====================================================================
+   PRECIFICAÇÃO FLYNOW — Tela: Fichas Técnicas
+   ===================================================================== */
+function renderFichas(root){
+  const state = Store.get();
+  root.innerHTML = `
+    <div class="toolbar-row">
+      <p class="small-muted" style="margin:0;">Cada ficha técnica é um produto ou serviço. Adicione os insumos já cadastrados e o custo é calculado automaticamente.</p>
+      <div class="actions"><button class="btn btn-primary" onclick="abrirFormNovaFicha()">+ Nova ficha técnica</button></div>
+    </div>
+    <div class="card" id="cardListaFichas"></div>
+  `;
+  renderListaFichas();
+}
+
+function renderListaFichas(){
+  const state = Store.get();
+  const card = document.getElementById('cardListaFichas');
+  if(!card) return;
+  if(state.fichas.length===0){
+    card.innerHTML = `<div class="empty-state"><div class="ic">📋</div><h3>Nenhuma ficha técnica ainda</h3><p class="small-muted">${state.insumos.length===0 ? 'Cadastre primeiro alguns insumos, depois monte sua ficha técnica.' : 'Crie sua primeira ficha técnica e adicione os insumos já cadastrados.'}</p><button class="btn btn-primary" onclick="abrirFormNovaFicha()">+ Nova ficha técnica</button></div>`;
+    return;
+  }
+  const insumosPorId = Object.fromEntries(state.insumos.map(i=>[i.id,i]));
+  const baixoEstoque = Calc.produtosComEstoqueBaixo(state.fichas);
+  card.innerHTML = `
+    ${baixoEstoque.length>0 ? `<div class="note-box warn"><span class="icon">⚠️</span><span>${baixoEstoque.length} produto(s) no ponto de reposição ou abaixo dele: ${baixoEstoque.map(f=>escapeHtml(f.nome)).join(', ')}.</span></div>` : ''}
+    <table class="data-table">
+      <thead><tr><th>Produto</th><th>Código</th><th>Categoria</th><th class="num">Custo total</th><th class="num">Estoque</th><th></th><th></th></tr></thead>
+      <tbody>
+        ${state.fichas.map(f=>{
+          const c = Calc.calcularCustoFicha(f, insumosPorId);
+          const estoqueBaixo = f.estoqueQtd!=null && f.estoqueReporEm!=null && f.estoqueQtd<=f.estoqueReporEm;
+          return `
+          <tr style="cursor:pointer;" onclick="App.navigate('fichas','${f.id}')">
+            <td data-label="Produto"><b>${escapeHtml(f.nome)}</b> ${f.avisoCustoAlterado?'<span class="badge badge-alerta">custo alterado</span>':''}</td>
+            <td data-label="Código">${escapeHtml(f.codigo)||'<span class="small-muted">—</span>'}</td>
+            <td data-label="Categoria"><span class="badge badge-neutro">${escapeHtml(f.categoria)}</span></td>
+            <td data-label="Custo total" class="num"><b>${fmtBRL(c.custoVariavelUnitario)}</b></td>
+            <td data-label="Estoque" class="num">${f.estoqueQtd!=null ? `${fmtNum(f.estoqueQtd,f.estoqueQtd%1?2:0)} ${estoqueBaixo?'<span class=\"badge badge-alerta\" title=\"No ponto de reposição ou abaixo\">baixo</span>':''}` : '<span class="small-muted">não controlado</span>'}</td>
+            <td data-label="" style="text-align:right;" onclick="event.stopPropagation();"><button class="btn btn-secondary btn-sm" onclick="App.navigate('fichas','${f.id}')">Abrir</button></td>
+            <td data-label="" style="text-align:right;" onclick="event.stopPropagation();"><button class="btn-icon" title="Excluir" onclick="excluirFicha('${f.id}')">🗑️</button></td>
+          </tr>
+        `;}).join('')}
+      </tbody>
+    </table>
+  `;
+}
+
+function abrirFormNovaFicha(){
+  const html = `
+    <button class="modal-close" onclick="Modal.closeCustom()">×</button>
+    <h3>Nova ficha técnica</h3>
+    <div class="form-grid single">
+      <div class="field">
+        <label>Nome do produto ou serviço <span class="req">*</span></label>
+        <input type="text" id="nf_nome" placeholder="Ex: Salgado de frango">
+        <span class="error-msg">Informe o nome do produto.</span>
+      </div>
+      <div class="field">
+        <label>Categoria</label>
+        <input type="text" id="nf_categoria" placeholder="Ex: Salgados" value="Outros">
+      </div>
+      <div class="field">
+        <label>Unidade de venda</label>
+        <input type="text" id="nf_unidade" placeholder="Ex: 1 unidade" value="1 unidade">
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarNovaFicha()">Criar e adicionar insumos</button>
+    </div>
+  `;
+  Modal.openCustom(html);
+}
+function salvarNovaFicha(){
+  const nome = txtInput('nf_nome');
+  if(!nome){ setErro('nf_nome', true); showToast('Informe o nome do produto.', 'erro'); return; }
+  const ficha = Store.addFicha({ nome, categoria: txtInput('nf_categoria')||'Outros', unidadeVenda: txtInput('nf_unidade')||'1 unidade' });
+  Modal.closeCustom();
+  App.navigate('fichas', ficha.id);
+}
+
+function excluirFicha(id){
+  const ficha = Store.getFicha(id);
+  if(!ficha) return;
+  if(!confirmar(`Excluir a ficha técnica "${ficha.nome}"? Esta ação não pode ser desfeita.`)) return;
+  const r = Store.removeFicha(id);
+  if(r && r.erro){ showToast(r.erro, 'erro'); return; }
+  showToast('Ficha técnica excluída.');
+  App.rerender();
+}
+
+/* ---------------------------- DETALHE DA FICHA ---------------------------- */
+function renderFichaDetalhe(root, id){
+  const ficha = Store.getFicha(id);
+  if(!ficha){
+    root.innerHTML = `<div class="note-box error"><span class="icon">⚠️</span><span>Ficha técnica não encontrada.</span></div><button class="btn btn-secondary" onclick="App.navigate('fichas')">Voltar</button>`;
+    return;
+  }
+  const state = Store.get();
+  const insumosPorId = Object.fromEntries(state.insumos.map(i=>[i.id,i]));
+  const custo = Calc.calcularCustoFicha(ficha, insumosPorId);
+
+  root.innerHTML = `
+    <div class="link-back" onclick="App.navigate('fichas')">← Voltar para fichas técnicas</div>
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 style="display:flex;align-items:center;gap:8px;">${escapeHtml(ficha.nome)} <button class="btn-icon" title="Editar dados do produto" onclick="abrirEditarFicha('${ficha.id}')">✏️</button></h2>
+          <p>${escapeHtml(ficha.categoria)} · unidade de venda: ${escapeHtml(ficha.unidadeVenda)}${ficha.codigo?` · código: ${escapeHtml(ficha.codigo)}`:''}${ficha.fornecedor?` · fornecedor: ${escapeHtml(ficha.fornecedor)}`:''}</p>
+        </div>
+        <div class="actions">
+          <button class="btn btn-secondary btn-sm" onclick="App.navigate('precificacao','${ficha.id}')">💰 Precificação</button>
+          <button class="btn btn-secondary btn-sm" onclick="App.navigate('simulador','${ficha.id}')">🎛️ Simular</button>
+          <button class="btn btn-secondary btn-sm" onclick="App.navigate('relatorios','${ficha.id}')">📄 Relatório</button>
+        </div>
+      </div>
+
+      ${ficha.avisoCustoAlterado ? `
+        <div class="note-box warn">
+          <span class="icon">⚠️</span>
+          <span>O custo deste produto mudou devido à alteração no preço de um ou mais insumos. <button class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="Store.confirmarRevisaoCusto('${ficha.id}');App.rerender();">Marcar como revisado</button></span>
+        </div>` : ''}
+
+      <div class="card-header" style="margin-top:6px;"><h2 style="font-size:15px;">Insumos deste produto</h2><div class="actions"><button class="btn btn-primary btn-sm" onclick="abrirAdicionarInsumoFicha('${ficha.id}')">+ Adicionar insumo</button></div></div>
+
+      ${ficha.itens.length===0 ? `<p class="small-muted">Nenhum insumo adicionado ainda.</p>` : `
+        <div class="item-row header"><div>Insumo</div><div>Quantidade</div><div class="num">Custo</div><div></div><div></div></div>
+        ${custo.itens.map(({item, insumo, custo:c, erro, compativel})=>`
+          <div class="item-row">
+            <div>${insumo?escapeHtml(insumo.nome):'<span style="color:var(--erro)">Insumo removido</span>'}</div>
+            <div>${fmtNum(item.qtdUtilizada,3)} ${item.unidadeUso}</div>
+            <div class="num">${erro?'—':fmtBRL(c)}</div>
+            <div>${!compativel?'<span class="badge badge-alerta" title="Unidades incompatíveis, verifique">⚠ unidade</span>':''}</div>
+            <div style="text-align:right;"><button class="btn-icon" onclick="removerItemFicha('${ficha.id}','${item.id}')">🗑️</button></div>
+          </div>
+        `).join('')}
+      `}
+
+      <div class="card-header" style="margin-top:20px;"><h2 style="font-size:15px;">Custos adicionais do produto</h2></div>
+      <div class="form-grid cols-3">
+        ${['embalagem','frete','taxas','outros'].map(campo=>`
+          <div class="field">
+            <label>${{embalagem:'Embalagem',frete:'Frete',taxas:'Taxas',outros:'Outros'}[campo]}</label>
+            <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" value="${ficha.custosAdicionais[campo]||0}" onchange="atualizarCustoAdicional('${ficha.id}','${campo}',this.value)"></div>
+          </div>
+        `).join('')}
+      </div>
+
+      <div class="result-grid" style="margin-top:16px;">
+        <div class="kpi-tile"><div class="lbl">Custo dos insumos</div><div class="val">${fmtBRL(custo.custoInsumos)}</div></div>
+        <div class="kpi-tile"><div class="lbl">Custos adicionais</div><div class="val">${fmtBRL(custo.custoAdicionais)}</div></div>
+        <div class="kpi-tile highlight"><div class="lbl">Custo total (variável) por unidade</div><div class="val">${fmtBRL(custo.custoVariavelUnitario)}</div></div>
+      </div>
+
+      <div class="card-header" style="margin-top:20px;"><h2 style="font-size:15px;">Estoque</h2></div>
+      ${ficha.estoqueQtd==null ? `
+        <p class="small-muted">Estoque não controlado para este produto. Você pode ativar em "Editar dados do produto".</p>
+      ` : `
+        <div class="result-grid">
+          <div class="kpi-tile ${ficha.estoqueReporEm!=null && ficha.estoqueQtd<=ficha.estoqueReporEm ? 'warn':''}"><div class="lbl">Estoque atual</div><div class="val">${fmtNum(ficha.estoqueQtd, ficha.estoqueQtd%1?2:0)}</div></div>
+          <div class="kpi-tile"><div class="lbl">Repor em</div><div class="val">${ficha.estoqueReporEm!=null?fmtNum(ficha.estoqueReporEm, ficha.estoqueReporEm%1?2:0):'—'}</div></div>
+        </div>
+        ${ficha.estoqueReporEm!=null && ficha.estoqueQtd<=ficha.estoqueReporEm ? `<div class="note-box warn" style="margin-top:8px;"><span class="icon">⚠️</span><span>Estoque no ponto de reposição ou abaixo dele — considere repor.</span></div>` : ''}
+        <p class="small-muted" style="margin-top:6px;">O estoque é descontado automaticamente a cada venda deste produto, e devolvido se a venda for excluída.</p>
+      `}
+
+      <hr class="divider">
+      <button class="btn btn-ghost" onclick="excluirFicha('${ficha.id}')">Excluir esta ficha técnica</button>
+    </div>
+  `;
+}
+
+function abrirEditarFicha(id){
+  const ficha = Store.getFicha(id);
+  const html = `
+    <button class="modal-close" onclick="Modal.closeCustom()">×</button>
+    <h3>Editar produto</h3>
+    <div class="form-grid single">
+      <div class="field"><label>Nome do produto ou serviço <span class="req">*</span></label><input type="text" id="ef_nome" value="${escapeHtml(ficha.nome)}"></div>
+      <div class="field"><label>Categoria</label><input type="text" id="ef_categoria" value="${escapeHtml(ficha.categoria)}"></div>
+      <div class="field"><label>Unidade de venda</label><input type="text" id="ef_unidade" value="${escapeHtml(ficha.unidadeVenda)}"></div>
+      <div class="field">
+        <label>Volume vendido por mês <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+        <input type="number" min="0" step="1" id="ef_volume" value="${ficha.volumeVendidoMensal??''}" placeholder="Ex: 120">
+        <span class="help">Usado na Análise Gerencial para identificar oportunidades (margem alta + baixo volume, por exemplo).</span>
+      </div>
+      <div class="field"><label>Código <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label><input type="text" id="ef_codigo" value="${escapeHtml(ficha.codigo||'')}" placeholder="Ex: SKU-001"></div>
+      <div class="field"><label>Fornecedor <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label><input type="text" id="ef_fornecedor" value="${escapeHtml(ficha.fornecedor||'')}"></div>
+      <div class="field">
+        <label>Estoque atual <span style="font-weight:400;color:var(--texto-fraco)">(opcional — deixe vazio para não controlar estoque)</span></label>
+        <input type="number" step="0.01" id="ef_estoque" value="${ficha.estoqueQtd??''}" placeholder="Ex: 20">
+      </div>
+      <div class="field">
+        <label>Repor em <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+        <input type="number" min="0" step="0.01" id="ef_reporEm" value="${ficha.estoqueReporEm??''}" placeholder="Ex: 5">
+        <span class="help">Quando o estoque chegar nesse valor (ou abaixo), um alerta aparece na tela de Produtos e no Dashboard.</span>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarEdicaoFicha('${id}')">Salvar</button>
+    </div>
+  `;
+  Modal.openCustom(html);
+}
+function salvarEdicaoFicha(id){
+  const nome = txtInput('ef_nome');
+  if(!nome){ showToast('Informe o nome do produto.', 'erro'); return; }
+  const volume = document.getElementById('ef_volume').value;
+  const estoque = document.getElementById('ef_estoque').value;
+  const reporEm = document.getElementById('ef_reporEm').value;
+  Store.updateFicha(id, {
+    nome, categoria: txtInput('ef_categoria')||'Outros', unidadeVenda: txtInput('ef_unidade')||'1 unidade',
+    volumeVendidoMensal: volume==='' ? null : parseFloat(volume),
+    codigo: txtInput('ef_codigo'), fornecedor: txtInput('ef_fornecedor'),
+    estoqueQtd: estoque==='' ? null : parseFloat(estoque),
+    estoqueReporEm: reporEm==='' ? null : parseFloat(reporEm)
+  });
+  Modal.closeCustom();
+  App.rerender();
+  showToast('Produto atualizado.');
+}
+
+function atualizarCustoAdicional(fichaId, campo, valor){
+  const ficha = Store.getFicha(fichaId);
+  if(!ficha) return;
+  const v = parseFloat(valor);
+  ficha.custosAdicionais[campo] = isNaN(v) ? 0 : Math.max(0,v);
+  Store.salvar();
+  App.rerender();
+}
+
+function abrirAdicionarInsumoFicha(fichaId){
+  const state = Store.get();
+  if(state.insumos.length===0){
+    Modal.openCustom(`
+      <button class="modal-close" onclick="Modal.closeCustom()">×</button>
+      <h3>Nenhum insumo cadastrado</h3>
+      <p class="small-muted">Cadastre insumos na Base de Insumos antes de montar a ficha técnica.</p>
+      <div class="modal-actions"><button class="btn btn-primary" onclick="Modal.closeCustom();App.navigate('insumos');">Ir para Insumos</button></div>
+    `);
+    return;
+  }
+  const html = `
+    <button class="modal-close" onclick="Modal.closeCustom()">×</button>
+    <h3>Adicionar insumo</h3>
+    <div class="form-grid single">
+      <div class="field">
+        <label>Insumo <span class="req">*</span></label>
+        <input type="text" id="ai_busca" placeholder="Buscar insumo..." oninput="filtrarSelectInsumo()">
+        <select id="ai_insumo" size="6" onchange="atualizarUnidadesUso()">
+          ${state.insumos.map(i=>`<option value="${i.id}" data-nome="${escapeHtml(i.nome.toLowerCase())}">${escapeHtml(i.nome)} — ${fmtBRL(Calc.custoPorUnidadeCompra(i))}/${i.unidadeCompra}</option>`).join('')}
+        </select>
+      </div>
+      <div class="field">
+        <label>Quantidade utilizada na ficha <span class="req">*</span></label>
+        <div style="display:flex;gap:8px;">
+          <input type="number" min="0" step="0.001" id="ai_qtd" placeholder="Ex: 500" style="flex:1;">
+          <select id="ai_unidade" style="width:110px;"></select>
+        </div>
+        <span class="help" id="ai_help">Selecione um insumo para ver as unidades disponíveis.</span>
+      </div>
+    </div>
+    <div class="note-box" id="ai_preview">Selecione um insumo e informe a quantidade.</div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
+      <button class="btn btn-primary" onclick="confirmarAdicionarInsumo('${fichaId}')">Adicionar</button>
+    </div>
+  `;
+  Modal.openCustom(html);
+  atualizarUnidadesUso();
+  document.getElementById('ai_qtd').addEventListener('input', atualizarPreviewItemFicha);
+  document.getElementById('ai_unidade').addEventListener('change', atualizarPreviewItemFicha);
+}
+
+function filtrarSelectInsumo(){
+  const termo = txtInput('ai_busca').toLowerCase();
+  document.querySelectorAll('#ai_insumo option').forEach(op=>{
+    op.style.display = op.dataset.nome.includes(termo) ? '' : 'none';
+  });
+}
+
+function atualizarUnidadesUso(){
+  const state = Store.get();
+  const select = document.getElementById('ai_insumo');
+  const insumo = state.insumos.find(i=>i.id===select.value) || state.insumos[0];
+  if(!insumo) return;
+  select.value = insumo.id;
+  const familia = Calc.FAMILIAS_UNIDADE[insumo.unidadeCompra];
+  const opcoes = familia==='fechada'
+    ? [insumo.unidadeCompra]
+    : Calc.UNIDADES_DISPONIVEIS.map(u=>u.valor).filter(u=>Calc.FAMILIAS_UNIDADE[u]===familia);
+  const selUnidade = document.getElementById('ai_unidade');
+  selUnidade.innerHTML = opcoes.map(u=>`<option value="${u}">${u}</option>`).join('');
+  document.getElementById('ai_help').textContent = familia==='fechada'
+    ? `Este insumo foi comprado em "${insumo.unidadeCompra}" — use a mesma unidade na ficha técnica.`
+    : `Você pode usar qualquer unidade de ${familia==='peso'?'peso':familia==='volume'?'volume':'contagem'} — a conversão é automática.`;
+  atualizarPreviewItemFicha();
+}
+
+function atualizarPreviewItemFicha(){
+  const state = Store.get();
+  const insumo = state.insumos.find(i=>i.id===document.getElementById('ai_insumo').value);
+  const qtd = numInput('ai_qtd');
+  const unidadeUso = document.getElementById('ai_unidade').value;
+  const box = document.getElementById('ai_preview');
+  if(!insumo || qtd<=0){ box.textContent = 'Selecione um insumo e informe a quantidade.'; return; }
+  const r = Calc.calcularItemFicha({qtdUtilizada:qtd, unidadeUso}, insumo);
+  box.textContent = `Custo calculado: ${fmtBRL(r.custo)}`;
+}
+
+function confirmarAdicionarInsumo(fichaId){
+  const insumoId = document.getElementById('ai_insumo').value;
+  const qtd = numInput('ai_qtd');
+  const unidadeUso = document.getElementById('ai_unidade').value;
+  if(!insumoId || qtd<=0){ showToast('Selecione um insumo e informe uma quantidade maior que zero.', 'erro'); return; }
+  Store.addItemFicha(fichaId, { insumoId, qtdUtilizada: qtd, unidadeUso });
+  Modal.closeCustom();
+  App.rerender();
+  showToast('Insumo adicionado à ficha técnica.');
+}
+
+function removerItemFicha(fichaId, itemId){
+  Store.removeItemFicha(fichaId, itemId);
+  App.rerender();
+}

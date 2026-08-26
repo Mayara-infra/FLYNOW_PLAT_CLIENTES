@@ -1,0 +1,113 @@
+/* =====================================================================
+   FLYNOW GESTÃO — Tela: Categorias (Etapa 2)
+   ---------------------------------------------------------------------
+   Cada empresa cadastra suas próprias categorias de entrada e de saída
+   — a FLYNOW não impõe uma lista fixa, porque isso varia de negócio
+   para negócio (Documento 03: "quais gastos possuem maior peso" só faz
+   sentido se as categorias forem as do próprio empresário).
+   ===================================================================== */
+function renderCategorias(root){
+  const state = Store.get();
+  const entradas = state.categorias.filter(c=>c.tipo==='entrada');
+  const saidas = state.categorias.filter(c=>c.tipo==='saida');
+
+  root.innerHTML = `
+    <div class="toolbar-row">
+      <p class="small-muted" style="margin:0;">Organize suas entradas e saídas em categorias — isso é o que permite analisar "quais gastos pesam mais" e comparar planejado x realizado.</p>
+      <div class="actions"><button class="btn btn-primary" onclick="abrirFormCategoria()">+ Nova categoria</button></div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><h2>Categorias de entrada</h2></div>
+      ${renderListaCategoriasHtml(entradas, 'badge-verde')}
+    </div>
+    <div class="card">
+      <div class="card-header"><h2>Categorias de saída</h2><p>Classifique cada uma como Fixo ou Variável para aparecer separado no Dashboard.</p></div>
+      ${renderListaCategoriasHtml(saidas, 'badge-erro', true)}
+    </div>
+  `;
+}
+
+const GRUPOS_CUSTO = { fixo: 'Fixo', variavel: 'Variável' };
+
+function renderListaCategoriasHtml(lista, corBadge, mostrarGrupo){
+  if(lista.length===0){
+    return `<p class="small-muted">Nenhuma categoria cadastrada ainda.</p>`;
+  }
+  return `
+    <table class="data-table">
+      <thead><tr><th>Nome</th>${mostrarGrupo?'<th>Grupo</th>':''}<th></th></tr></thead>
+      <tbody>
+        ${lista.map(c=>`
+          <tr>
+            <td data-label="Nome"><span class="badge ${corBadge}">${escapeHtml(c.nome)}</span></td>
+            ${mostrarGrupo ? `<td data-label="Grupo">${c.grupo ? `<span class="badge badge-neutro">${GRUPOS_CUSTO[c.grupo]||c.grupo}</span>` : '<span class="small-muted">não classificado</span>'}</td>` : ''}
+            <td data-label="" style="text-align:right;">
+              <button class="btn-icon" onclick="abrirFormCategoria('${c.id}')">✏️</button>
+              <button class="btn-icon" onclick="excluirCategoria('${c.id}')">🗑️</button>
+            </td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+  `;
+}
+
+function abrirFormCategoria(id){
+  const item = id ? Store.getCategoria(id) : null;
+  const tipoInicial = item ? item.tipo : 'entrada';
+  const html = `
+    <button class="modal-close" onclick="Modal.closeCustom()">×</button>
+    <h3>${item?'Editar':'Nova'} categoria</h3>
+    <div class="form-grid single">
+      <div class="field"><label>Nome <span class="req">*</span></label><input type="text" id="cat_nome" value="${item?escapeHtml(item.nome):''}" placeholder="Ex: Vendas balcão, Aluguel, Fornecedores"></div>
+      <div class="field">
+        <label>Tipo</label>
+        <select id="cat_tipo" ${item?'disabled':''} onchange="_categoria_toggleGrupo()">
+          <option value="entrada" ${tipoInicial==='entrada'?'selected':''}>Entrada</option>
+          <option value="saida" ${tipoInicial==='saida'?'selected':''}>Saída</option>
+        </select>
+        ${item?'<span class="help">O tipo não pode ser alterado depois de criada (crie uma nova categoria se precisar mudar).</span>':''}
+      </div>
+      <div class="field" id="cat_campoGrupo" style="display:${tipoInicial==='saida'?'':'none'};">
+        <label>Grupo <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+        <select id="cat_grupo">
+          <option value="">Não classificado</option>
+          <option value="fixo" ${item&&item.grupo==='fixo'?'selected':''}>Fixo</option>
+          <option value="variavel" ${item&&item.grupo==='variavel'?'selected':''}>Variável</option>
+        </select>
+        <span class="help">Usado no Dashboard para separar "Gastos Fixos" de "Gastos Variáveis".</span>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarCategoria(${item?`'${item.id}'`:'null'})">Salvar</button>
+    </div>
+  `;
+  Modal.openCustom(html);
+}
+function _categoria_toggleGrupo(){
+  const tipo = document.getElementById('cat_tipo').value;
+  document.getElementById('cat_campoGrupo').style.display = tipo==='saida' ? '' : 'none';
+}
+function salvarCategoria(id){
+  const nome = txtInput('cat_nome');
+  if(!nome){ setErro('cat_nome', true); showToast('Informe o nome da categoria.', 'erro'); return; }
+  const tipo = document.getElementById('cat_tipo').value;
+  const grupoEl = document.getElementById('cat_grupo');
+  const grupo = (tipo==='saida' && grupoEl && grupoEl.value) ? grupoEl.value : null;
+  if(id){
+    Store.updateCategoria(id, { nome, grupo });
+  }else{
+    Store.addCategoria({ nome, tipo, grupo });
+  }
+  Modal.closeCustom();
+  App.rerender();
+  showToast('Categoria salva.');
+}
+function excluirCategoria(id){
+  if(!confirmar('Excluir esta categoria?')) return;
+  const r = Store.removeCategoria(id);
+  if(r && r.erro){ showToast(r.erro, 'erro'); return; }
+  App.rerender();
+}

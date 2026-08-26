@@ -1,0 +1,1167 @@
+/* =====================================================================
+   FLYNOW GESTÃO — Camada de dados (Store)
+   ---------------------------------------------------------------------
+   Responsabilidade única: guardar e persistir os DADOS inseridos pelo
+   usuário (insumos, fichas técnicas, custos fixos, taxas, notificações).
+
+   Esta camada NÃO faz cálculo financeiro (isso fica em calculos.js) e
+   NÃO decide o que mostrar na tela (isso fica nos módulos render-*.js).
+
+   ---------------------------------------------------------------------
+   MUDANÇA DA ETAPA 1: antes os dados viviam só no localStorage do
+   navegador. Agora vivem no banco de dados (Supabase/Postgres), sempre
+   vinculados à empresa (company_id) do usuário logado — com isolamento
+   garantido por Row Level Security no próprio banco.
+
+   Para não ter que reescrever as telas (render-*.js), a forma de USAR
+   o Store continua a mesma: Store.get() devolve o estado da empresa de
+   forma síncrona, e addX/updateX/removeX continuam síncronos do ponto
+   de vista de quem chama. Por trás, cada mutação:
+     1. Atualiza um cache local em memória (this._state) na hora —
+        é esse cache que todas as telas leem.
+     2. Dispara, em paralelo, a gravação real no Supabase.
+   Se a gravação falhar (sem internet, sessão expirada etc.), o usuário
+   vê um aviso (toast de erro) — o erro nunca é escondido.
+   ===================================================================== */
+
+function estadoPadrao(){
+  return {
+    meta: { empresa: '', faturamentoMedioMensal: null, segmentoNegocio: null, atualizadoEm: null },
+    insumos: [],
+    fichas: [],
+    custosFixos: [],
+    taxas: [],
+    notificacoes: [],
+    // Etapa 2
+    categorias: [],
+    entradas: [],
+    saidas: [],
+    planejado: [],
+    // Etapa 3
+    clientes: [],
+    vendas: [],
+    // Etapa 4
+    servicos: [],
+    metas: [],
+    reservas: [],
+    // Etapa 5
+    contratos: [],
+    // Etapa 5 (Ajuste 6) — 4 caixinhas
+    caixinhas: [],
+    caixinhasLancamentos: []
+  };
+}
+
+function _sb(){
+  return supabaseClient;
+}
+
+/** Roda uma escrita no Supabase em segundo plano; nunca esconde erro. */
+function _persistir(promessa, contexto){
+  Promise.resolve(promessa).then(({error})=>{
+    if(error){
+      console.error(`[Store] Falha ao salvar (${contexto}):`, error);
+      showToast(`Não foi possível salvar "${contexto}" no banco de dados. Verifique sua conexão e tente novamente.`, 'erro');
+    }
+  }).catch(e=>{
+    console.error(`[Store] Falha ao salvar (${contexto}):`, e);
+    showToast(`Não foi possível salvar "${contexto}" no banco de dados. Verifique sua conexão e tente novamente.`, 'erro');
+  });
+}
+
+const Store = {
+  _state: null,
+  _companyId: null,
+
+  async init(){
+    this._companyId = Auth.state.companyId;
+    console.log('[Store] init() — carregando dados da empresa', this._companyId);
+    if(!this._companyId){
+      throw new Error('Empresa não identificada (Auth.state.companyId vazio) — login incompleto.');
+    }
+    this._state = await this._carregarDoSupabase();
+    console.log('[Store] init() concluído.');
+    return this._state;
+  },
+
+  get(){
+    if(!this._state) throw new Error('Store.get() chamado antes de Store.init() — verifique se o login já foi concluído.');
+    return this._state;
+  },
+
+  async _carregarDoSupabase(){
+    const companyId = this._companyId;
+    const sb = _sb();
+    const estado = estadoPadrao();
+
+    const [empresaRes, insumosRes, histRes, fichasRes, itensRes, custosRes, taxasRes, notifRes, categoriasRes, entradasRes, saidasRes, planejadoRes, clientesRes, vendasRes, vendasItensRes, servicosRes, metasRes, reservasRes, contratosRes, contratosParcelasRes, caixinhasRes, caixinhasLancamentosRes] = await Promise.all([
+      sb.from('companies').select('nome, faturamento_medio_mensal, segmento_negocio').eq('id', companyId).single(),
+      sb.from('insumos').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
+      sb.from('insumos_historico_precos').select('*').eq('company_id', companyId).order('data', {ascending:true}),
+      sb.from('fichas_tecnicas').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
+      sb.from('fichas_tecnicas_itens').select('*').eq('company_id', companyId),
+      sb.from('custos_fixos').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
+      sb.from('taxas').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
+      sb.from('notificacoes').select('*').eq('company_id', companyId).order('criado_em', {ascending:false}).limit(50),
+      sb.from('categorias').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
+      sb.from('entradas').select('*').eq('company_id', companyId).order('data', {ascending:false}),
+      sb.from('saidas').select('*').eq('company_id', companyId).order('data', {ascending:false}),
+      sb.from('planejado').select('*').eq('company_id', companyId),
+      sb.from('clientes').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
+      sb.from('vendas').select('*').eq('company_id', companyId).order('data', {ascending:false}),
+      sb.from('vendas_itens').select('*').eq('company_id', companyId),
+      sb.from('servicos').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
+      sb.from('metas').select('*').eq('company_id', companyId),
+      sb.from('reservas').select('*').eq('company_id', companyId),
+      sb.from('contratos').select('*').eq('company_id', companyId).order('data', {ascending:false}),
+      sb.from('contratos_parcelas').select('*').eq('company_id', companyId),
+      sb.from('caixinhas').select('*').eq('company_id', companyId),
+      sb.from('caixinhas_lancamentos').select('*').eq('company_id', companyId).order('data', {ascending:false})
+    ]);
+
+    if(empresaRes.data){
+      estado.meta.empresa = empresaRes.data.nome || '';
+      estado.meta.faturamentoMedioMensal = empresaRes.data.faturamento_medio_mensal;
+      estado.meta.segmentoNegocio = empresaRes.data.segmento_negocio || null;
+    }
+
+    const historicoPorInsumo = {};
+    (histRes.data || []).forEach(h=>{
+      (historicoPorInsumo[h.insumo_id] ||= []).push({
+        data: h.data,
+        qtdComprada: h.quantidade_compra,
+        valorPago: h.valor_compra,
+        unidadeCompra: h.unidade_compra,
+        fornecedor: h.fornecedor,
+        custoPorUnidadeCompra: Number(h.custo_por_unidade_compra),
+        variacaoPct: h.variacao_pct==null ? null : Number(h.variacao_pct),
+        motivo: h.motivo
+      });
+    });
+
+    estado.insumos = (insumosRes.data || []).map(i=>({
+      id: i.id,
+      nome: i.nome,
+      categoria: i.categoria || 'Outros',
+      unidadeCompra: i.unidade_compra,
+      qtdComprada: Number(i.quantidade_compra),
+      valorPago: Number(i.valor_compra),
+      fornecedor: i.fornecedor || '',
+      dataCompra: i.data_compra,
+      observacoes: i.observacoes || '',
+      criadoEm: i.criado_em,
+      historico: historicoPorInsumo[i.id] || []
+    }));
+
+    const itensPorFicha = {};
+    (itensRes.data || []).forEach(it=>{
+      (itensPorFicha[it.ficha_id] ||= []).push({
+        id: it.id, insumoId: it.insumo_id, qtdUtilizada: Number(it.quantidade), unidadeUso: it.unidade_uso
+      });
+    });
+
+    estado.fichas = (fichasRes.data || []).map(f=>({
+      id: f.id,
+      nome: f.nome,
+      categoria: f.categoria || 'Outros',
+      unidadeVenda: f.unidade_venda || '1 unidade',
+      itens: itensPorFicha[f.id] || [],
+      custosAdicionais: { embalagem: Number(f.embalagem)||0, frete: Number(f.frete)||0, taxas: Number(f.taxas_extra)||0, outros: Number(f.outros_custos)||0 },
+      precoAtual: f.preco_atual==null ? null : Number(f.preco_atual),
+      margemDesejadaPct: f.margem_desejada_pct==null ? 30 : Number(f.margem_desejada_pct),
+      volumeVendidoMensal: f.volume_vendido_mensal==null ? null : Number(f.volume_vendido_mensal),
+      avisoCustoAlterado: !!f.aviso_custo_alterado,
+      codigo: f.codigo || '',
+      fornecedor: f.fornecedor || '',
+      estoqueQtd: f.estoque_qtd==null ? null : Number(f.estoque_qtd),
+      estoqueReporEm: f.estoque_repor_em==null ? null : Number(f.estoque_repor_em),
+      criadoEm: f.criado_em
+    }));
+
+    estado.custosFixos = (custosRes.data || []).map(c=>({
+      id: c.id, categoria: c.categoria, descricao: c.descricao || '', valorMensal: Number(c.valor_mensal)
+    }));
+
+    estado.taxas = (taxasRes.data || []).map(t=>({
+      id: t.id, nome: t.nome, tipo: t.tipo || 'outra', percentual: Number(t.percentual)
+    }));
+
+    estado.notificacoes = (notifRes.data || []).map(n=>({
+      id: n.id, tipo: n.tipo, mensagem: n.mensagem, data: n.criado_em, lida: n.lida,
+      relacionadoInsumoId: n.relacionado_insumo_id, relacionadoFichaIds: n.relacionado_ficha_ids || []
+    }));
+
+    // ---------------- Etapa 2 ----------------
+    estado.categorias = (categoriasRes.data || []).map(c=>({
+      id: c.id, nome: c.nome, tipo: c.tipo, grupo: c.grupo || null, criadoEm: c.criado_em
+    }));
+
+    estado.entradas = (entradasRes.data || []).map(e=>({
+      id: e.id, data: e.data, valor: Number(e.valor), categoriaId: e.categoria_id,
+      descricao: e.descricao || '', formaPagamento: e.forma_pagamento || '',
+      clienteNome: e.cliente_nome || '', vendaId: e.venda_id || null,
+      contratoId: e.contrato_id || null, criadoEm: e.criado_em
+    }));
+
+    estado.saidas = (saidasRes.data || []).map(s=>({
+      id: s.id, data: s.data, valor: Number(s.valor), categoriaId: s.categoria_id,
+      descricao: s.descricao || '', formaPagamento: s.forma_pagamento || '',
+      fornecedor: s.fornecedor || '', criadoEm: s.criado_em
+    }));
+
+    estado.planejado = (planejadoRes.data || []).map(p=>({
+      id: p.id, categoriaId: p.categoria_id, mes: p.mes, ano: p.ano, valorEstimado: Number(p.valor_estimado)
+    }));
+
+    // ---------------- Etapa 3 ----------------
+    estado.clientes = (clientesRes.data || []).map(c=>({
+      id: c.id, nome: c.nome, telefone: c.telefone || '', observacoes: c.observacoes || '', criadoEm: c.criado_em
+    }));
+
+    const itensPorVenda = {};
+    (vendasItensRes.data || []).forEach(it=>{
+      (itensPorVenda[it.venda_id] ||= []).push({
+        id: it.id,
+        tipo: it.servico_id ? 'servico' : 'produto',
+        fichaId: it.ficha_id || null,
+        servicoId: it.servico_id || null,
+        quantidade: Number(it.quantidade), precoUnitario: Number(it.preco_unitario)
+      });
+    });
+    estado.vendas = (vendasRes.data || []).map(v=>({
+      id: v.id, data: v.data, clienteId: v.cliente_id, formaPagamento: v.forma_pagamento || '',
+      status: v.status, valorTotal: Number(v.valor_total), itens: itensPorVenda[v.id] || [], criadoEm: v.criado_em
+    }));
+
+    // ---------------- Etapa 4 ----------------
+    estado.servicos = (servicosRes.data || []).map(s=>({
+      id: s.id, nome: s.nome, valor: Number(s.valor), criadoEm: s.criado_em
+    }));
+
+    estado.metas = (metasRes.data || []).map(m=>({
+      id: m.id, mes: m.mes, ano: m.ano, valor: Number(m.valor)
+    }));
+
+    estado.reservas = (reservasRes.data || []).map(r=>({
+      id: r.id, mes: r.mes, ano: r.ano, valor: Number(r.valor)
+    }));
+
+    // ---------------- Etapa 5 ----------------
+    const parcelasPorContrato = {};
+    (contratosParcelasRes.data || []).forEach(p=>{
+      (parcelasPorContrato[p.contrato_id] ||= []).push({
+        id: p.id, numero: p.numero, valor: Number(p.valor), dataPrevista: p.data_prevista,
+        status: p.status, dataRecebimento: p.data_recebimento
+      });
+    });
+    estado.contratos = (contratosRes.data || []).map(c=>({
+      id: c.id, data: c.data, clienteId: c.cliente_id, status: c.status,
+      dataInicio: c.data_inicio || null, dataFim: c.data_fim || null,
+      observacoes: c.observacoes || '', valor: Number(c.valor),
+      parcelas: (parcelasPorContrato[c.id] || []).sort((a,b)=>a.numero-b.numero),
+      criadoEm: c.criado_em
+    }));
+
+    // ---------------- Etapa 5 (Ajuste 6) — 4 caixinhas ----------------
+    estado.caixinhas = (caixinhasRes.data || []).map(c=>({
+      tipo: c.tipo, percentual: c.percentual==null ? null : Number(c.percentual)
+    }));
+    estado.caixinhasLancamentos = (caixinhasLancamentosRes.data || []).map(l=>({
+      id: l.id, caixinhaTipo: l.caixinha_tipo, tipo: l.tipo, valor: Number(l.valor),
+      data: l.data, descricao: l.descricao || '', semanaOrigem: l.semana_origem || null,
+      criadoEm: l.criado_em
+    }));
+
+    return estado;
+  },
+
+  salvar(){
+    // Mantido por compatibilidade com quem ainda chama Store.salvar() —
+    // cada método de mutação já grava sua própria mudança no banco.
+    this._state.meta.atualizadoEm = new Date().toISOString();
+  },
+
+  updateMeta(dados){
+    Object.assign(this._state.meta, dados);
+    this._state.meta.atualizadoEm = new Date().toISOString();
+    const patch = {};
+    if('empresa' in dados) patch.nome = dados.empresa;
+    if('faturamentoMedioMensal' in dados) patch.faturamento_medio_mensal = dados.faturamentoMedioMensal;
+    if('segmentoNegocio' in dados) patch.segmento_negocio = dados.segmentoNegocio;
+    if(Object.keys(patch).length){
+      _persistir(_sb().from('companies').update(patch).eq('id', this._companyId), 'dados da empresa');
+    }
+  },
+
+  resetarTudo(){
+    // Zera apenas os dados DESTA empresa (nunca de outras) — usado na
+    // "zona de risco" das Configurações.
+    const companyId = this._companyId;
+    const sb = _sb();
+    this._state = estadoPadrao();
+    this._state.meta.empresa = Auth.state.empresaNome || '';
+    _persistir(Promise.all([
+      sb.from('fichas_tecnicas_itens').delete().eq('company_id', companyId),
+      sb.from('insumos_historico_precos').delete().eq('company_id', companyId),
+      sb.from('notificacoes').delete().eq('company_id', companyId)
+    ]).then(()=>Promise.all([
+      sb.from('fichas_tecnicas').delete().eq('company_id', companyId),
+      sb.from('insumos').delete().eq('company_id', companyId),
+      sb.from('custos_fixos').delete().eq('company_id', companyId),
+      sb.from('taxas').delete().eq('company_id', companyId)
+    ])).then(()=>({error:null})), 'reinício dos dados da empresa');
+  },
+
+  exportarJSON(){
+    return JSON.stringify(this._state, null, 2);
+  },
+
+  /* ---------------- INSUMOS ---------------- */
+  addInsumo(dados){
+    const id = uuidv4();
+    const agora = new Date().toISOString();
+    const insumo = {
+      id,
+      nome: dados.nome,
+      categoria: dados.categoria || 'Outros',
+      unidadeCompra: dados.unidadeCompra,
+      qtdComprada: dados.qtdComprada,
+      valorPago: dados.valorPago,
+      fornecedor: dados.fornecedor || '',
+      dataCompra: dados.dataCompra || null,
+      observacoes: dados.observacoes || '',
+      criadoEm: agora,
+      historico: [{
+        data: agora,
+        qtdComprada: dados.qtdComprada,
+        valorPago: dados.valorPago,
+        unidadeCompra: dados.unidadeCompra,
+        fornecedor: dados.fornecedor || '',
+        custoPorUnidadeCompra: Calc.custoPorUnidadeCompra(dados),
+        variacaoPct: null,
+        motivo: 'Cadastro inicial'
+      }]
+    };
+    this._state.insumos.push(insumo);
+
+    const companyId = this._companyId;
+    _persistir(
+      _sb().from('insumos').insert({
+        id, company_id: companyId, nome: insumo.nome, categoria: insumo.categoria,
+        unidade_compra: insumo.unidadeCompra, quantidade_compra: insumo.qtdComprada,
+        valor_compra: insumo.valorPago, fornecedor: insumo.fornecedor,
+        data_compra: insumo.dataCompra, observacoes: insumo.observacoes
+      }).then(async r=>{
+        if(r.error) return r;
+        return _sb().from('insumos_historico_precos').insert({
+          id: uuidv4(), company_id: companyId, insumo_id: id,
+          custo_por_unidade_compra: insumo.historico[0].custoPorUnidadeCompra,
+          variacao_pct: null, quantidade_compra: insumo.qtdComprada, valor_compra: insumo.valorPago,
+          unidade_compra: insumo.unidadeCompra, fornecedor: insumo.fornecedor, motivo: 'Cadastro inicial'
+        });
+      }),
+      `insumo "${insumo.nome}"`
+    );
+    return insumo;
+  },
+
+  getInsumo(id){
+    return this._state.insumos.find(i=>i.id===id) || null;
+  },
+
+  /**
+   * Atualiza um insumo. Se o custo por unidade de compra mudar,
+   * registra no histórico (sem apagar o anterior) e gera uma notificação
+   * listando as fichas técnicas afetadas — é a "REGRA DE OURO": o
+   * insumo é cadastrado uma vez e usado em várias fichas; quando o
+   * preço muda, tudo que usa esse insumo deve ser avisado.
+   */
+  updateInsumo(id, dados){
+    const insumo = this.getInsumo(id);
+    if(!insumo) return null;
+    const custoAnterior = Calc.custoPorUnidadeCompra(insumo);
+    Object.assign(insumo, dados);
+    const custoNovo = Calc.custoPorUnidadeCompra(insumo);
+    const companyId = this._companyId;
+
+    const patch = {
+      nome: insumo.nome, categoria: insumo.categoria, unidade_compra: insumo.unidadeCompra,
+      quantidade_compra: insumo.qtdComprada, valor_compra: insumo.valorPago,
+      fornecedor: insumo.fornecedor, data_compra: insumo.dataCompra, observacoes: insumo.observacoes
+    };
+    let escrita = _sb().from('insumos').update(patch).eq('id', id);
+
+    const mudouPreco = custoAnterior>0 && isFinite(custoNovo) && Math.abs(custoNovo-custoAnterior) > 0.0001;
+    if(mudouPreco){
+      const variacaoPct = ((custoNovo-custoAnterior)/custoAnterior)*100;
+      const entradaHistorico = {
+        data: new Date().toISOString(),
+        qtdComprada: insumo.qtdComprada,
+        valorPago: insumo.valorPago,
+        unidadeCompra: insumo.unidadeCompra,
+        fornecedor: insumo.fornecedor,
+        custoPorUnidadeCompra: custoNovo,
+        variacaoPct,
+        motivo: 'Atualização de preço'
+      };
+      insumo.historico.push(entradaHistorico);
+
+      const fichasAfetadas = this._state.fichas.filter(f => f.itens.some(it=>it.insumoId===id));
+
+      escrita = escrita.then(async r=>{
+        if(r.error) return r;
+        return _sb().from('insumos_historico_precos').insert({
+          id: uuidv4(), company_id: companyId, insumo_id: id,
+          custo_por_unidade_compra: custoNovo, variacao_pct: variacaoPct,
+          quantidade_compra: insumo.qtdComprada, valor_compra: insumo.valorPago,
+          unidade_compra: insumo.unidadeCompra, fornecedor: insumo.fornecedor, motivo: 'Atualização de preço'
+        });
+      });
+
+      if(fichasAfetadas.length){
+        this.addNotificacao({
+          tipo: 'insumo',
+          mensagem: `O insumo "${insumo.nome}" teve variação de ${variacaoPct>=0?'+':''}${variacaoPct.toFixed(1)}%. ${fichasAfetadas.length} produto(s) utilizam este insumo. Revise os custos e preços de venda.`,
+          relacionadoInsumoId: id,
+          relacionadoFichaIds: fichasAfetadas.map(f=>f.id)
+        });
+        fichasAfetadas.forEach(f=>{
+          f.avisoCustoAlterado = true;
+          _persistir(_sb().from('fichas_tecnicas').update({aviso_custo_alterado:true}).eq('id', f.id), `aviso na ficha "${f.nome}"`);
+        });
+      }
+    }
+
+    _persistir(escrita, `insumo "${insumo.nome}"`);
+    return insumo;
+  },
+
+  removeInsumo(id){
+    const emUso = this._state.fichas.some(f=>f.itens.some(it=>it.insumoId===id));
+    if(emUso) return {erro:'Este insumo está sendo usado em uma ou mais fichas técnicas e não pode ser removido. Remova-o das fichas primeiro.'};
+    const insumo = this.getInsumo(id);
+    this._state.insumos = this._state.insumos.filter(i=>i.id!==id);
+    _persistir(_sb().from('insumos').delete().eq('id', id), `remoção do insumo "${insumo ? insumo.nome : ''}"`);
+    return {ok:true};
+  },
+
+  /* ---------------- FICHAS TÉCNICAS ---------------- */
+  addFicha(dados){
+    const id = uuidv4();
+    const ficha = {
+      id,
+      nome: dados.nome,
+      categoria: dados.categoria || 'Outros',
+      unidadeVenda: dados.unidadeVenda || '1 unidade',
+      itens: [],
+      custosAdicionais: { embalagem:0, frete:0, taxas:0, outros:0 },
+      precoAtual: null,
+      margemDesejadaPct: dados.margemDesejadaPct ?? 30,
+      volumeVendidoMensal: null,
+      avisoCustoAlterado: false,
+      codigo: dados.codigo || '',
+      fornecedor: dados.fornecedor || '',
+      estoqueQtd: dados.estoqueQtd ?? null,
+      estoqueReporEm: dados.estoqueReporEm ?? null,
+      criadoEm: new Date().toISOString()
+    };
+    this._state.fichas.push(ficha);
+    _persistir(_sb().from('fichas_tecnicas').insert({
+      id, company_id: this._companyId, nome: ficha.nome, categoria: ficha.categoria,
+      unidade_venda: ficha.unidadeVenda, margem_desejada_pct: ficha.margemDesejadaPct,
+      embalagem: 0, frete: 0, taxas_extra: 0, outros_custos: 0, aviso_custo_alterado: false,
+      codigo: ficha.codigo, fornecedor: ficha.fornecedor,
+      estoque_qtd: ficha.estoqueQtd, estoque_repor_em: ficha.estoqueReporEm
+    }), `ficha técnica "${ficha.nome}"`);
+    return ficha;
+  },
+
+  getFicha(id){
+    return this._state.fichas.find(f=>f.id===id) || null;
+  },
+
+  updateFicha(id, dados){
+    const ficha = this.getFicha(id);
+    if(!ficha) return null;
+    Object.assign(ficha, dados);
+    const patch = {};
+    if('nome' in dados) patch.nome = ficha.nome;
+    if('categoria' in dados) patch.categoria = ficha.categoria;
+    if('unidadeVenda' in dados) patch.unidade_venda = ficha.unidadeVenda;
+    if('precoAtual' in dados) patch.preco_atual = ficha.precoAtual;
+    if('margemDesejadaPct' in dados) patch.margem_desejada_pct = ficha.margemDesejadaPct;
+    if('volumeVendidoMensal' in dados) patch.volume_vendido_mensal = ficha.volumeVendidoMensal;
+    if('avisoCustoAlterado' in dados) patch.aviso_custo_alterado = ficha.avisoCustoAlterado;
+    if('custosAdicionais' in dados){
+      patch.embalagem = ficha.custosAdicionais.embalagem;
+      patch.frete = ficha.custosAdicionais.frete;
+      patch.taxas_extra = ficha.custosAdicionais.taxas;
+      patch.outros_custos = ficha.custosAdicionais.outros;
+    }
+    if('codigo' in dados) patch.codigo = ficha.codigo;
+    if('fornecedor' in dados) patch.fornecedor = ficha.fornecedor;
+    if('estoqueQtd' in dados) patch.estoque_qtd = ficha.estoqueQtd;
+    if('estoqueReporEm' in dados) patch.estoque_repor_em = ficha.estoqueReporEm;
+    if(Object.keys(patch).length){
+      _persistir(_sb().from('fichas_tecnicas').update(patch).eq('id', id), `ficha técnica "${ficha.nome}"`);
+    }
+    return ficha;
+  },
+
+  /**
+   * Remove uma ficha técnica. Bloqueada se o produto já foi vendido —
+   * o banco também impede isso (chave estrangeira "on delete restrict"
+   * em vendas_itens), mas checar aqui evita que a tela pareça ter
+   * excluído o produto (otimista) quando na verdade a gravação real
+   * falhou e ele continua existindo no banco.
+   */
+  removeFicha(id){
+    const emUso = this._state.vendas.some(v=>v.itens.some(it=>it.fichaId===id));
+    if(emUso) return {erro:'Este produto já foi vendido (existe em uma ou mais vendas registradas) e não pode ser excluído, para não perder o histórico. Se não quiser mais vendê-lo, você pode apenas deixar de usá-lo.'};
+    const ficha = this.getFicha(id);
+    this._state.fichas = this._state.fichas.filter(f=>f.id!==id);
+    _persistir(_sb().from('fichas_tecnicas').delete().eq('id', id), `remoção da ficha "${ficha ? ficha.nome : ''}"`);
+    return {ok:true};
+  },
+
+  addItemFicha(fichaId, item){
+    const ficha = this.getFicha(fichaId);
+    if(!ficha) return null;
+    const id = uuidv4();
+    ficha.itens.push({ id, insumoId: item.insumoId, qtdUtilizada: item.qtdUtilizada, unidadeUso: item.unidadeUso });
+    _persistir(_sb().from('fichas_tecnicas_itens').insert({
+      id, company_id: this._companyId, ficha_id: fichaId, insumo_id: item.insumoId,
+      quantidade: item.qtdUtilizada, unidade_uso: item.unidadeUso
+    }), `item da ficha "${ficha.nome}"`);
+    return ficha;
+  },
+
+  removeItemFicha(fichaId, itemId){
+    const ficha = this.getFicha(fichaId);
+    if(!ficha) return null;
+    ficha.itens = ficha.itens.filter(it=>it.id!==itemId);
+    _persistir(_sb().from('fichas_tecnicas_itens').delete().eq('id', itemId), `remoção de item da ficha "${ficha.nome}"`);
+    return ficha;
+  },
+
+  confirmarRevisaoCusto(fichaId){
+    const ficha = this.getFicha(fichaId);
+    if(!ficha) return;
+    ficha.avisoCustoAlterado = false;
+    _persistir(_sb().from('fichas_tecnicas').update({aviso_custo_alterado:false}).eq('id', fichaId), `revisão de custo da ficha "${ficha.nome}"`);
+  },
+
+  /* ---------------- CUSTOS FIXOS ---------------- */
+  addCustoFixo(dados){
+    const id = uuidv4();
+    const item = { id, categoria: dados.categoria, descricao: dados.descricao||'', valorMensal: dados.valorMensal };
+    this._state.custosFixos.push(item);
+    _persistir(_sb().from('custos_fixos').insert({
+      id, company_id: this._companyId, categoria: item.categoria, descricao: item.descricao, valor_mensal: item.valorMensal
+    }), `custo fixo "${item.categoria}"`);
+    return item;
+  },
+  updateCustoFixo(id, dados){
+    const item = this._state.custosFixos.find(c=>c.id===id);
+    if(!item) return null;
+    Object.assign(item, dados);
+    _persistir(_sb().from('custos_fixos').update({
+      categoria: item.categoria, descricao: item.descricao, valor_mensal: item.valorMensal
+    }).eq('id', id), `custo fixo "${item.categoria}"`);
+    return item;
+  },
+  removeCustoFixo(id){
+    this._state.custosFixos = this._state.custosFixos.filter(c=>c.id!==id);
+    _persistir(_sb().from('custos_fixos').delete().eq('id', id), 'remoção de custo fixo');
+  },
+
+  /* ---------------- TAXAS E DESPESAS ---------------- */
+  addTaxa(dados){
+    const id = uuidv4();
+    const item = { id, nome: dados.nome, tipo: dados.tipo||'outra', percentual: dados.percentual };
+    this._state.taxas.push(item);
+    _persistir(_sb().from('taxas').insert({
+      id, company_id: this._companyId, nome: item.nome, tipo: item.tipo, percentual: item.percentual
+    }), `taxa "${item.nome}"`);
+    return item;
+  },
+  updateTaxa(id, dados){
+    const item = this._state.taxas.find(t=>t.id===id);
+    if(!item) return null;
+    Object.assign(item, dados);
+    _persistir(_sb().from('taxas').update({
+      nome: item.nome, tipo: item.tipo, percentual: item.percentual
+    }).eq('id', id), `taxa "${item.nome}"`);
+    return item;
+  },
+  removeTaxa(id){
+    this._state.taxas = this._state.taxas.filter(t=>t.id!==id);
+    _persistir(_sb().from('taxas').delete().eq('id', id), 'remoção de taxa');
+  },
+
+  /* ---------------- NOTIFICAÇÕES / ALERTAS DE EVENTO ---------------- */
+  addNotificacao(dados){
+    const id = uuidv4();
+    const agora = new Date().toISOString();
+    const notif = {
+      id,
+      tipo: dados.tipo,
+      mensagem: dados.mensagem,
+      data: agora,
+      lida: false,
+      relacionadoInsumoId: dados.relacionadoInsumoId || null,
+      relacionadoFichaIds: dados.relacionadoFichaIds || []
+    };
+    this._state.notificacoes.unshift(notif);
+    this._state.notificacoes = this._state.notificacoes.slice(0, 50);
+    _persistir(_sb().from('notificacoes').insert({
+      id, company_id: this._companyId, tipo: notif.tipo, mensagem: notif.mensagem,
+      relacionado_insumo_id: notif.relacionadoInsumoId, relacionado_ficha_ids: notif.relacionadoFichaIds, lida: false
+    }), 'notificação');
+    return notif;
+  },
+  marcarNotificacaoLida(id){
+    const n = this._state.notificacoes.find(n=>n.id===id);
+    if(n) n.lida = true;
+    _persistir(_sb().from('notificacoes').update({lida:true}).eq('id', id), 'notificação lida');
+  },
+  notificacoesNaoLidas(){
+    return this._state.notificacoes.filter(n=>!n.lida);
+  },
+
+  /* ---------------- ETAPA 2: CATEGORIAS ---------------- */
+  addCategoria(dados){
+    const id = uuidv4();
+    const item = { id, nome: dados.nome, tipo: dados.tipo, grupo: dados.grupo || null, criadoEm: new Date().toISOString() };
+    this._state.categorias.push(item);
+    _persistir(_sb().from('categorias').insert({
+      id, company_id: this._companyId, nome: item.nome, tipo: item.tipo, grupo: item.grupo
+    }), `categoria "${item.nome}"`);
+    return item;
+  },
+  getCategoria(id){
+    return this._state.categorias.find(c=>c.id===id) || null;
+  },
+  updateCategoria(id, dados){
+    const item = this.getCategoria(id);
+    if(!item) return null;
+    Object.assign(item, dados);
+    _persistir(_sb().from('categorias').update({
+      nome: item.nome, tipo: item.tipo, grupo: item.grupo || null
+    }).eq('id', id), `categoria "${item.nome}"`);
+    return item;
+  },
+  removeCategoria(id){
+    const emUso = this._state.entradas.some(e=>e.categoriaId===id)
+      || this._state.saidas.some(s=>s.categoriaId===id)
+      || this._state.planejado.some(p=>p.categoriaId===id);
+    if(emUso) return {erro:'Esta categoria está sendo usada em lançamentos ou no planejado e não pode ser removida. Remova ou reclassifique os lançamentos primeiro.'};
+    const item = this.getCategoria(id);
+    this._state.categorias = this._state.categorias.filter(c=>c.id!==id);
+    _persistir(_sb().from('categorias').delete().eq('id', id), `remoção da categoria "${item ? item.nome : ''}"`);
+    return {ok:true};
+  },
+
+  /* ---------------- ETAPA 2: ENTRADAS ---------------- */
+  addEntrada(dados){
+    const id = uuidv4();
+    const item = {
+      id, data: dados.data, valor: dados.valor, categoriaId: dados.categoriaId || null,
+      descricao: dados.descricao || '', formaPagamento: dados.formaPagamento || '',
+      clienteNome: dados.clienteNome || '', vendaId: dados.vendaId || null,
+      contratoId: dados.contratoId || null, criadoEm: new Date().toISOString()
+    };
+    this._state.entradas.unshift(item);
+    _persistir(_sb().from('entradas').insert({
+      id, company_id: this._companyId, data: item.data, valor: item.valor, categoria_id: item.categoriaId,
+      descricao: item.descricao, forma_pagamento: item.formaPagamento, cliente_nome: item.clienteNome,
+      venda_id: item.vendaId, contrato_id: item.contratoId
+    }), 'entrada');
+    return item;
+  },
+  getEntrada(id){
+    return this._state.entradas.find(e=>e.id===id) || null;
+  },
+  updateEntrada(id, dados){
+    const item = this.getEntrada(id);
+    if(!item) return null;
+    Object.assign(item, dados);
+    _persistir(_sb().from('entradas').update({
+      data: item.data, valor: item.valor, categoria_id: item.categoriaId,
+      descricao: item.descricao, forma_pagamento: item.formaPagamento, cliente_nome: item.clienteNome
+    }).eq('id', id), 'entrada');
+    return item;
+  },
+  removeEntrada(id){
+    this._state.entradas = this._state.entradas.filter(e=>e.id!==id);
+    _persistir(_sb().from('entradas').delete().eq('id', id), 'remoção de entrada');
+  },
+
+  /* ---------------- ETAPA 2: SAÍDAS ---------------- */
+  addSaida(dados){
+    const id = uuidv4();
+    const item = {
+      id, data: dados.data, valor: dados.valor, categoriaId: dados.categoriaId || null,
+      descricao: dados.descricao || '', formaPagamento: dados.formaPagamento || '',
+      fornecedor: dados.fornecedor || '', criadoEm: new Date().toISOString()
+    };
+    this._state.saidas.unshift(item);
+    _persistir(_sb().from('saidas').insert({
+      id, company_id: this._companyId, data: item.data, valor: item.valor, categoria_id: item.categoriaId,
+      descricao: item.descricao, forma_pagamento: item.formaPagamento, fornecedor: item.fornecedor
+    }), 'saída');
+    return item;
+  },
+  getSaida(id){
+    return this._state.saidas.find(s=>s.id===id) || null;
+  },
+  updateSaida(id, dados){
+    const item = this.getSaida(id);
+    if(!item) return null;
+    Object.assign(item, dados);
+    _persistir(_sb().from('saidas').update({
+      data: item.data, valor: item.valor, categoria_id: item.categoriaId,
+      descricao: item.descricao, forma_pagamento: item.formaPagamento, fornecedor: item.fornecedor
+    }).eq('id', id), 'saída');
+    return item;
+  },
+  removeSaida(id){
+    this._state.saidas = this._state.saidas.filter(s=>s.id!==id);
+    _persistir(_sb().from('saidas').delete().eq('id', id), 'remoção de saída');
+  },
+
+  /* ---------------- ETAPA 2: PLANEJADO (estimado por categoria/mês) ---------------- */
+  getPlanejado(categoriaId, mes, ano){
+    return this._state.planejado.find(p=>p.categoriaId===categoriaId && p.mes===mes && p.ano===ano) || null;
+  },
+  /** Cria ou atualiza (upsert) o valor estimado de uma categoria num mês/ano. */
+  definirPlanejado(categoriaId, mes, ano, valorEstimado){
+    let item = this.getPlanejado(categoriaId, mes, ano);
+    if(item){
+      item.valorEstimado = valorEstimado;
+    }else{
+      item = { id: uuidv4(), categoriaId, mes, ano, valorEstimado };
+      this._state.planejado.push(item);
+    }
+    _persistir(
+      _sb().from('planejado').upsert({
+        id: item.id, company_id: this._companyId, categoria_id: categoriaId,
+        mes, ano, valor_estimado: valorEstimado
+      }, { onConflict: 'company_id,categoria_id,mes,ano' }),
+      'planejado'
+    );
+    return item;
+  },
+
+  /* ---------------- ETAPA 3: CLIENTES ---------------- */
+  addCliente(dados){
+    const id = uuidv4();
+    const item = { id, nome: dados.nome, telefone: dados.telefone || '', observacoes: dados.observacoes || '', criadoEm: new Date().toISOString() };
+    this._state.clientes.push(item);
+    _persistir(_sb().from('clientes').insert({
+      id, company_id: this._companyId, nome: item.nome, telefone: item.telefone, observacoes: item.observacoes
+    }), `cliente "${item.nome}"`);
+    return item;
+  },
+  getCliente(id){
+    return this._state.clientes.find(c=>c.id===id) || null;
+  },
+  updateCliente(id, dados){
+    const item = this.getCliente(id);
+    if(!item) return null;
+    Object.assign(item, dados);
+    _persistir(_sb().from('clientes').update({
+      nome: item.nome, telefone: item.telefone, observacoes: item.observacoes
+    }).eq('id', id), `cliente "${item.nome}"`);
+    return item;
+  },
+  removeCliente(id){
+    const item = this.getCliente(id);
+    this._state.clientes = this._state.clientes.filter(c=>c.id!==id);
+    _persistir(_sb().from('clientes').delete().eq('id', id), `remoção do cliente "${item ? item.nome : ''}"`);
+    // Vendas antigas desse cliente continuam existindo — só perdem a referência
+    // (o banco marca cliente_id como nulo automaticamente, "on delete set null").
+    this._state.vendas.forEach(v=>{ if(v.clienteId===id) v.clienteId = null; });
+  },
+
+  /* ---------------- ETAPA 3: VENDAS ---------------- */
+  /**
+   * Registra uma venda com um ou mais itens. Cada item é um PRODUTO
+   * (ficha técnica) OU um SERVIÇO — nunca os dois ao mesmo tempo.
+   * dados: { data, clienteId, formaPagamento, status:'pago'|'fiado',
+   *          itens:[{tipo:'produto'|'servico', fichaId, servicoId, quantidade, precoUnitario}] }
+   * Quando status==='pago', gera automaticamente uma Entrada correspondente
+   * (vinculada à venda) — assim o usuário não precisa lançar duas vezes.
+   * Quando status==='fiado', a entrada só é criada depois, em marcarVendaRecebida().
+   * Itens de produto com estoque controlado (estoqueQtd preenchido) têm o
+   * estoque descontado na hora — a mercadoria sai do estoque no momento da
+   * venda, independente de já ter sido paga ou não.
+   */
+  addVenda(dados){
+    const id = uuidv4();
+    const itens = (dados.itens||[]).map(it=>({
+      id: uuidv4(),
+      tipo: it.tipo === 'servico' ? 'servico' : 'produto',
+      fichaId: it.tipo === 'servico' ? null : (it.fichaId || null),
+      servicoId: it.tipo === 'servico' ? (it.servicoId || null) : null,
+      quantidade: it.quantidade, precoUnitario: it.precoUnitario
+    }));
+    const valorTotal = itens.reduce((s,it)=>s + (it.quantidade*it.precoUnitario), 0);
+    const venda = {
+      id, data: dados.data, clienteId: dados.clienteId || null, formaPagamento: dados.formaPagamento || '',
+      status: dados.status || 'pago', valorTotal, itens, criadoEm: new Date().toISOString()
+    };
+    this._state.vendas.unshift(venda);
+
+    const companyId = this._companyId;
+    let escrita = _sb().from('vendas').insert({
+      id, company_id: companyId, data: venda.data, cliente_id: venda.clienteId,
+      forma_pagamento: venda.formaPagamento, status: venda.status, valor_total: venda.valorTotal
+    }).then(async r=>{
+      if(r.error) return r;
+      return _sb().from('vendas_itens').insert(itens.map(it=>({
+        id: it.id, company_id: companyId, venda_id: id, ficha_id: it.fichaId, servico_id: it.servicoId,
+        quantidade: it.quantidade, preco_unitario: it.precoUnitario
+      })));
+    });
+    _persistir(escrita, 'venda');
+
+    // Desconta estoque dos produtos vendidos (soma por ficha, caso o mesmo
+    // produto apareça em mais de uma linha da venda).
+    const decrementoPorFicha = {};
+    itens.forEach(it=>{
+      if(it.tipo==='produto' && it.fichaId){
+        decrementoPorFicha[it.fichaId] = (decrementoPorFicha[it.fichaId]||0) + (Number(it.quantidade)||0);
+      }
+    });
+    Object.entries(decrementoPorFicha).forEach(([fichaId, qtd])=>{
+      const ficha = this.getFicha(fichaId);
+      if(ficha && ficha.estoqueQtd!=null){
+        ficha.estoqueQtd = ficha.estoqueQtd - qtd;
+        _persistir(_sb().from('fichas_tecnicas').update({estoque_qtd: ficha.estoqueQtd}).eq('id', fichaId), `estoque de "${ficha.nome}"`);
+      }
+    });
+
+    if(venda.status==='pago'){
+      const cliente = venda.clienteId ? this.getCliente(venda.clienteId) : null;
+      this.addEntrada({
+        data: venda.data, valor: venda.valorTotal, formaPagamento: venda.formaPagamento,
+        clienteNome: cliente ? cliente.nome : '', descricao: `Venda${itens.length>1?` (${itens.length} itens)`:''}`,
+        vendaId: id
+      });
+    }
+    return venda;
+  },
+  getVenda(id){
+    return this._state.vendas.find(v=>v.id===id) || null;
+  },
+  /** Marca uma venda "fiado" como recebida — gera a Entrada nesse momento (data do recebimento). */
+  marcarVendaRecebida(id, dataRecebimento){
+    const venda = this.getVenda(id);
+    if(!venda || venda.status==='pago') return null;
+    venda.status = 'pago';
+    _persistir(_sb().from('vendas').update({ status:'pago' }).eq('id', id), 'venda (recebimento)');
+    const cliente = venda.clienteId ? this.getCliente(venda.clienteId) : null;
+    this.addEntrada({
+      data: dataRecebimento || new Date().toISOString().substring(0,10),
+      valor: venda.valorTotal, formaPagamento: venda.formaPagamento,
+      clienteNome: cliente ? cliente.nome : '', descricao: `Recebimento de venda fiado`,
+      vendaId: id
+    });
+    return venda;
+  },
+  removeVenda(id){
+    const venda = this.getVenda(id);
+    if(!venda) return null;
+    this._state.vendas = this._state.vendas.filter(v=>v.id!==id);
+    // A entrada gerada por essa venda (se existir) fica órfã no banco (venda_id vira nulo
+    // via "on delete set null") — não é apagada automaticamente, para nunca sumir dinheiro
+    // do controle de caixa sem o usuário decidir isso explicitamente.
+    this._state.entradas.forEach(e=>{ if(e.vendaId===id) e.vendaId = null; });
+    // Devolve ao estoque os produtos vendidos (mesma lógica somada por ficha, o
+    // inverso do desconto feito em addVenda) — se a ficha já foi excluída, não
+    // há o que devolver.
+    const incrementoPorFicha = {};
+    (venda.itens||[]).forEach(it=>{
+      if(it.tipo==='produto' && it.fichaId){
+        incrementoPorFicha[it.fichaId] = (incrementoPorFicha[it.fichaId]||0) + (Number(it.quantidade)||0);
+      }
+    });
+    Object.entries(incrementoPorFicha).forEach(([fichaId, qtd])=>{
+      const ficha = this.getFicha(fichaId);
+      if(ficha && ficha.estoqueQtd!=null){
+        ficha.estoqueQtd = ficha.estoqueQtd + qtd;
+        _persistir(_sb().from('fichas_tecnicas').update({estoque_qtd: ficha.estoqueQtd}).eq('id', fichaId), `estoque de "${ficha.nome}"`);
+      }
+    });
+    _persistir(_sb().from('vendas').delete().eq('id', id), `remoção da venda`);
+    return venda;
+  },
+
+  /* ---------------- ETAPA 4: SERVIÇOS ---------------- */
+  addServico(dados){
+    const id = uuidv4();
+    const item = { id, nome: dados.nome, valor: Number(dados.valor)||0, criadoEm: new Date().toISOString() };
+    this._state.servicos.push(item);
+    _persistir(_sb().from('servicos').insert({
+      id, company_id: this._companyId, nome: item.nome, valor: item.valor
+    }), `serviço "${item.nome}"`);
+    return item;
+  },
+  getServico(id){
+    return this._state.servicos.find(s=>s.id===id) || null;
+  },
+  updateServico(id, dados){
+    const item = this.getServico(id);
+    if(!item) return null;
+    Object.assign(item, dados);
+    if('valor' in dados) item.valor = Number(item.valor)||0;
+    _persistir(_sb().from('servicos').update({
+      nome: item.nome, valor: item.valor
+    }).eq('id', id), `serviço "${item.nome}"`);
+    return item;
+  },
+  /** Remove um serviço. Bloqueada se já foi vendido, pelo mesmo motivo de removeFicha. */
+  removeServico(id){
+    const emUso = this._state.vendas.some(v=>v.itens.some(it=>it.servicoId===id));
+    if(emUso) return {erro:'Este serviço já foi vendido (existe em uma ou mais vendas registradas) e não pode ser excluído, para não perder o histórico.'};
+    const item = this.getServico(id);
+    this._state.servicos = this._state.servicos.filter(s=>s.id!==id);
+    _persistir(_sb().from('servicos').delete().eq('id', id), `remoção do serviço "${item ? item.nome : ''}"`);
+    return {ok:true};
+  },
+
+  /* ---------------- ETAPA 4: METAS DE FATURAMENTO ---------------- */
+  getMeta(mes, ano){
+    return this._state.metas.find(m=>m.mes===mes && m.ano===ano) || null;
+  },
+  /** Cria ou atualiza (upsert) a meta de faturamento de um mês/ano. Valor sempre digitado pelo usuário, nunca calculado. */
+  definirMeta(mes, ano, valor){
+    let item = this.getMeta(mes, ano);
+    if(item){
+      item.valor = valor;
+    }else{
+      item = { id: uuidv4(), mes, ano, valor };
+      this._state.metas.push(item);
+    }
+    _persistir(
+      _sb().from('metas').upsert({
+        id: item.id, company_id: this._companyId, mes, ano, valor
+      }, { onConflict: 'company_id,mes,ano' }),
+      'meta de faturamento'
+    );
+    return item;
+  },
+
+  /* ---------------- ETAPA 4: RESERVAS ---------------- */
+  getReserva(mes, ano){
+    return this._state.reservas.find(r=>r.mes===mes && r.ano===ano) || null;
+  },
+  /** Cria ou atualiza (upsert) o valor reservado de um mês/ano. Sempre digitado pelo usuário. */
+  definirReserva(mes, ano, valor){
+    let item = this.getReserva(mes, ano);
+    if(item){
+      item.valor = valor;
+    }else{
+      item = { id: uuidv4(), mes, ano, valor };
+      this._state.reservas.push(item);
+    }
+    _persistir(
+      _sb().from('reservas').upsert({
+        id: item.id, company_id: this._companyId, mes, ano, valor
+      }, { onConflict: 'company_id,mes,ano' }),
+      'reserva'
+    );
+    return item;
+  },
+
+  /* ---------------- ETAPA 5: CONTRATOS ---------------- */
+  /**
+   * Registra um contrato com uma ou mais parcelas. O "valor" do contrato
+   * nunca é digitado — é sempre a SOMA das parcelas (mesmo princípio do
+   * valorTotal de uma venda, calculado a partir dos itens). Cada parcela
+   * marcada como recebida (marcarParcelaRecebida) gera automaticamente
+   * uma Entrada financeira vinculada — mesmo padrão de Vendas → Entradas.
+   * dados: { data, clienteId, status, dataInicio, dataFim, observacoes,
+   *          parcelas:[{numero, valor, dataPrevista}] }
+   */
+  addContrato(dados){
+    const id = uuidv4();
+    const parcelas = (dados.parcelas||[]).map((p,idx)=>({
+      id: uuidv4(), numero: p.numero || (idx+1), valor: Number(p.valor)||0,
+      dataPrevista: p.dataPrevista || null, status: 'pendente', dataRecebimento: null
+    }));
+    const valor = parcelas.reduce((s,p)=>s+p.valor, 0);
+    const contrato = {
+      id, data: dados.data, clienteId: dados.clienteId || null,
+      status: dados.status || 'ativo', dataInicio: dados.dataInicio || null, dataFim: dados.dataFim || null,
+      observacoes: dados.observacoes || '', valor, parcelas, criadoEm: new Date().toISOString()
+    };
+    this._state.contratos.unshift(contrato);
+
+    const companyId = this._companyId;
+    let escrita = _sb().from('contratos').insert({
+      id, company_id: companyId, data: contrato.data, cliente_id: contrato.clienteId,
+      status: contrato.status, data_inicio: contrato.dataInicio, data_fim: contrato.dataFim,
+      observacoes: contrato.observacoes, valor: contrato.valor
+    }).then(async r=>{
+      if(r.error || parcelas.length===0) return r;
+      return _sb().from('contratos_parcelas').insert(parcelas.map(p=>({
+        id: p.id, company_id: companyId, contrato_id: id, numero: p.numero, valor: p.valor,
+        data_prevista: p.dataPrevista, status: p.status, data_recebimento: p.dataRecebimento
+      })));
+    });
+    _persistir(escrita, 'contrato');
+    return contrato;
+  },
+  getContrato(id){
+    return this._state.contratos.find(c=>c.id===id) || null;
+  },
+  /** Atualiza só os dados de CABEÇALHO do contrato — as parcelas são geridas pelos métodos abaixo. */
+  updateContrato(id, dados){
+    const contrato = this.getContrato(id);
+    if(!contrato) return null;
+    ['data','clienteId','status','dataInicio','dataFim','observacoes'].forEach(campo=>{
+      if(campo in dados) contrato[campo] = dados[campo];
+    });
+    _persistir(_sb().from('contratos').update({
+      data: contrato.data, cliente_id: contrato.clienteId, status: contrato.status,
+      data_inicio: contrato.dataInicio, data_fim: contrato.dataFim, observacoes: contrato.observacoes
+    }).eq('id', id), 'contrato');
+    return contrato;
+  },
+  /** Adiciona uma nova parcela a um contrato já existente; o valor do contrato é sempre recalculado a partir da soma das parcelas. */
+  addParcelaContrato(contratoId, dados){
+    const contrato = this.getContrato(contratoId);
+    if(!contrato) return null;
+    const parcela = {
+      id: uuidv4(), numero: dados.numero || (contrato.parcelas.length+1), valor: Number(dados.valor)||0,
+      dataPrevista: dados.dataPrevista || null, status: 'pendente', dataRecebimento: null
+    };
+    contrato.parcelas.push(parcela);
+    contrato.valor = contrato.parcelas.reduce((s,p)=>s+p.valor, 0);
+    const companyId = this._companyId;
+    let escrita = _sb().from('contratos_parcelas').insert({
+      id: parcela.id, company_id: companyId, contrato_id: contratoId, numero: parcela.numero,
+      valor: parcela.valor, data_prevista: parcela.dataPrevista, status: parcela.status, data_recebimento: null
+    }).then(async r=>{
+      if(r.error) return r;
+      return _sb().from('contratos').update({ valor: contrato.valor }).eq('id', contratoId);
+    });
+    _persistir(escrita, 'parcela do contrato');
+    return contrato;
+  },
+  /** Remove uma parcela — bloqueada se ela já foi recebida (paga), para nunca perder esse histórico. */
+  removeParcelaContrato(contratoId, parcelaId){
+    const contrato = this.getContrato(contratoId);
+    if(!contrato) return {erro:'Contrato não encontrado.'};
+    const parcela = contrato.parcelas.find(p=>p.id===parcelaId);
+    if(!parcela) return {erro:'Parcela não encontrada.'};
+    if(parcela.status==='pago') return {erro:'Esta parcela já foi recebida e não pode ser removida, para não perder o histórico.'};
+    contrato.parcelas = contrato.parcelas.filter(p=>p.id!==parcelaId);
+    contrato.valor = contrato.parcelas.reduce((s,p)=>s+p.valor, 0);
+    const companyId = this._companyId;
+    let escrita = _sb().from('contratos_parcelas').delete().eq('id', parcelaId).then(async r=>{
+      if(r.error) return r;
+      return _sb().from('contratos').update({ valor: contrato.valor }).eq('id', contratoId);
+    });
+    _persistir(escrita, 'remoção de parcela do contrato');
+    return {ok:true};
+  },
+  /** Marca uma parcela como recebida — gera automaticamente uma Entrada financeira vinculada (mesmo padrão de marcarVendaRecebida). */
+  marcarParcelaRecebida(contratoId, parcelaId, dataRecebimento){
+    const contrato = this.getContrato(contratoId);
+    if(!contrato) return null;
+    const parcela = contrato.parcelas.find(p=>p.id===parcelaId);
+    if(!parcela || parcela.status==='pago') return null;
+    const data = dataRecebimento || new Date().toISOString().substring(0,10);
+    parcela.status = 'pago';
+    parcela.dataRecebimento = data;
+    _persistir(_sb().from('contratos_parcelas').update({ status:'pago', data_recebimento: data }).eq('id', parcelaId), 'parcela do contrato (recebimento)');
+    const cliente = contrato.clienteId ? this.getCliente(contrato.clienteId) : null;
+    this.addEntrada({
+      data, valor: parcela.valor, formaPagamento: '',
+      clienteNome: cliente ? cliente.nome : '',
+      descricao: `Parcela ${parcela.numero} de contrato`,
+      contratoId: contratoId
+    });
+    return contrato;
+  },
+  removeContrato(id){
+    const contrato = this.getContrato(id);
+    if(!contrato) return null;
+    this._state.contratos = this._state.contratos.filter(c=>c.id!==id);
+    // As entradas já geradas pelas parcelas pagas desse contrato NÃO são apagadas —
+    // só perdem a referência ("on delete set null" no banco), mesmo padrão de removeVenda.
+    this._state.entradas.forEach(e=>{ if(e.contratoId===id) e.contratoId = null; });
+    _persistir(_sb().from('contratos').delete().eq('id', id), 'remoção do contrato');
+    return contrato;
+  },
+
+  /* =====================================================================
+     ETAPA 5 (AJUSTE 6) — 4 CAIXINHAS
+     ---------------------------------------------------------------------
+     Regra explícita da metodologia FLYNOW (Documento 03 / Metodologia de
+     Crescimento): "o assistente não deve inventar percentuais ou regras
+     para as quatro caixinhas". Por isso:
+       - Os 4 nomes (Operacional, Investimento, Reserva de Emergência,
+         Pró-labore) e os percentuais de cada um são sempre escolhidos e
+         digitados pelo usuário — nunca há valor padrão ou sugestão.
+       - salvarPercentuaisCaixinhas() só é chamado pela tela depois de
+         validar (no próprio render-caixinhas.js) que os 4 somam 100%.
+       - O "valor da semana" a dividir nunca é digitado — vem sempre de
+         Calc.resumoSemana() somando as Entradas reais já cadastradas.
+       - Os lançamentos abaixo são um controle interno de ALOCAÇÃO do que
+         já entrou — nunca criam nem duplicam Entradas/Saídas reais.
+     ===================================================================== */
+  getCaixinha(tipo){
+    return this._state.caixinhas.find(c=>c.tipo===tipo) || null;
+  },
+  /** Salva os 4 percentuais de uma vez (upsert). Quem chama já deve ter validado que somam 100%. */
+  salvarPercentuaisCaixinhas(percentuais){
+    const companyId = this._companyId;
+    const linhas = Object.keys(percentuais).map(tipo=>{
+      const percentual = percentuais[tipo]==null ? null : Number(percentuais[tipo]);
+      let item = this.getCaixinha(tipo);
+      if(item){ item.percentual = percentual; }
+      else{ item = { tipo, percentual }; this._state.caixinhas.push(item); }
+      return { company_id: companyId, tipo, percentual };
+    });
+    _persistir(
+      _sb().from('caixinhas').upsert(linhas, { onConflict: 'company_id,tipo' }),
+      'percentuais das caixinhas'
+    );
+    return this._state.caixinhas;
+  },
+  /** Registra um lançamento (entrada ou saída) numa caixinha. `semanaOrigem` (opcional) marca lançamentos criados por uma divisão automática de semana. */
+  addLancamentoCaixinha(dados){
+    const item = {
+      id: uuidv4(),
+      caixinhaTipo: dados.caixinhaTipo,
+      tipo: dados.tipo,
+      valor: Number(dados.valor) || 0,
+      data: dados.data,
+      descricao: dados.descricao || '',
+      semanaOrigem: dados.semanaOrigem || null,
+      criadoEm: new Date().toISOString()
+    };
+    this._state.caixinhasLancamentos.unshift(item);
+    _persistir(_sb().from('caixinhas_lancamentos').insert({
+      id: item.id, company_id: this._companyId, caixinha_tipo: item.caixinhaTipo,
+      tipo: item.tipo, valor: item.valor, data: item.data, descricao: item.descricao,
+      semana_origem: item.semanaOrigem
+    }), 'lançamento de caixinha');
+    return item;
+  },
+  removeLancamentoCaixinha(id){
+    const item = this._state.caixinhasLancamentos.find(l=>l.id===id);
+    if(!item) return null;
+    this._state.caixinhasLancamentos = this._state.caixinhasLancamentos.filter(l=>l.id!==id);
+    _persistir(_sb().from('caixinhas_lancamentos').delete().eq('id', id), 'remoção de lançamento de caixinha');
+    return item;
+  },
+  /** Já existe alguma divisão registrada para esta semana (em qualquer caixinha)? Usado para avisar antes de dividir de novo. */
+  semanaJaDividida(semanaOrigem){
+    return this._state.caixinhasLancamentos.some(l=>l.semanaOrigem===semanaOrigem);
+  }
+};

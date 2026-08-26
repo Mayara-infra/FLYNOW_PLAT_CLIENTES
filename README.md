@@ -1,0 +1,250 @@
+# FLYNOW GESTÃO — Etapas 1-5 (completas) + Etapa 6.1 (Admin Flynow + Empresas + Planos)
+
+Este pacote é a evolução da ferramenta de precificação para o FLYNOW GESTÃO. Etapas 1 (login, empresa, banco de dados real, segurança), 2 (Entradas, Saídas, Categorias, Planejado x Realizado), 3 (Clientes, Vendas), 4 (Produtos ampliados/estoque, Serviços, Custos Fixos x Variáveis, Dashboard com gráficos e filtro mensal) e 5 (Contratos, menu agrupado, Dashboard ampliado, 4 Caixinhas, e 7 rodadas de ajuste — ver seções 5.x abaixo) já estão validadas em produção.
+
+Esta entrega inicia a **Etapa 6: transformação do FLYNOW GESTÃO em SaaS com assinatura recorrente**, começando pela primeira sub-etapa aprovada, **6.1 — Admin Flynow + Empresas + Planos**: um painel administrativo exclusivo da equipe FLYNOW, com listagem/detalhe de todas as empresas clientes e um catálogo de planos comerciais configurável. Ver seção 8 para os detalhes completos. **Assinatura, pagamento, trial, inadimplência, onboarding e o restante do escopo da Etapa 6 ainda NÃO existem nesta entrega** — entram nas próximas sub-etapas (6.2 em diante), uma de cada vez, como combinado.
+
+Os módulos que já existiam (Insumos, Fichas Técnicas, Custos Fixos "de precificação", Taxas, Precificação, Simulador, Análise Gerencial, Relatórios) continuam funcionando exatamente como antes.
+
+## 1. Criar/atualizar o banco de dados (Supabase)
+
+1. Se ainda não tem um projeto Supabase, crie uma conta gratuita em **https://supabase.com** e um novo projeto (escolha uma senha de banco forte e guarde-a) e espere o projeto terminar de provisionar (1-2 minutos).
+2. No menu lateral, abra **SQL Editor** → **New query**.
+3. Cole e rode, **nesta ordem**, o conteúdo de (pule os que você já rodou em entregas anteriores):
+   - `sql/001_etapa1_login_empresa_seguranca.sql`
+   - `sql/002_etapa2_entradas_saidas_categorias_planejado.sql`
+   - `sql/003_etapa3_clientes_vendas.sql`
+   - `sql/004_etapa4_produtos_servicos_estoque_custos_metas.sql`
+   - `sql/005_etapa5_contratos.sql`
+   - `sql/006_etapa5_segmento_negocio.sql`
+   - `sql/007_etapa5_caixinhas.sql`
+   - **`sql/008_etapa6_planos_admin.sql` (novo nesta entrega — rode este agora).**
+4. No menu lateral, abra **Project Settings → API**. Copie **Project URL** e **anon public key** (se ainda não fez isso).
+
+## 2. Conectar o sistema ao banco
+
+Abra `js/supabase-config.js` e cole os dois valores nas variáveis `SUPABASE_URL` e `SUPABASE_ANON_KEY` (pule este passo se já estiver configurado de uma etapa anterior — este arquivo sempre vem com valores de exemplo em pacotes novos, por segurança, então normalmente é preciso colar de novo a cada entrega).
+
+## 3. Criar a primeira empresa e o primeiro usuário (só na primeira vez)
+
+Nesta etapa, as contas são provisionadas pela FLYNOW (sem autocadastro público) — então isso é feito diretamente no Supabase:
+
+1. No **SQL Editor**, rode (trocando o nome da empresa):
+   ```sql
+   insert into public.companies (nome, faturamento_medio_mensal)
+   values ('Donana Lanchonete e Espetaria', null)
+   returning id;
+   ```
+   Guarde o `id` retornado (é um UUID).
+2. No menu lateral, abra **Authentication → Users → Add user** e crie o primeiro usuário com e-mail e senha (marque "Auto Confirm User" para não depender do envio de e-mail de confirmação). Copie o `id` (UUID) desse usuário.
+3. De volta ao **SQL Editor**, rode (trocando os UUIDs e dados pelo que você acabou de criar):
+   ```sql
+   insert into public.users (id, company_id, nome, email, papel)
+   values ('UUID-DO-USUARIO', 'UUID-DA-EMPRESA', 'Nome do responsável', 'email@empresa.com', 'company_admin');
+   ```
+4. Pronto — esse e-mail/senha já pode fazer login no sistema.
+
+> Uma área administrativa dentro do próprio FLYNOW GESTÃO para fazer isso sem SQL está prevista para uma etapa futura.
+
+## 4. Rodar o sistema
+
+Como o sistema depende de um banco de dados real (e de autenticação), ele precisa ser aberto a partir de um servidor web, não direto do arquivo (`file://`). Formas simples de rodar:
+
+- **Hospedagem gratuita (recomendado):** suba esta pasta na aba **Deploys** do mesmo site do Netlify que você já usa (não crie um site novo a cada vez — isso gera links diferentes e confunde qual está no ar).
+- **Teste local:** com Node instalado, rode `npx serve .` dentro desta pasta e abra o endereço local que aparecer.
+
+Depois de qualquer deploy novo, force um recarregamento completo da página (Ctrl+Shift+R) antes de testar.
+
+## 5. Novidades da Etapa 5 — Contratos
+
+- **Nova aba "Contratos"** no menu, com Data, Cliente, Status, Data de início e Data de fim — exatamente os campos que você pediu.
+- **Parcelas:** cada contrato tem uma ou mais parcelas (valor + data prevista). O **valor total do contrato é sempre calculado automaticamente** como a soma das parcelas — você nunca digita esse total separado, então ele nunca fica "fora de sincronia".
+- **Vínculo automático com Entradas:** quando você marca uma parcela como **recebida** (na tela "Ver parcelas"), o sistema gera automaticamente uma Entrada financeira com aquele valor e a data do recebimento — exatamente o mesmo padrão que já existia entre Vendas e Entradas (venda fiado → marcar recebido → vira entrada).
+- **Status do contrato** (Ativo, Encerrado, Cancelado, Inadimplente/atrasado) é sempre escolhido por você — o sistema nunca muda esse campo sozinho. Só como aviso visual, a tela mostra separadamente quando um contrato tem alguma parcela **vencida e ainda não recebida** (comparação simples de data, recalculada sempre que a tela abre).
+- **Parcela já recebida não pode ser editada nem removida** — assim o histórico do que já entrou no caixa nunca é perdido ou alterado por engano. Excluir um contrato inteiro também nunca apaga as entradas já geradas por ele.
+- **Vínculo mais visível entre Entradas e Vendas/Contratos:** na tela de Entradas, qualquer lançamento que veio de uma venda agora mostra uma tag clicável "🧾 venda", e qualquer lançamento que veio de um contrato mostra "📄 contrato" — clicar leva direto para a tela de origem. Isso deixa claro, olhando só a lista de Entradas, de onde cada valor realmente veio (respondendo ao que você notou: "as entradas são vendas" — agora fica visível o vínculo, sem remover nenhuma das duas telas, já que Vendas também mostra os indicadores de itens mais vendidos que você gostou).
+- **Ajuste depois do seu teste (rodada 2):** cada linha da listagem de Contratos agora mostra também **Recebido** e **Falta receber** (não só o valor total), e os cartões de resumo ganharam **"Contratos ativos"** ao lado do total geral de contratos.
+
+## 5.1 Novidades da Etapa 5 — Menu lateral agrupado
+
+Depois de testar Contratos, você comentou que o menu lateral estava ficando com muitos itens soltos e sugeriu agrupar por área. Apresentei 3 estruturas possíveis e você escolheu a que mais se aproximava da sua ideia original:
+
+- **Precificação:** Insumos, Fichas Técnicas, Serviços, Taxas e Despesas, Precificação, Simulador.
+- **Fluxo de Caixa:** Entradas, Saídas, Vendas, Contratos, Clientes.
+- **Cadastre seus custos:** Categorias, Custos Fixos (Precificação), Planejado x Realizado.
+- **Análise & Relatórios:** Análise Gerencial, Relatórios.
+- Dashboard fica solto no topo (visão geral) e Configurações solta no final — sem grupo, por serem únicas.
+
+**Um cuidado que vale explicar:** o item "Custos Fixos" dentro de "Cadastre seus custos" é o custo fixo mensal usado **só na Precificação** (ponto de equilíbrio) — uma tabela separada do campo "grupo" (fixo/variável) que já existe dentro de Categorias e que alimenta o Dashboard (Gastos Fixos x Variáveis das Saídas). São dois sistemas diferentes que coincidem só no nome. Para não confundir os dois dentro do mesmo grupo do menu, renomeei esse item para **"Custos Fixos (Precificação)"** — a tela em si e tudo que ela faz continuam exatamente iguais, só o texto do menu ficou mais claro. Se preferir o nome original, é só avisar.
+
+## 5.2 Novidades da Etapa 5 — Ordem do menu + Dashboard ampliado
+
+Depois de mais um teste em produção, você pediu 3 mudanças, todas já implementadas e testadas:
+
+- **Nova ordem dos grupos do menu:** Dashboard → Fluxo de Caixa → Cadastre seus custos → Precificação → Análise & Relatórios → Configurações (os dois últimos mantidos no fim, já que você não pediu uma posição específica para eles).
+- **Gráfico de pizza "7 itens mais vendidos do mês"** no Dashboard, usando os mesmos dados de ranking que já existiam em Vendas e Análise Gerencial (`Calc.itensMaisVendidos`) — mostra os 7 produtos/serviços com maior quantidade vendida no mês filtrado. Se não houver nenhuma venda no mês, o card mostra uma mensagem em vez de um gráfico vazio.
+- **Cor na tabela "Movimentação diária":** cada linha fica **verde** quando o lucro do dia (entradas − saídas) é positivo ou zero, e **vermelha** quando é negativo. Um dia sem nenhum lançamento (nem entrada, nem saída) fica sem cor — para não sugerir "dia bom" quando na verdade não houve nenhum movimento naquele dia.
+
+## 5.3 Novidades da Etapa 5 — Análise FLYNOW + Segmento do negócio
+
+Antes de construir estas duas partes, te chamei para confirmar algumas decisões (como a Análise FLYNOW deveria ser gerada, se as metas sugeridas deveriam ter número ou não, e se o segmento seria lista fixa ou texto livre) — você escolheu as opções recomendadas em todas. Ficou assim:
+
+- **Card "📊 Análise FLYNOW" no Dashboard**, logo abaixo dos gráficos. É um **texto gerado por regras automáticas, não por inteligência artificial** — não criei nenhum servidor novo nem usei nenhuma IA externa para isso, então não há custo adicional nem exposição de dados a terceiros. O texto:
+  - Compara o faturamento e o lucro do mês filtrado com o mês anterior (só quando o mês anterior tiver lançamentos de verdade — nunca inventa uma comparação).
+  - Avisa se o mês bateu ou não a Meta definida (e se nenhuma meta foi definida, avisa isso também).
+  - **Sugere uma meta simples para o próximo mês**, calculada como +5% sobre a média do faturamento dos últimos meses com lançamentos reais — uma regra provisória e simples (do mesmo jeito que a fórmula de precificação é provisória), sempre deixada clara no texto como "apenas um ponto de partida". Se ainda não houver nenhum mês anterior com dados, o sistema avisa isso em vez de sugerir um número do nada.
+  - Um botão **"Usar sugestão como meta"** abre o mesmo formulário de Meta já existente, só que pré-preenchido com o valor sugerido — a meta só é gravada de verdade se você clicar em Salvar, igual a qualquer outra meta do sistema.
+  - Se o segmento do negócio estiver preenchido em Configurações, acrescenta 1-2 **dicas gerais daquele segmento** (conhecimento de mercado, não um cálculo com os seus dados) — sempre com o aviso "referência de mercado, não calculada com os seus dados" no próprio texto, pra nunca ser confundida com uma análise dos seus números.
+- **Novo campo "Segmento do negócio" em Configurações**, opcional, com uma lista fixa de opções (Alimentação, Beleza e Estética, Varejo/Comércio, Serviços em geral, Saúde e Bem-estar, Educação, Outros). Esse campo **só alimenta as dicas da Análise FLYNOW** — não muda nenhum cálculo financeiro do sistema.
+
+## 5.5 Novidades da Etapa 5 — Data de recebimento editável, parcelas previstas em Entradas, filtro por ano em Contratos
+
+Mais 3 pedidos específicos, implementados direto:
+
+- **Data de recebimento editável:** em "Ver parcelas", cada parcela ainda não recebida agora tem um campo de data ao lado do botão "Marcar recebida" (vem preenchido com a data de hoje, mas você pode trocar) — porque nem sempre você vai registrar o recebimento no mesmo dia em que ele aconteceu. Essa é a data que fica salva na parcela e na Entrada gerada por ela.
+- **Parcelas previstas na tela de Entradas:** parcelas de contrato com data prevista dentro do mês filtrado, e que ainda não foram recebidas, agora aparecem num card separado chamado "Parcelas previstas de contratos", com um aviso visual (Previsto / Atrasada). **Isso é só um lembrete visual — nunca entra no total de Entradas nem em nenhum outro cálculo financeiro do sistema** (Faturamento, Lucro, etc.). Dinheiro só é contado de verdade quando você realmente marca a parcela como recebida em Contratos; até lá, ele fica separado, deixando claro o que é dinheiro real e o que é só previsão.
+- **Novo card "Valor previsto de recebimento do mês"** ao lado do "Total de entradas no período", com a soma dessas parcelas previstas — para você ver de relance quanto ainda está para entrar no mês, sem misturar com o que já entrou de verdade.
+- **Filtro por ano em Contratos:** a tela de Contratos ganhou um seletor de Ano (com "Todos" como opção padrão, para nunca esconder contrato nenhum sem você pedir) — filtra a listagem e os cartões de resumo (Valor total, Recebido, A receber, Contratos ativos, Nº de contratos) pelo ano do contrato.
+
+## 5.6 Novidades da Etapa 5 — 4 Caixinhas + card semanal no Dashboard
+
+Você pediu uma aba para as 4 caixinhas (Operacional, Investimento, Reserva de Emergência, Pró-labore) com percentual ajustável, um campo para o valor da semana que fique sempre registrado (acumulando entradas e saídas de cada caixinha), e um card separado no Dashboard com o resumo da semana (entradas, saídas, sobra) + filtro de semana do ano. Antes de construir, te chamei para 2 decisões de desenho e você escolheu, nas duas vezes, a opção **mais rígida** (não a "recomendada" mais simples):
+
+- **Os 4 percentuais precisam somar exatamente 100% para poder salvar** — o botão "Salvar percentuais" fica desabilitado até a soma bater 100% (com uma pequena tolerância de arredondamento).
+- **O "valor da semana" não é digitado** — ele vem automaticamente da soma das suas Entradas reais já cadastradas na semana selecionada, para nunca divergir do que está em Entradas nem exigir que você digite o mesmo número duas vezes.
+
+**Sobre não inventar percentuais (importante):** os documentos da metodologia FLYNOW (Documento 03 — Metodologia Financeira, e Metodologia de Crescimento) são explícitos: *"o assistente não deve inventar percentuais ou regras para as quatro caixinhas"*, e que isso deve ficar bloqueado até a FLYNOW documentar formalmente a estrutura oficial. Entendo que esta implementação está de acordo com essa regra — e não é uma exceção a ela — porque: (1) os 4 nomes das caixinhas foram escolhidos por você, não sugeridos pelo sistema; (2) o percentual de cada caixinha nasce **em branco**, sem nenhum valor padrão ou sugestão automática — exatamente como já acontece com Meta e Reserva no Dashboard, sempre digitados por quem usa o sistema; (3) a tela mostra um aviso permanente lembrando que a metodologia oficial ainda não foi formalizada. Se a FLYNOW quiser, no futuro, travar os percentuais numa estrutura oficial (em vez de deixá-los livres por empresa), é só avisar que eu ajusto.
+
+Como funciona na prática:
+
+- **Tela "4 Caixinhas"** (novo item no menu, dentro de "Fluxo de Caixa"):
+  - Um campo de percentual (%) para cada uma das 4 caixinhas — começam vazios. Ao lado, a soma atual é mostrada ao vivo, e o botão "Salvar percentuais" só libera quando a soma bate 100%.
+  - Um seletor de **semana do ano** (campo nativo do navegador, tipo "semana"). Abaixo dele, um card mostra o período (segunda a domingo) e o **"Entradas da semana (valor a dividir)"** — sempre calculado, nunca digitado.
+  - Botão **"Dividir esta semana entre as caixinhas"**: gera 1 lançamento de entrada por caixinha (valor da semana × percentual daquela caixinha), só fica habilitado com os percentuais salvos e somando 100% e com alguma Entrada real na semana. Se você tentar dividir a mesma semana de novo, a tela avisa antes (os lançamentos anteriores não são apagados nem substituídos — a divisão nova só soma).
+  - Um card por caixinha, com o **saldo acumulado** (entradas − saídas, considerando todos os lançamentos já registrados nela), o histórico de lançamentos (mais recentes primeiro) e um botão **"Registrar retirada"** para lançar uma saída manual (ex: usar parte do dinheiro da caixinha) — com data, valor e descrição.
+  - **Os lançamentos de caixinha são um controle interno, separado das suas Entradas/Saídas reais** — dividir a semana ou registrar uma retirada nunca cria, edita ou apaga nenhuma linha das telas de Entradas/Saídas. É só uma forma de organizar, dentro do sistema, como o dinheiro que já entrou está sendo distribuído.
+- **Card "Resumo da semana" no Dashboard**, separado do filtro de mês existente (tem seu próprio seletor de semana do ano): mostra Entradas da semana, Saídas da semana e o que sobrou, sempre a partir das suas Entradas/Saídas reais já cadastradas.
+
+## 5.7 Novidades da Etapa 5 — Ajuste 7 (Vendas fundida em Entradas, valor faturado por cliente, Dashboard por Ano, Top 3 clientes, Meta x Faturamento, Ponto de equilíbrio, dados visíveis nos gráficos)
+
+Você pediu 7 ajustes na mesma mensagem — implementei todos, documentando aqui a interpretação que usei em cada um (nenhuma foi inventada sem base no que você pediu, mas envolveram uma decisão de desenho que vale registrar):
+
+- **"Essa aba venda tá redundante... pode ser a entradas, todos esses dados pode somar com a aba entrada e ser uma só":** a tela **Vendas deixou de existir como tela separada** — sumiu do menu lateral. Tudo que só existia em Vendas (nº de vendas, ticket médio, "a receber fiado", produtos mais vendidos, o botão "+ Nova venda" com a montagem de itens/estoque) passou a viver dentro da tela **Entradas**, junto com os lançamentos financeiros de sempre. **Nada da lógica de vendas foi perdida** — o desconto de estoque, o cálculo de ticket médio, o vínculo com cliente, a venda fiado gerando um lembrete (não uma Entrada) até ser recebida: tudo continua funcionando exatamente igual, só que numa tela só. O link antigo `#/vendas` continua funcionando (mostra a mesma tela de Entradas) para não quebrar nenhum atalho ou favorito que você já tenha salvo.
+- **"Na aba cliente, eu preciso do valor faturado por cliente":** a tela Clientes ganhou a coluna **"Valor faturado"**, calculada como a soma de todas as vendas + o valor de todos os contratos vinculados àquele cliente (histórico completo, sem filtro de mês). Decisão de desenho: usei "faturado" no sentido comercial (vendido/contratado), **não** "dinheiro em caixa" — por isso inclui vendas fiado ainda não recebidas e contratos com parcelas pendentes. Deixei essa definição explicada na própria tela, exatamente para não ser confundida com saldo real. A lista agora vem ordenada do cliente que mais faturou para o que menos faturou.
+- **"No dashboard tenha um ícone dos 3 clientes que mais compraram no mês":** novo card **"🏆 Top 3 clientes"** no Dashboard, com medalhas (🥇🥈🥉), valor comprado e nº de vendas de cada um — sempre baseado só em vendas com cliente identificado (uma venda sem cliente selecionado nunca é atribuída a ninguém "no chute").
+- **"Além do filtro por mês, eu preciso do filtro ano, para eu ver o geral do ano e não só por mês":** o Dashboard ganhou um botão **"Mês" / "Ano inteiro"** ao lado dos filtros de mês/ano. Ligado no modo "Ano", os KPIs principais, a tabela "Resumo geral", os 5 gráficos, a tabela de movimentação (que passa a mostrar 12 linhas — 1 por mês — em vez dos dias do mês) e o "Resumo dos seus gastos" passam a somar o ano inteiro. **Importante:** o card "Resumo da semana" e o card "📊 Análise FLYNOW" continuam sempre com seus próprios filtros de sempre (semana / mês), **não são afetados** por esse novo botão — nunca fazem sentido "por ano". Meta e Reserva anuais são sempre a **soma** das metas/reservas mensais que você já definiu manualmente mês a mês (nunca uma conta nova) — se faltar meta em algum mês, o sistema mostra "soma de N mês(es) com meta definida" em vez de fingir que o ano inteiro tem meta.
+- **"Adicione um gráfico de barra referente ao total da minha meta x faturamento mensal junto com a %":** novo gráfico **"Meta x Faturamento"**, com um selo colorido mostrando a % da meta batida no período (verde ≥100%, amarelo ≥70%, vermelho abaixo disso). Se não houver meta definida no período, o gráfico não aparece e a tela explica por quê — nunca inventa uma meta para mostrar o gráfico.
+- **"Os gráficos adicione os dados visíveis":** escrevi um pluginzinho próprio para o Chart.js (sem adicionar nenhuma biblioteca nova ao projeto) que desenha o valor de cada barra/ponto/fatia diretamente em cima do gráfico — além do tooltip que já aparecia ao passar o mouse. Aplicado nos 5 gráficos do Dashboard.
+- **"Adicione um gráfico ou um cartão do valor do ponto de equilíbrio do negócio":** novo card **"⚖️ Ponto de equilíbrio do negócio"**, com a fórmula clássica (Custos fixos reais ÷ Margem de contribuição). Decisão de desenho importante: o sistema tem **dois conceitos diferentes** de "custos fixos" — a tabela de Custos Fixos da Precificação (usada no ponto de equilíbrio *por produto*) e a classificação Fixo/Variável de Categorias (usada no "Resumo dos seus gastos" do Dashboard). Este card usa a **segunda** (gastos reais já classificados), porque é a visão do negócio como um todo, não de um produto isolado. Igual às outras fórmulas do sistema, esta é **provisória e está isolada numa única função** (`Calc.pontoEquilibrioNegocio`), com aviso na própria tela — e se faltar faturamento, gastos variáveis ou classificação de categorias, o card mostra uma mensagem explicando o que falta em vez de um número inventado.
+
+## 6. O que mudou por baixo dos panos (para quem for mexer no código)
+
+- 2 tabelas novas no banco: `contratos` e `contratos_parcelas`; 1 coluna nova em `entradas` (`contrato_id`) — tudo em `sql/005_etapa5_contratos.sql`.
+- `js/store.js` ganhou `addContrato`, `getContrato`, `updateContrato` (só cabeçalho), `addParcelaContrato`, `removeParcelaContrato` (bloqueia parcela paga), `marcarParcelaRecebida` (gera a Entrada) e `removeContrato` (nunca apaga entradas já geradas, só desvincula).
+- `js/calculos.js` ganhou `Calc.contratoResumo` (parcelas pagas/pendentes/atrasadas, valor recebido/pendente) e `Calc.contratosComParcelaAtrasada`.
+- Novo arquivo `js/render-contratos.js`: listagem, formulário de novo contrato com parcelas dinâmicas (mesmo padrão de "Nova venda"), e uma tela "Ver parcelas" para marcar recebimentos e adicionar parcelas depois.
+- `js/render-entradas.js` ganhou as tags clicáveis "🧾 venda" / "📄 contrato".
+- `js/render-contratos.js`: listagem ganhou colunas "Recebido" e "Falta receber" por linha (`Calc.contratoResumo`), e um KPI "Contratos ativos" (contagem de `status==='ativo'`).
+- `js/app.js`: `NAV_ITEMS` (lista plana) virou `NAV_GROUPS` (lista de grupos com rótulo + itens); `NAV_ITEMS` continua existindo, derivada automaticamente de `NAV_GROUPS` (`flatMap`), para não quebrar nada que dependa da lista plana. `App.montarMenu()` passou a renderizar um `<div class="nav-group-label">` antes de cada grupo com rótulo. Ordem dos grupos atualizada nesta entrega.
+- `css/styles.css` ganhou a classe `.nav-group-label` (título de seção no menu lateral, discreto, maiúsculo), `.linha-lucro-positivo`/`.linha-lucro-negativo` (cor de fundo das linhas da Movimentação diária) e o `.charts-grid` passou a usar `auto-fit` (em vez de sempre 3 colunas fixas) para acomodar o novo 4º gráfico sem deixar espaço vazio.
+- `js/render-dashboard.js` ganhou o gráfico `chartDashItensMaisVendidos` (pizza, `Calc.itensMaisVendidos` limitado aos 7 primeiros do mês filtrado) e a classe condicional de cor em cada linha da tabela "Movimentação diária" (`linha-lucro-positivo`/`linha-lucro-negativo`, calculada a partir do sinal do lucro do dia — nunca gravada, sempre recalculada a cada renderização).
+- 1 tabela alterada no banco: `companies` ganhou a coluna `segmento_negocio` — `sql/006_etapa5_segmento_negocio.sql`.
+- `js/calculos.js` ganhou `Calc.mesAnterior`, `Calc.proximoMes`, `Calc.historicoFaturamentoMesesAnteriores` (só considera meses com lançamentos reais) e `Calc.metaSugeridaProximoMes` (regra provisória e isolada, mesmo espírito da fórmula de precificação).
+- `js/analise.js` ganhou `SEGMENTOS_NEGOCIO` (lista fixa), `DICAS_SEGMENTO` (dicas genéricas por segmento) e `Analise.analiseFlynowMes()` (monta o texto da Análise FLYNOW a partir dos mesmos números já calculados pelo Dashboard, para nunca haver dois valores diferentes de "lucro" na mesma tela).
+- `js/render-dashboard.js` ganhou o card "📊 Análise FLYNOW" e a função `abrirEditarMetaMes(mes, ano, valorSugerido)` (generalização de `abrirEditarMeta`, para permitir abrir o formulário de Meta de um mês diferente do filtrado, com sugestão pré-preenchida).
+- `js/store.js`: `estadoPadrao().meta` ganhou `segmentoNegocio`; `_carregarDoSupabase()` e `updateMeta()` atualizados para ler/gravar essa coluna.
+- `js/render-config.js` ganhou o campo "Segmento do negócio" (select com as opções de `SEGMENTOS_NEGOCIO`).
+- `js/render-contratos.js`: parcela pendente ganhou um `<input type="date">` próprio (id `dataRecebParcela_<id>`) ao lado do botão "Marcar recebida"; `confirmarRecebimentoParcela` agora lê essa data em vez de deixar `Store.marcarParcelaRecebida` usar sempre "hoje" (o Store já aceitava esse parâmetro desde a versão inicial de Contratos — só a tela ainda não deixava escolher). Tela também ganhou o filtro `window._filtroContratosAno` + select "Ano" (`mudarFiltroContratosAno()`), aplicado antes de calcular os KPIs e passado para `renderListaContratos(contratosFiltrados)`.
+- `js/calculos.js` ganhou `Calc.parcelasPrevistasNoMes` (parcelas de contrato com data prevista no mês informado e ainda não recebidas) e `Calc.valorPrevistoRecebimentoMes` — usados só para exibição, nunca somados a nenhum total financeiro real.
+- `js/render-entradas.js` ganhou o KPI "Valor previsto de recebimento do mês" e o card "Parcelas previstas de contratos", ambos derivados de `Calc.parcelasPrevistasNoMes` — não criam nem leem nenhuma linha da tabela `entradas`, é uma visão só de leitura sobre os dados de `contratos`.
+- Os arquivos `.js`/`.css` são carregados com um parâmetro `?v=N` no `index.html` — agora `?v=16`.
+- 2 tabelas novas no banco: `caixinhas` (percentual por empresa/tipo, sempre podendo ficar nulo) e `caixinhas_lancamentos` (entradas/saídas de cada caixinha, com `semana_origem` opcional) — `sql/007_etapa5_caixinhas.sql`.
+- `js/store.js` ganhou `getCaixinha`, `salvarPercentuaisCaixinhas` (upsert dos 4 percentuais de uma vez), `addLancamentoCaixinha`, `removeLancamentoCaixinha` e `semanaJaDividida` (checa se alguma caixinha já tem lançamento com aquele `semanaOrigem`, para avisar antes de dividir de novo).
+- `js/calculos.js` ganhou as funções de semana ISO 8601 (`Calc.dataParaSemanaISO`, `Calc.semanaAtualISO`, `Calc.semanaISOParaIntervalo` — convertem entre uma data e a string "AAAA-Www" do `<input type="week">`), `Calc.resumoSemana` (entradas/saídas/saldo dentro de um intervalo de datas) e as funções de caixinha (`Calc.somaPercentuaisCaixinhas`, `Calc.saldoCaixinha`).
+- Novo arquivo `js/render-caixinhas.js`: tela completa (percentuais, divisão da semana, cards de saldo por caixinha, retiradas manuais).
+- `js/render-dashboard.js` ganhou o card "Resumo da semana" (Entradas/Saídas/Sobra), com seu próprio seletor de semana do ano, independente do filtro de mês.
+- `js/app.js`: novo item "4 Caixinhas" no grupo "Fluxo de Caixa" do menu, rota `caixinhas`.
+- `tests/test-store-mock.js` ganhou verificações da lógica de caixinhas e semana ISO; novo arquivo `tests/test-etapa5-ajuste6-render.js` cobre a tela completa e o card semanal do Dashboard num navegador real.
+- **Ajuste 7:** `js/render-vendas.js` deixou de ter `renderVendas()`/`mudarFiltroVendas()` (viraram um arquivo só de lógica: `renderProdutosMaisVendidosHtml`, montagem/salvamento de venda, confirmação de recebimento fiado) — quem passou a chamar essas funções é `js/render-entradas.js`. `js/app.js`: `NAV_GROUPS` perdeu o item "Vendas"; a rota `#/vendas` no `App.render()` virou um alias que chama `renderEntradas(root)` (mantido só por compatibilidade com links antigos).
+- `js/calculos.js` ganhou o bloco "Visão anual" (`Calc.filtrarVendasPorAno`, `Calc.resumoMovimentacaoAno`, `Calc.recebidosFiadoNoAno`, `Calc.movimentacaoMensal`, `Calc.metaAnual`, `Calc.reservaAnual`, `Calc.custosPorGrupoAno` — todos somando dados reais já cadastrados, nunca estimando um mês sem lançamento como zero, e `metaAnual`/`reservaAnual` retornam `null` se nenhum mês do ano tiver meta/reserva definida), `Calc.topClientesPeriodo` (ranking por valor comprado, só considera vendas com cliente identificado), `Calc.faturamentoPorCliente` (vendas + contratos de um cliente, histórico completo) e `Calc.pontoEquilibrioNegocio` (fórmula provisória isolada, documentada no topo da função).
+- `js/render-dashboard.js`: `renderDashboard()` ganhou um segundo conjunto de variáveis "paralelo" (prefixo `p`, ex.: `pFaturamento`, `pMetaValor`, `pGrupos`) que alterna entre visão mensal e anual conforme `window._modoPeriodoDashboard` (`'mes'` | `'ano'`, alternado por `mudarModoPeriodoDashboard()`) — as variáveis mensais originais (`faturamentoReal`, `gastosReal`, `metaMes`...) continuam existindo sem nenhuma alteração e seguem alimentando só a Análise FLYNOW e o card semanal, que nunca mudam com esse filtro. Ganhou também o gráfico `chartDashMetaFaturamento` e um plugin próprio de data labels (`_registrarPluginDataLabels`, registrado uma vez globalmente no Chart.js) que desenha o valor de cada barra/ponto/fatia direto no gráfico. **Detalhe técnico que vale documentar:** o formatter de cada gráfico é guardado em `window._flynowChartFormatters[canvasId]`, fora de `chart.options` — porque o Chart.js v4 trata qualquer valor do tipo `function` dentro de `options` como "scriptable option" e o chama sozinho com o contexto interno dele, o que quebrava o `fmtBRL` (recebia um objeto do Chart.js em vez do número real). Guardar o formatter fora de `options` evita esse comportamento.
+- `js/render-clientes.js`: `renderListaClientes()` ganhou a coluna "Valor faturado" (`Calc.faturamentoPorCliente`) e passou a ordenar a lista do maior para o menor valor faturado.
+- Novo arquivo `tests/test-etapa5-ajuste7-render.js`: cobre a tela Entradas fundida com Vendas (KPIs, botões, card de fiado pendente, produtos mais vendidos, alias `#/vendas`), a coluna "Valor faturado" em Clientes (valor certo e ordenação), e o Dashboard nos dois modos (Mês e Ano inteiro) — KPIs, Top 3 clientes, % da meta no gráfico Meta x Faturamento, card de Ponto de equilíbrio, o plugin de data labels registrado para os 5 gráficos, e a garantia de que a Análise FLYNOW não muda com o filtro de ano.
+
+## 7. O que ainda falta para a Etapa 5 ser considerada 100% validada
+
+Testei a lógica (`Store.addContrato`, `marcarParcelaRecebida`, bloqueios de parcela paga, `Calc.contratoResumo`, e agora também `salvarPercentuaisCaixinhas`, `addLancamentoCaixinha`, `Calc.semanaISOParaIntervalo`/`Calc.resumoSemana`/`Calc.saldoCaixinha`) e as telas num navegador real: cadastro de contrato com 2 parcelas calculando o total automaticamente, marcar parcela como recebida gerando a Entrada, tentativa de remover parcela paga sendo bloqueada, as tags "venda"/"contrato" aparecendo e navegando corretamente em Entradas, os cartões de resumo e as colunas Recebido/Falta receber da listagem, a nova ordem do menu, o gráfico de pizza dos 7 itens mais vendidos (incluindo o caso de nenhuma venda no mês), a cor verde/vermelha da Movimentação diária (incluindo dias sem nenhum lançamento, que ficam sem cor), a Análise FLYNOW (comparação com o mês anterior, aviso de meta, sugestão de meta baseada em histórico real, o botão "Usar sugestão como meta" pré-preenchendo mas só gravando após Salvar, o caso de mês sem nenhum lançamento, e a dica de segmento só aparecendo depois de configurada), o campo de Segmento do negócio em Configurações, a data de recebimento editável de uma parcela (inclusive que a Entrada gerada usa a data escolhida, não sempre "hoje"), o card de parcelas previstas em Entradas (inclusive que uma parcela prevista para o mês seguinte não aparece, e que o valor previsto nunca é somado ao total real de entradas), o filtro por ano em Contratos (inclusive voltando para "Todos"), e agora a tela "4 Caixinhas" completa (botão de salvar percentuais bloqueado até somar 100%, valor da semana calculado automaticamente a partir de Entradas reais — nunca digitado, divisão gerando 1 lançamento por caixinha com o valor certo, aviso ao tentar dividir a mesma semana de novo, retirada manual descontando do saldo, e a garantia de que nada disso cria ou duplica Entradas/Saídas reais) e o card semanal do Dashboard (soma correta dentro do período, valores fora da semana excluídos, filtro de semana funcionando independente do filtro de mês) — todas as verificações passando, além de reconfirmar as verificações das etapas anteriores (nenhuma quebrou com essas mudanças). Também conferi visualmente a tela de 4 Caixinhas e o card semanal do Dashboard num navegador real. O que ainda não foi testado é contra o seu banco Supabase real: rodar o `007` (novo nesta entrega), configurar os 4 percentuais de verdade, registrar algumas Entradas numa semana e testar a divisão, registrar uma retirada, conferir o saldo acumulado de cada caixinha, e ver o card semanal do Dashboard com dados reais — além de tudo que já estava pendente de validação em produção das rodadas anteriores (rodar o `006` se ainda não rodou, cadastrar um contrato de verdade com parcelas, marcar uma parcela como recebida escolhendo uma data diferente de hoje, etc.). Depois que você testar, me avise o resultado.
+
+**Ajuste 7 (esta entrega):** testei também num navegador real, num cenário com 2 clientes, 4 vendas (2 pagas, 1 fiado, 1 em mês anterior) e 1 contrato: a tela Entradas mostrando os KPIs de venda corretos (nº de vendas contando a fiado, ticket médio, "a receber" batendo só com a fiado, total de entradas batendo só com o que realmente entrou), o card de vendas fiado pendente listando certo, o botão "Nova venda" continuando a funcionar dentro de Entradas, e o link antigo `#/vendas` continuando a abrir a mesma tela; a coluna "Valor faturado" em Clientes com o valor certo (vendas + contrato) e a ordenação do maior para o menor; e o Dashboard nos dois modos — no modo "Mês" as mesmas contas de sempre, e no modo "Ano inteiro" a soma dos dois meses de teste batendo certinho nos KPIs, na meta anual (com o aviso de "soma de 1 mês com meta definida", já que só um dos dois meses tinha meta), no gráfico Meta x Faturamento (75% no mês, 90% no ano) e no Top 3 clientes — sempre confirmando que a Análise FLYNOW e o card semanal continuam do jeito que sempre foram, sem mudar com esse novo filtro. Reconfirmei também que nenhuma das validações das etapas/ajustes anteriores quebrou com essas mudanças (329 verificações automatizadas ao todo, em 11 arquivos de teste, todas passando). O que ainda não testei é contra o seu banco Supabase real — as mudanças desta rodada são só de tela e cálculo (nenhuma tabela nova, nenhum SQL para rodar), mas vale conferir com dados de verdade: cadastrar algumas vendas com clientes diferentes, ver o "Valor faturado" em Clientes, e comparar o Dashboard no modo Ano com uma conferência manual de pelo menos um mês.
+
+**Ainda faltam também as 2 informações de contato de suporte (WhatsApp e e-mail) que você pediu — só não implementei essa parte porque preciso que você me passe os números/endereços reais (não posso inventar esse dado); assim que você mandar, eu já deixo pronto no próximo pacote.**
+
+## 8. Etapa 6 — Transformação em SaaS: sub-etapa 6.1 (Admin Flynow + Empresas + Planos)
+
+Antes de codificar, entreguei uma análise técnica completa do sistema existente (arquitetura, tabelas, RLS, autenticação, Store, rotas, riscos de segurança e o plano de implementação da 6.1), como você pediu, e só comecei depois do seu "sim". Esta seção documenta exatamente o que foi entregue nesta primeira sub-etapa — seguindo o seu próprio checklist de fechamento por sub-etapa (arquivos alterados, tabelas criadas, testes realizados, o que falta validar).
+
+**Escopo desta rodada — só isso, de propósito:** um painel administrativo exclusivo da equipe FLYNOW (`flynow_admin`), com KPIs básicos, listagem/detalhe de todas as empresas clientes (cross-tenant) e um catálogo de planos comerciais configurável (preço + funcionalidades incluídas). **Não** inclui assinatura, pagamento, trial, inadimplência, suspensão, onboarding, índice de saúde ou modo consultoria — isso é o restante da Etapa 6 (6.2 em diante), uma sub-etapa de cada vez, com sua validação entre elas.
+
+### 8.1 Como criar o primeiro usuário Admin Flynow
+
+Ninguém tem acesso ao painel administrativo até você promover explicitamente um usuário. Não existe (e não deveria existir) nenhum jeito de um usuário virar `flynow_admin` sozinho pela tela — é sempre uma ação manual no banco:
+
+1. Rode `sql/008_etapa6_planos_admin.sql` (cria as tabelas novas e já deixa os 3 planos iniciais cadastrados).
+2. Escolha um usuário já existente (ou crie um novo, do mesmo jeito descrito na seção 3 deste README) e rode no SQL Editor:
+   ```sql
+   update public.users set papel = 'flynow_admin' where id = 'UUID-DO-USUARIO';
+   ```
+3. Esse usuário passa a ver o grupo "Admin Flynow" no menu lateral (Painel Admin, Empresas, Planos) no próximo login/recarregamento — sem precisar de nenhuma outra configuração.
+
+Assim como o restante do sistema, quem garante de verdade que só `flynow_admin` acessa esses dados é o **RLS no banco** (função `is_flynow_admin()` usada nas novas policies) — a checagem em `js/app.js` é só reforço visual, nunca a proteção real.
+
+### 8.2 O que existe hoje no Admin Flynow
+
+- **Painel** (`#/admin`): total de empresas, empresas por status (ativa/teste/inativa), empresas por plano, total de usuários. **Não mostra MRR, churn, ticket médio nem trial** — esses dependem da tabela de assinaturas (Etapa 6.2) e eu preferi não exibir um número que ainda não existe de verdade em vez de estimar ou inventar.
+- **Empresas** (`#/admin-empresas`): listagem de TODAS as empresas clientes (nome, status, plano, nº de usuários, data de cadastro) e uma tela de detalhe por empresa (dados cadastrais, segmento, faturamento médio informado, lista de usuários com papel e último acesso, e um seletor para atribuir/trocar o plano da empresa). Cadastro de empresa nova pela tela **ainda não existe** nesta rodada — meu plano de implementação previa só listagem/detalhe, não criação (criar uma empresa nova envolve criar também o primeiro usuário no `auth.users`, o que exige uma chave que o navegador nunca deve ter — fica para quando a Etapa 6.3/onboarding entrar em cena).
+- **Planos** (`#/admin-planos`): CRUD completo dos planos (nome, chave, valor mensal, descrição, limite de usuários opcional, ativo/inativo) e das features incluídas em cada um (clique no badge pra ligar/desligar). Os 3 planos do seu briefing já vêm cadastrados pelo `008` (FLYNOW START R$59, FLYNOW GESTÃO R$99, FLYNOW PRO R$149), cada um com as features que você descreveu.
+
+**Importante sobre as features:** ligar/desligar uma feature aqui só atualiza o **cadastro** (`plan_features`) — nenhuma tela do sistema ainda valida essas flags para bloquear acesso de verdade. Isso é a Etapa 6.4 (Controle de acesso por plano), que vai passar a consultar exatamente este catálogo. Documentei isso também dentro do código (comentários em `sql/008...` e `js/store-admin.js`), pra não passar a impressão de que a restrição já está em vigor.
+
+**Sobre "limite de usuários" do plano PRO:** existe o campo `limite_usuarios` na tabela `plans` (você pode preencher), mas ele é só informativo nesta etapa — o sistema não impede cadastrar mais usuários do que o limite. Fiscalizar isso de verdade fica para uma etapa futura, pra não inventar uma regra de bloqueio que ainda não foi implementada.
+
+### 8.3 Arquivos alterados/criados nesta rodada
+
+**Novos:**
+- `sql/008_etapa6_planos_admin.sql`
+- `js/store-admin.js` (módulo `AdminStore`, separado do `Store` principal)
+- `js/render-admin-dashboard.js`
+- `js/render-admin-empresas.js`
+- `js/render-admin-planos.js`
+- `tests/test-etapa6-1-store-mock.js`
+- `tests/test-etapa6-1-render.js`
+
+**Alterados:**
+- `js/app.js`: novo `ADMIN_NAV_GROUP` (fora de `NAV_GROUPS`/`NAV_ITEMS`, anexado condicionalmente em `montarMenu()` só para `flynow_admin`), 3 rotas novas (`admin`, `admin-empresas`, `admin-planos`) no `switch` de `render()`, novo método `App._entrarAreaAdmin()` (guarda de papel + carga sob demanda do `AdminStore`), novas entradas em `TITULOS`.
+- `index.html`: 4 `<script>` novos (antes de `app.js`), todos os `?v=16` viraram `?v=17`.
+- `README.md` (este arquivo).
+
+**Nada foi removido, renomeado ou teve o comportamento alterado** em nenhum arquivo das Etapas 1-5 — só adições.
+
+### 8.4 Tabelas criadas/alteradas no banco (`sql/008_etapa6_planos_admin.sql`)
+
+- **Novas:** `plans` (catálogo de planos), `plan_features` (feature flags por plano), `admin_audit_logs` (auditoria das ações do painel administrativo — separada da `auditoria` já existente, que é por empresa).
+- **Alterada:** `companies` ganhou a coluna `plan_id` (FK opcional para `plans`, nullable — nenhuma empresa existente foi afetada).
+- **Nova função:** `is_flynow_admin()` (`security definer`, checa `papel='flynow_admin'` em `public.users`).
+- **Novas policies de RLS:** `plans`/`plan_features` (SELECT liberado a qualquer usuário autenticado, escrita só para `is_flynow_admin()`); `companies` ganhou 2 policies **novas e aditivas** (`companies_admin_select`/`companies_admin_update`, restritas a `is_flynow_admin()`) — a policy original (`companies_select`, só a própria empresa) continua intacta; `users` ganhou `users_admin_select` (mesma lógica, necessária para o Admin ver os usuários de qualquer empresa no detalhe); `admin_audit_logs` (INSERT/SELECT só para `is_flynow_admin()`, sem UPDATE/DELETE — imutável, igual à `auditoria`).
+
+**Este é o ponto de maior atenção de segurança desta rodada** (documentado também nos comentários do próprio SQL): as novas policies de `companies`/`users` liberam leitura cross-tenant, mas **só** para quem `is_flynow_admin()` retorna `true` — e o Postgres combina policies permissivas com OR, então usuários comuns continuam restritos exatamente como antes.
+
+### 8.5 Testes realizados
+
+- **`tests/test-etapa6-1-store-mock.js`** (Node, banco falso em memória — lógica do `AdminStore`, sem RLS real): carregar empresas/usuários de tenants diferentes, isolamento de `usuariosDaEmpresa`, CRUD de plano (criar/editar), features de plano (ligar/desligar com upsert, não duplica linha), atribuir plano a uma empresa sem afetar outra, **bloqueio de exclusão de plano em uso**, auditoria administrativa gravada em cada ação, KPIs básicos — **25 verificações, todas passando**.
+- **`tests/test-etapa6-1-render.js`** (Playwright, navegador real): usuário comum não vê o menu Admin Flynow e é bloqueado navegando direto pro hash (`#/admin`, `#/admin-empresas`, `#/admin-planos`) sem o `AdminStore` sequer carregar; depois que o papel vira `flynow_admin`, o menu aparece e as 3 telas funcionam; a listagem de Empresas mostra empresas de **dois tenants diferentes** (prova do acesso cross-tenant) e o detalhe de cada empresa só lista os usuários dela mesma (nunca mistura); trocar o plano de uma empresa pela tela persiste; CRUD de plano pelo formulário (criar, ver badges de feature) funciona — **26 verificações, todas passando**.
+- **Suíte de regressão completa** (as 11 verificações existentes das Etapas 1-5 + as 2 novas acima, 13 arquivos ao todo): **381 verificações automatizadas, 0 falhas** — nada quebrou.
+
+### 8.6 O que ainda precisa ser validado em produção
+
+- Rodar `sql/008_etapa6_planos_admin.sql` no seu projeto Supabase real e conferir que os 3 planos aparecem certos em **Planos**.
+- Promover um usuário de verdade a `flynow_admin` (passo 8.1) e confirmar visualmente que só ele vê o menu "Admin Flynow" — e que outro usuário (`company_admin`/`company_user`) continua sem ver nem conseguir acessar via URL direta.
+- **O teste que só dá pra fazer contra o Supabase real (não simulável no banco falso):** logado como um usuário comum, tentar consultar `plans`, `companies` de outra empresa ou `admin_audit_logs` diretamente pela API do Supabase (não só pela tela) e confirmar que o RLS recusa — os testes automatizados desta entrega provam a lógica da aplicação, mas só um teste contra o banco real prova que o RLS em si está configurado corretamente no seu projeto.
+- Cadastrar/editar um plano de verdade pela tela e conferir que a empresa certa reflete o plano atribuído.
+- Depois dessa validação, aguardo sua confirmação para seguir para a **Etapa 6.2 (Assinaturas + status + trial)** — não vou avançar sozinho, como combinado.

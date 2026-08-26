@@ -1,0 +1,116 @@
+/* =====================================================================
+   FLYNOW GESTÃO — Tela: Admin Flynow · Empresas (Etapa 6.1)
+   ---------------------------------------------------------------------
+   Listagem + detalhe de TODAS as empresas clientes (cross-tenant) — só
+   visível para flynow_admin, liberado pelas policies novas de RLS.
+   Nesta etapa: dados cadastrais, usuários e plano atual. Histórico de
+   assinatura/pagamento ainda não existe (Etapa 6.2/6.3).
+   ===================================================================== */
+function renderAdminEmpresas(root){
+  const admin = AdminStore.get();
+  const nomePlano = (planId)=>{
+    if(!planId) return '<span class="badge badge-neutro">Sem plano</span>';
+    const p = admin.plans.find(pl=>pl.id===planId);
+    return p ? escapeHtml(p.nome) : '<span class="badge badge-neutro">Plano removido</span>';
+  };
+  const badgeStatus = (status)=>{
+    const cls = {ativa:'badge-verde', inativa:'badge-erro', teste:'badge-alerta'}[status] || 'badge-neutro';
+    const label = {ativa:'Ativa', inativa:'Inativa', teste:'Em teste'}[status] || status;
+    return `<span class="badge ${cls}">${escapeHtml(label)}</span>`;
+  };
+
+  root.innerHTML = `
+    <p class="small-muted">Todas as empresas clientes cadastradas no FLYNOW GESTÃO (${admin.companies.length}).</p>
+    <div class="card">
+      ${admin.companies.length===0 ? `
+        <div class="empty-state"><div class="ic">🏢</div><h3>Nenhuma empresa cadastrada ainda</h3></div>
+      ` : `
+        <table class="data-table">
+          <thead><tr><th>Empresa</th><th>Status</th><th>Plano</th><th class="num">Usuários</th><th>Cadastrada em</th><th></th></tr></thead>
+          <tbody>
+            ${admin.companies.map(c=>`
+              <tr>
+                <td data-label="Empresa"><b>${escapeHtml(c.nome)}</b></td>
+                <td data-label="Status">${badgeStatus(c.status)}</td>
+                <td data-label="Plano">${nomePlano(c.planId)}</td>
+                <td data-label="Usuários" class="num">${AdminStore.usuariosDaEmpresa(c.id).length}</td>
+                <td data-label="Cadastrada em">${fmtData(c.criadoEm)}</td>
+                <td data-label="" style="text-align:right;">
+                  <button class="btn btn-secondary btn-sm" onclick="App.navigate('admin-empresas','${c.id}')">Ver detalhe</button>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `}
+    </div>
+  `;
+}
+
+function renderAdminEmpresaDetalhe(root, id){
+  const admin = AdminStore.get();
+  const empresa = AdminStore.getEmpresa(id);
+  if(!empresa){
+    root.innerHTML = `
+      <div class="toolbar-row"><button class="btn btn-secondary btn-sm" onclick="App.navigate('admin-empresas')">← Voltar para Empresas</button></div>
+      <div class="note-box error"><span class="icon">⚠️</span><span>Empresa não encontrada.</span></div>
+    `;
+    return;
+  }
+  const usuarios = AdminStore.usuariosDaEmpresa(id);
+  const papelLabel = {flynow_admin:'Admin FLYNOW', company_admin:'Admin da empresa', company_user:'Usuário'};
+
+  root.innerHTML = `
+    <div class="toolbar-row">
+      <button class="btn btn-secondary btn-sm" onclick="App.navigate('admin-empresas')">← Voltar para Empresas</button>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><h2>${escapeHtml(empresa.nome)}</h2><p>Cadastrada em ${fmtData(empresa.criadoEm)}</p></div>
+      <div class="form-grid">
+        <div class="field"><label>Status</label><div>${escapeHtml(empresa.status)}</div></div>
+        <div class="field"><label>Segmento de negócio</label><div>${escapeHtml(empresa.segmentoNegocio || '—')}</div></div>
+        <div class="field"><label>Faturamento médio mensal informado</label><div>${empresa.faturamentoMedioMensal!=null ? fmtBRL(empresa.faturamentoMedioMensal) : '—'}</div></div>
+        <div class="field">
+          <label>Plano atribuído</label>
+          <select id="admEmpPlano">
+            <option value="">Sem plano</option>
+            ${admin.plans.map(p=>`<option value="${p.id}" ${empresa.planId===p.id?'selected':''}>${escapeHtml(p.nome)} — ${fmtBRL(p.valorMensal)}/mês</option>`).join('')}
+          </select>
+        </div>
+      </div>
+      <div class="modal-actions" style="justify-content:flex-start;">
+        <button class="btn btn-primary" onclick="salvarPlanoEmpresaAdmin('${empresa.id}')">Salvar plano</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><h2>Usuários (${usuarios.length})</h2></div>
+      ${usuarios.length===0 ? `<p class="small-muted">Nenhum usuário cadastrado nesta empresa.</p>` : `
+        <table class="data-table">
+          <thead><tr><th>Nome</th><th>E-mail</th><th>Papel</th><th>Último acesso</th></tr></thead>
+          <tbody>
+            ${usuarios.map(u=>`
+              <tr>
+                <td data-label="Nome">${escapeHtml(u.nome)}</td>
+                <td data-label="E-mail">${escapeHtml(u.email)}</td>
+                <td data-label="Papel">${papelLabel[u.papel] || escapeHtml(u.papel)}</td>
+                <td data-label="Último acesso">${u.ultimoAcesso ? fmtData(u.ultimoAcesso) : '—'}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `}
+    </div>
+
+    <div class="note-box info"><span class="icon">ℹ️</span><span>Histórico de assinatura, pagamento e trial ainda não existe nesta versão — entra nas próximas sub-etapas (6.2/6.3).</span></div>
+  `;
+}
+
+function salvarPlanoEmpresaAdmin(empresaId){
+  const select = document.getElementById('admEmpPlano');
+  const planId = select ? (select.value || null) : null;
+  AdminStore.atribuirPlanoEmpresa(empresaId, planId);
+  showToast('Plano da empresa atualizado.');
+  App.rerender();
+}

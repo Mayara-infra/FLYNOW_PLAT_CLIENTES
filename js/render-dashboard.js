@@ -1,0 +1,646 @@
+/* =====================================================================
+   PRECIFICAÇÃO FLYNOW — Tela: Dashboard
+   ---------------------------------------------------------------------
+   Etapa 4, parte 2: filtro de mês, gráficos (Chart.js, já vendorizado
+   localmente) e KPIs financeiros do mês (Saldo Inicial, Faturamento,
+   Gastos, Lucro, Meta, Reservas). "Faturamento" e "Gastos" aqui são os
+   MESMOS números de Entradas/Saídas da Etapa 2 (não um cálculo paralelo
+   e divergente) — só apresentados de outra forma. Meta e Reserva são
+   sempre valores digitados pelo usuário, nunca calculados ou sugeridos
+   pelo sistema.
+   ===================================================================== */
+let _dashChartEstimadoReal = null;
+let _dashChartVendasDia = null;
+let _dashChartDistribuicao = null;
+let _dashChartItensMaisVendidos = null;
+let _dashChartMetaFaturamento = null;
+
+/* ---------------------------------------------------------------
+   PLUGIN DE DATA LABELS (Chart.js) — desenha o valor de cada
+   barra/ponto/fatia diretamente no gráfico, além do tooltip ao
+   passar o mouse. Escrito à mão (sem vendorizar biblioteca nova) e
+   registrado globalmente uma única vez.
+
+   IMPORTANTE: o formatter de cada gráfico é guardado em
+   `window._flynowChartFormatters[canvasId]` — DELIBERADAMENTE fora de
+   `chart.options` — porque o Chart.js v4 envolve `chart.options` num
+   Proxy que resolve qualquer valor "function" como "scriptable option"
+   e o CHAMA sozinho com o contexto interno dele antes de a gente
+   conseguir usar o valor (isso quebrava fmtBRL, que recebia um objeto
+   de contexto do Chart.js em vez do número real). Guardando o
+   formatter fora de `options` evitamos esse comportamento.
+--------------------------------------------------------------- */
+function _registrarPluginDataLabels(){
+  if(window._flynowDataLabelsRegistered || !window.Chart) return;
+  window._flynowChartFormatters = window._flynowChartFormatters || {};
+  Chart.register({
+    id: 'flynowDataLabels',
+    afterDatasetsDraw(chart){
+      const canvasId = chart.canvas && chart.canvas.id;
+      const formatter = canvasId && window._flynowChartFormatters ? window._flynowChartFormatters[canvasId] : null;
+      if(!formatter) return;
+      const ctx = chart.ctx;
+      chart.data.datasets.forEach((dataset, di)=>{
+        const meta = chart.getDatasetMeta(di);
+        if(!meta || meta.hidden) return;
+        meta.data.forEach((element, i)=>{
+          const raw = dataset.data[i];
+          if(raw===null || raw===undefined) return;
+          const texto = formatter(raw, dataset, i);
+          if(texto===null || texto===undefined || texto==='') return;
+          const pos = (element && element.tooltipPosition) ? element.tooltipPosition() : {x: element.x, y: element.y};
+          if(!pos) return;
+          ctx.save();
+          ctx.fillStyle = '#2F2D40';
+          ctx.font = '600 10px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'bottom';
+          ctx.fillText(String(texto), pos.x, pos.y - 4);
+          ctx.restore();
+        });
+      });
+    }
+  });
+  window._flynowDataLabelsRegistered = true;
+}
+
+function renderDashboard(root){
+  if(!window._filtroDashboard) window._filtroDashboard = _mesAnoAtual();
+  if(!window._semanaDashboard) window._semanaDashboard = Calc.semanaAtualISO();
+  if(!window._modoPeriodoDashboard) window._modoPeriodoDashboard = 'mes';
+  const state = Store.get();
+  const { mes, ano } = window._filtroDashboard;
+  const semanaDash = window._semanaDashboard;
+  const intervaloSemanaDash = Calc.semanaISOParaIntervalo(semanaDash);
+  const resumoSemanaDash = intervaloSemanaDash ? Calc.resumoSemana(state.entradas, state.saidas, intervaloSemanaDash.inicio, intervaloSemanaDash.fim) : null;
+
+  const precificacoes = obterPrecificacoesTodasFichas();
+  const validos = precificacoes.filter(p=>!p.resultado.erro);
+  const custoFixoTotal = Calc.totalCustosFixos(state.custosFixos);
+
+  const margemMedia = validos.length
+    ? validos.reduce((s,p)=>s + (p.resultado.lucroUnit/p.resultado.preco)*100, 0) / validos.length
+    : null;
+  const abaixoRecomendado = validos.filter(p=>p.resultado.comparacaoPrecoAtual && p.resultado.comparacaoPrecoAtual.diferencaRS>0);
+  const alertas = Alertas.gerar(precificacoes, state);
+  let maiorMargem=null, menorMargem=null;
+  if(validos.length){
+    const ordenado = [...validos].sort((a,b)=>(b.resultado.lucroUnit/b.resultado.preco)-(a.resultado.lucroUnit/a.resultado.preco));
+    maiorMargem = ordenado[0]; menorMargem = ordenado[ordenado.length-1];
+  }
+
+  const semNadaAinda = !state.insumos.length && !state.fichas.length && !state.entradas.length && !state.saidas.length && !state.vendas.length;
+  if(semNadaAinda){
+    root.innerHTML = `
+      <div class="card">
+        <div class="empty-state">
+          <div class="ic">👋</div>
+          <h3>Vamos começar!</h3>
+          <p class="small-muted" style="max-width:440px;margin:0 auto 16px;">Registre suas entradas e saídas, cadastre seus insumos, monte suas fichas técnicas — o FLYNOW GESTÃO organiza tudo e calcula os números automaticamente.</p>
+          <button class="btn btn-primary" onclick="App.navigate('entradas')">Registrar minha primeira entrada</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-header"><h2>Como funciona</h2></div>
+        <div class="sentence-box">1. Registre suas entradas e saídas do dia a dia</div>
+        <div class="sentence-box">2. Cadastre seus insumos (uma única vez)</div>
+        <div class="sentence-box">3. Monte sua ficha técnica</div>
+        <div class="sentence-box">4. Informe seus custos fixos e taxas</div>
+        <div class="sentence-box">5. Defina sua margem e veja seu preço sugerido</div>
+        <div class="sentence-box">6. Analise o resultado e exporte o relatório</div>
+      </div>
+    `;
+    return;
+  }
+
+  // ---------------- Dados do mês selecionado ----------------
+  const vendasMes = Calc.filtrarVendasPorMes(state.vendas, mes, ano);
+  const resumoMovMes = Calc.resumoMovimentacaoMes(state.entradas, state.saidas, mes, ano);
+  const ticketMedioMes = Calc.ticketMedio(vendasMes);
+  const saldoInicial = Calc.saldoInicial(state.entradas, state.saidas, mes, ano);
+  const recebidosFiadoMes = Calc.recebidosFiadoNoMes(state.entradas, mes, ano);
+  const metaMes = Store.getMeta(mes, ano);
+  const reservaMes = Store.getReserva(mes, ano);
+  const reservaValor = reservaMes ? Number(reservaMes.valor)||0 : 0;
+  const grupos = Calc.custosPorGrupo(state, mes, ano);
+  const temPlanejadoSaida = (state.planejado||[]).some(p=>p.mes===mes && p.ano===ano && (state.categorias||[]).some(c=>c.id===p.categoriaId && c.tipo==='saida'));
+  const gastosEstimadoTotal = temPlanejadoSaida ? (grupos.fixos.estimado + grupos.variaveis.estimado + grupos.naoClassificados.estimado) : null;
+
+  const faturamentoReal = resumoMovMes.totalEntradas;
+  const gastosReal = resumoMovMes.totalSaidas;
+  const lucroReal = resumoMovMes.saldo - reservaValor;
+  const lucroEstimado = (metaMes!=null && gastosEstimadoTotal!=null) ? (Number(metaMes.valor) - gastosEstimadoTotal - reservaValor) : null;
+
+  const diaria = Calc.movimentacaoDiaria(state, mes, ano);
+  const itensMaisVendidosMes = Calc.itensMaisVendidos(vendasMes, state.fichas, state.servicos).slice(0,7);
+  const analiseFlynow = Analise.analiseFlynowMes(state, mes, ano, { faturamentoReal, gastosReal, lucroReal, metaMes });
+
+  // ---------------- Visão por período (Mês / Ano inteiro) ----------------
+  // Conjunto PARALELO de variáveis (prefixo "p"), usado no restante do
+  // Dashboard (KPIs, resumo geral, gráficos, movimentação, resumo de
+  // gastos, top clientes, meta x faturamento, ponto de equilíbrio).
+  // As variáveis acima (faturamentoReal, gastosReal, lucroReal, metaMes...)
+  // continuam intocadas e seguem alimentando SÓ a Análise FLYNOW, que
+  // continua sempre mensal — o filtro Mês/Ano abaixo não a afeta.
+  const modoPeriodo = window._modoPeriodoDashboard === 'ano' ? 'ano' : 'mes';
+  let pVendas, pFaturamento, pGastos, pLucro, pSaldoInicial, pRecebidosFiado,
+      pMetaValor, pMetaLabelExtra, pReservaValor, pReservaLabelExtra, pGrupos,
+      pGastosEstimadoTotal, pLucroEstimado, pMovimentacao, pItensMaisVendidos;
+
+  if(modoPeriodo==='ano'){
+    const resumoAno = Calc.resumoMovimentacaoAno(state.entradas, state.saidas, ano);
+    pVendas = Calc.filtrarVendasPorAno(state.vendas, ano);
+    pFaturamento = resumoAno.totalEntradas;
+    pGastos = resumoAno.totalSaidas;
+    pSaldoInicial = Calc.saldoInicial(state.entradas, state.saidas, 1, ano);
+    pRecebidosFiado = Calc.recebidosFiadoNoAno(state.entradas, ano);
+    const metaAnualObj = Calc.metaAnual(state.metas, ano);
+    pMetaValor = metaAnualObj ? metaAnualObj.valor : null;
+    pMetaLabelExtra = metaAnualObj ? `soma de ${metaAnualObj.mesesDefinidos} mês(es) com meta definida` : null;
+    const reservaAnualObj = Calc.reservaAnual(state.reservas, ano);
+    pReservaValor = reservaAnualObj ? reservaAnualObj.valor : 0;
+    pReservaLabelExtra = reservaAnualObj ? `soma de ${reservaAnualObj.mesesDefinidos} mês(es) com reserva definida` : null;
+    pGrupos = Calc.custosPorGrupoAno(state, ano);
+    const temPlanejadoAno = (state.planejado||[]).some(p=>p.ano===ano && (state.categorias||[]).some(c=>c.id===p.categoriaId && c.tipo==='saida'));
+    pGastosEstimadoTotal = temPlanejadoAno ? (pGrupos.fixos.estimado + pGrupos.variaveis.estimado + pGrupos.naoClassificados.estimado) : null;
+    pLucro = resumoAno.saldo - pReservaValor;
+    pLucroEstimado = (pMetaValor!=null && pGastosEstimadoTotal!=null) ? (pMetaValor - pGastosEstimadoTotal - pReservaValor) : null;
+    pMovimentacao = Calc.movimentacaoMensal(state, ano);
+    pItensMaisVendidos = Calc.itensMaisVendidos(pVendas, state.fichas, state.servicos).slice(0,7);
+  } else {
+    pVendas = vendasMes;
+    pFaturamento = faturamentoReal;
+    pGastos = gastosReal;
+    pSaldoInicial = saldoInicial;
+    pRecebidosFiado = recebidosFiadoMes;
+    pMetaValor = metaMes ? Number(metaMes.valor) : null;
+    pMetaLabelExtra = null;
+    pReservaValor = reservaValor;
+    pReservaLabelExtra = null;
+    pGrupos = grupos;
+    pGastosEstimadoTotal = gastosEstimadoTotal;
+    pLucro = lucroReal;
+    pLucroEstimado = lucroEstimado;
+    pMovimentacao = diaria;
+    pItensMaisVendidos = itensMaisVendidosMes;
+  }
+  const pTicketMedio = Calc.ticketMedio(pVendas);
+  const pTopClientes = Calc.topClientesPeriodo(pVendas, state.clientes, 3);
+  const pPontoEquilibrio = Calc.pontoEquilibrioNegocio(pFaturamento, pGrupos.variaveis.real, pGrupos.fixos.real);
+  const pMetaPct = (pMetaValor!=null && pMetaValor>0) ? (pFaturamento/pMetaValor)*100 : null;
+  const pTituloPeriodo = modoPeriodo==='ano' ? `${ano} (ano inteiro)` : `${NOMES_MESES[mes-1]}`;
+
+  root.innerHTML = `
+    <div class="toolbar-row">
+      <div class="field" style="margin:0;min-width:220px;">
+        <label>Mês</label>
+        <select id="dash_filtroMes" onchange="mudarFiltroDashboard()">
+          ${NOMES_MESES.map((n,i)=>`<option value="${i+1}" ${mes===i+1?'selected':''}>${n}</option>`).join('')}
+        </select>
+      </div>
+      <div class="field" style="margin:0;max-width:120px;">
+        <label>Ano</label>
+        <input type="number" id="dash_filtroAno" value="${ano}" onchange="mudarFiltroDashboard()">
+      </div>
+      <div class="field" style="margin:0;">
+        <label>Período do dashboard</label>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="btn btn-sm ${modoPeriodo==='mes'?'btn-primary':'btn-secondary'}" onclick="mudarModoPeriodoDashboard('mes')">Mês</button>
+          <button type="button" class="btn btn-sm ${modoPeriodo==='ano'?'btn-primary':'btn-secondary'}" onclick="mudarModoPeriodoDashboard('ano')">Ano inteiro</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi-tile"><div class="lbl">Saldo inicial</div><div class="val">${fmtBRL(pSaldoInicial)}</div><div class="sub">antes de ${modoPeriodo==='ano'?`${ano}`:NOMES_MESES[mes-1].toLowerCase()}</div></div>
+      <div class="kpi-tile highlight"><div class="lbl">Faturamento</div><div class="val">${fmtBRL(pFaturamento)}</div></div>
+      <div class="kpi-tile"><div class="lbl">Vendas</div><div class="val">${pVendas.length}</div><div class="sub">${pTicketMedio!=null?`ticket médio ${fmtBRL(pTicketMedio)}`:'sem venda no período'}</div></div>
+      <div class="kpi-tile ${pGastos>pFaturamento?'warn':''}"><div class="lbl">Gastos</div><div class="val">${fmtBRL(pGastos)}</div></div>
+      <div class="kpi-tile ${pLucro<0?'warn':''}"><div class="lbl">Lucro</div><div class="val">${fmtBRL(pLucro)}</div>${pReservaValor>0?`<div class="sub">já descontada a reserva</div>`:''}</div>
+      <div class="kpi-tile"><div class="lbl">Meta</div><div class="val">${pMetaValor!=null ? fmtBRL(pMetaValor) : '—'}</div>
+        ${modoPeriodo==='mes'
+          ? `<div class="sub"><a href="#" onclick="abrirEditarMeta();return false;">${metaMes?'editar':'definir'} meta</a></div>`
+          : `<div class="sub">${pMetaLabelExtra ? pMetaLabelExtra : 'nenhuma meta definida no ano'}</div>`}
+      </div>
+      <div class="kpi-tile"><div class="lbl">Reservas</div><div class="val">${pReservaValor>0 ? fmtBRL(pReservaValor) : '—'}</div>
+        ${modoPeriodo==='mes'
+          ? `<div class="sub"><a href="#" onclick="abrirEditarReserva();return false;">${reservaMes?'editar':'definir'} reserva</a></div>`
+          : `<div class="sub">${pReservaLabelExtra ? pReservaLabelExtra : 'nenhuma reserva definida no ano'}</div>`}
+      </div>
+    </div>
+
+    <div class="card" id="cardResumoSemana" style="margin-top:18px;">
+      <div class="card-header"><h2>Resumo da semana</h2><p>Separado do filtro de mês acima — escolha a semana do ano.</p></div>
+      <div class="field" style="max-width:220px;">
+        <label>Semana</label>
+        <input type="week" id="dash_filtroSemana" value="${semanaDash}" onchange="mudarFiltroSemanaDashboard()">
+      </div>
+      ${intervaloSemanaDash ? `<p class="small-muted" style="margin-top:6px;">Período: ${fmtData(intervaloSemanaDash.inicio+'T00:00:00')} a ${fmtData(intervaloSemanaDash.fim+'T00:00:00')}</p>` : ''}
+      <div class="kpi-grid" style="margin-top:10px;">
+        <div class="kpi-tile highlight"><div class="lbl">Entradas da semana</div><div class="val">${fmtBRL(resumoSemanaDash?resumoSemanaDash.totalEntradas:0)}</div></div>
+        <div class="kpi-tile"><div class="lbl">Saídas da semana</div><div class="val">${fmtBRL(resumoSemanaDash?resumoSemanaDash.totalSaidas:0)}</div></div>
+        <div class="kpi-tile ${resumoSemanaDash && resumoSemanaDash.saldo<0?'warn':''}"><div class="lbl">Sobrou na semana</div><div class="val">${fmtBRL(resumoSemanaDash?resumoSemanaDash.saldo:0)}</div></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:18px;">
+      <div class="card-header"><h2>Resumo geral de ${pTituloPeriodo}</h2></div>
+      <table class="data-table">
+        <thead><tr><th>Nome</th><th class="num">Estimado</th><th class="num">Real</th></tr></thead>
+        <tbody>
+          <tr><td data-label="Nome">Faturamento do período</td><td data-label="Estimado" class="num">${pMetaValor!=null?fmtBRL(pMetaValor):'—'}</td><td data-label="Real" class="num"><b>${fmtBRL(pFaturamento)}</b></td></tr>
+          <tr><td data-label="Nome">Recebidos de vendas no fiado</td><td data-label="Estimado" class="num">—</td><td data-label="Real" class="num">${fmtBRL(pRecebidosFiado)}</td></tr>
+          <tr><td data-label="Nome">Gastos totais</td><td data-label="Estimado" class="num">${pGastosEstimadoTotal!=null?fmtBRL(pGastosEstimadoTotal):'—'}</td><td data-label="Real" class="num">${fmtBRL(pGastos)}</td></tr>
+          <tr><td data-label="Nome">Reservas</td><td data-label="Estimado" class="num">—</td><td data-label="Real" class="num">${pReservaValor>0?fmtBRL(pReservaValor):'—'}</td></tr>
+          <tr><td data-label="Nome"><b>Saldo restante</b></td><td data-label="Estimado" class="num"><b>${pLucroEstimado!=null?fmtBRL(pLucroEstimado):'—'}</b></td><td data-label="Real" class="num"><b>${fmtBRL(pLucro)}</b></td></tr>
+        </tbody>
+      </table>
+      <p class="small-muted" style="margin-top:8px;">Estimado usa a Meta de faturamento e o total planejado nas categorias de saída do período (quando definidos). "—" significa que ainda não há um valor estimado cadastrado para essa linha — nunca um valor inventado pelo sistema.</p>
+    </div>
+
+    <div class="card" id="cardTopClientes" style="margin-top:18px;">
+      <div class="card-header"><h2>🏆 Top 3 clientes de ${pTituloPeriodo}</h2><p>Ranking por valor comprado em vendas neste período (não conta valor de contratos).</p></div>
+      ${pTopClientes.length===0
+        ? `<p class="small-muted">Nenhuma venda com cliente identificado neste período ainda.</p>`
+        : `
+        <table class="data-table">
+          <thead><tr><th></th><th>Cliente</th><th class="num">Valor comprado</th><th class="num">Vendas</th></tr></thead>
+          <tbody>
+            ${pTopClientes.map((c,i)=>`
+              <tr>
+                <td data-label="">${['🥇','🥈','🥉'][i]||''}</td>
+                <td data-label="Cliente">${escapeHtml(c.nome)}</td>
+                <td data-label="Valor comprado" class="num">${fmtBRL(c.valor)}</td>
+                <td data-label="Vendas" class="num">${c.quantidade}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `}
+    </div>
+
+    <div class="charts-grid">
+      <div class="card">
+        <div class="card-header"><h2 style="font-size:14.5px;">Estimado x Real</h2></div>
+        <canvas id="chartDashEstimadoReal" height="220"></canvas>
+      </div>
+      <div class="card">
+        <div class="card-header"><h2 style="font-size:14.5px;">Vendas ao longo ${modoPeriodo==='ano'?'dos meses':'dos dias'}</h2></div>
+        <canvas id="chartDashVendasDia" height="220"></canvas>
+      </div>
+      <div class="card">
+        <div class="card-header"><h2 style="font-size:14.5px;">Distribuição do fluxo de caixa</h2></div>
+        <div id="dashDistribuicaoWrap"><canvas id="chartDashDistribuicao" height="220"></canvas></div>
+      </div>
+      <div class="card">
+        <div class="card-header"><h2 style="font-size:14.5px;">7 itens mais vendidos do período</h2></div>
+        <div id="dashItensMaisVendidosWrap">
+          ${pItensMaisVendidos.length===0
+            ? `<p class="small-muted" style="padding:20px 0;">Nenhuma venda registrada neste período ainda.</p>`
+            : `<canvas id="chartDashItensMaisVendidos" height="220"></canvas>`}
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-header">
+          <h2 style="font-size:14.5px;">Meta x Faturamento</h2>
+          ${pMetaValor!=null ? `<p style="font-weight:700;font-size:16px;margin-top:4px;color:${pMetaPct>=100?'#3D9E6E':(pMetaPct>=70?'#E8A33D':'#D64545')};">${fmtPct(pMetaPct)} da meta</p>` : `<p class="small-muted">Defina uma meta para ver o comparativo.</p>`}
+        </div>
+        ${pMetaValor!=null
+          ? `<canvas id="chartDashMetaFaturamento" height="220"></canvas>`
+          : `<p class="small-muted" style="padding:20px 0;">Sem meta definida ${modoPeriodo==='ano'?`para ${ano}`:`para ${NOMES_MESES[mes-1]}/${ano}`} ainda.</p>`}
+      </div>
+    </div>
+
+    <div class="card" id="cardAnaliseFlynow">
+      <div class="card-header"><h2>📊 Análise FLYNOW</h2><p>Como foi ${NOMES_MESES[mes-1]}/${ano} e o que pode melhorar</p></div>
+      ${analiseFlynow.frases.map(f=>`<p class="sentence-box">${escapeHtml(f)}</p>`).join('')}
+      ${analiseFlynow.metaSugerida!=null ? `
+        <div class="actions" style="margin-top:6px;">
+          <button class="btn btn-secondary btn-sm" onclick="abrirEditarMetaMes(${analiseFlynow.proximoMes.mes}, ${analiseFlynow.proximoMes.ano}, ${analiseFlynow.metaSugerida})">Usar sugestão como meta de ${NOMES_MESES[analiseFlynow.proximoMes.mes-1]}</button>
+        </div>
+      ` : ''}
+    </div>
+
+    <div class="card">
+      <div class="card-header"><h2>Movimentação ${modoPeriodo==='ano'?'mensal':'diária'} de ${pTituloPeriodo}</h2></div>
+      <table class="data-table" id="tabelaMovimentacaoDiaria">
+        <thead><tr><th>${modoPeriodo==='ano'?'Mês':'Data'}</th><th class="num">Entradas</th><th class="num">Saídas</th><th class="num">Lucro</th><th class="num">Vendas</th></tr></thead>
+        <tbody>
+          ${pMovimentacao.map(l=>{
+            const semMovimento = l.entradas===0 && l.saidas===0;
+            const classeLinha = semMovimento ? '' : (l.lucro>=0 ? 'linha-lucro-positivo' : 'linha-lucro-negativo');
+            return `
+            <tr class="${classeLinha}">
+              <td data-label="${modoPeriodo==='ano'?'Mês':'Data'}">${l.label}</td>
+              <td data-label="Entradas" class="num">${fmtBRL(l.entradas)}</td>
+              <td data-label="Saídas" class="num">${fmtBRL(l.saidas)}</td>
+              <td data-label="Lucro" class="num">${fmtBRL(l.lucro)}</td>
+              <td data-label="Vendas" class="num">${l.vendas}</td>
+            </tr>
+          `;}).join('')}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><h2>Resumo dos seus gastos</h2><p>Classifique suas categorias de saída como Fixo ou Variável em <a href="#" onclick="App.navigate('categorias');return false;">Categorias</a> para elas aparecerem aqui.</p></div>
+      ${renderBlocoCustosGrupo('Gastos fixos', pGrupos.fixos)}
+      ${renderBlocoCustosGrupo('Gastos variáveis', pGrupos.variaveis)}
+      ${pGrupos.naoClassificados.linhas.length>0 ? `
+        <div class="note-box info" style="margin-top:10px;"><span class="icon">ℹ️</span><span>${pGrupos.naoClassificados.linhas.length} categoria(s) de saída ainda não classificada(s) como Fixo ou Variável: ${pGrupos.naoClassificados.linhas.map(l=>escapeHtml(l.categoria.nome)).join(', ')}. Real do período: ${fmtBRL(pGrupos.naoClassificados.real)}.</span></div>
+      ` : ''}
+    </div>
+
+    <div class="card" id="cardPontoEquilibrio">
+      <div class="card-header"><h2>⚖️ Ponto de equilíbrio do negócio</h2><p>Faturamento mínimo do período para cobrir os custos fixos e variáveis reais — cálculo provisório (ver nota abaixo).</p></div>
+      ${pPontoEquilibrio.erro
+        ? `<p class="small-muted">${escapeHtml(pPontoEquilibrio.mensagem)}</p>`
+        : `
+        <div class="kpi-grid">
+          <div class="kpi-tile highlight"><div class="lbl">Ponto de equilíbrio</div><div class="val">${fmtBRL(pPontoEquilibrio.pontoEquilibrioReceita)}</div></div>
+          <div class="kpi-tile"><div class="lbl">Margem de contribuição</div><div class="val">${fmtPct(pPontoEquilibrio.margemContribuicaoPct)}</div></div>
+          <div class="kpi-tile ${pFaturamento>=pPontoEquilibrio.pontoEquilibrioReceita?'':'warn'}"><div class="lbl">Faturamento do período</div><div class="val">${fmtBRL(pFaturamento)}</div><div class="sub">${pFaturamento>=pPontoEquilibrio.pontoEquilibrioReceita?'acima do ponto de equilíbrio':'ainda abaixo do ponto de equilíbrio'}</div></div>
+        </div>
+      `}
+      <p class="small-muted" style="margin-top:8px;">⚠️ Regra provisória: Custos fixos reais ÷ Margem de contribuição (Faturamento − Gastos variáveis reais, ÷ Faturamento), usando os gastos já classificados em Categorias. Quanto mais categorias você classificar como Fixo/Variável, mais preciso fica este número.</p>
+    </div>
+
+    <div class="kpi-grid" style="margin-top:12px;">
+      <div class="kpi-tile"><div class="lbl">Insumos cadastrados</div><div class="val">${state.insumos.length}</div></div>
+      <div class="kpi-tile"><div class="lbl">Fichas técnicas / produtos</div><div class="val">${state.fichas.length}</div></div>
+      <div class="kpi-tile"><div class="lbl">Custo fixo mensal (precificação)</div><div class="val">${fmtBRL(custoFixoTotal)}</div></div>
+      <div class="kpi-tile"><div class="lbl">Faturamento médio mensal</div><div class="val">${state.meta.faturamentoMedioMensal ? fmtBRL(state.meta.faturamentoMedioMensal) : '—'}</div>
+        ${!state.meta.faturamentoMedioMensal ? `<div class="sub"><a href="#" onclick="App.navigate('config');return false;">informar em Configurações</a></div>`:''}
+      </div>
+      <div class="kpi-tile ${margemMedia!=null && margemMedia<15 ? 'warn':''}"><div class="lbl">Margem média</div><div class="val">${margemMedia!=null ? fmtPct(margemMedia) : '—'}</div></div>
+      <div class="kpi-tile ${abaixoRecomendado.length>0?'warn':''}"><div class="lbl">Produtos em atenção</div><div class="val">${abaixoRecomendado.length}</div><div class="sub">preço abaixo do sugerido</div></div>
+      <div class="kpi-tile"><div class="lbl">Produto com maior margem</div><div class="val" style="font-size:15px;">${maiorMargem ? escapeHtml(maiorMargem.ficha.nome) : '—'}</div>${maiorMargem?`<div class="sub">${fmtPct((maiorMargem.resultado.lucroUnit/maiorMargem.resultado.preco)*100)}</div>`:''}</div>
+      <div class="kpi-tile"><div class="lbl">Produto com menor margem</div><div class="val" style="font-size:15px;">${menorMargem ? escapeHtml(menorMargem.ficha.nome) : '—'}</div>${menorMargem?`<div class="sub">${fmtPct((menorMargem.resultado.lucroUnit/menorMargem.resultado.preco)*100)}</div>`:''}</div>
+    </div>
+
+    <div class="card" style="margin-top:18px;">
+      <div class="card-header">
+        <h2>Principais alertas</h2>
+        <p>${alertas.length} alerta(s) com base nos dados cadastrados</p>
+      </div>
+      ${alertas.length===0
+        ? `<p class="small-muted">Nenhum alerta no momento. Assim que houver dados suficientes (preço atual, volume de vendas, alterações de insumo), os alertas aparecem aqui.</p>`
+        : alertas.slice(0,6).map(a=>`
+          <div class="alert-card nivel-${a.nivel}">
+            <div class="alert-titulo">${a.titulo}</div>
+            <div class="alert-msg">${escapeHtml(a.mensagem)}</div>
+          </div>
+        `).join('')
+      }
+      ${alertas.length>6 ? `<a href="#" onclick="App.navigate('analise');return false;" style="font-size:13px;">Ver todos os alertas em Análise Gerencial →</a>` : ''}
+    </div>
+
+    <div class="card">
+      <div class="card-header"><h2>Próximos passos</h2></div>
+      <div class="form-grid">
+        <div class="sentence-box" style="cursor:pointer;" onclick="App.navigate('entradas')">💵 Registrar uma entrada</div>
+        <div class="sentence-box" style="cursor:pointer;" onclick="App.navigate('saidas')">💸 Registrar uma saída</div>
+        <div class="sentence-box" style="cursor:pointer;" onclick="abrirFormVenda()">🧾 Registrar uma venda</div>
+        <div class="sentence-box" style="cursor:pointer;" onclick="App.navigate('insumos')">🧺 Cadastrar ou revisar insumos</div>
+        <div class="sentence-box" style="cursor:pointer;" onclick="App.navigate('fichas')">📋 Criar ou editar fichas técnicas</div>
+        <div class="sentence-box" style="cursor:pointer;" onclick="App.navigate('precificacao')">💰 Ver precificação sugerida</div>
+        <div class="sentence-box" style="cursor:pointer;" onclick="App.navigate('relatorios')">📄 Gerar relatório para um cliente</div>
+      </div>
+    </div>
+  `;
+
+  _renderGraficosDashboard({
+    modoPeriodo, mes, ano,
+    pGastosEstimadoTotal, pMetaValor, pRecebidosFiado, pReservaValor,
+    pFaturamento, pGastos, pLucro, pLucroEstimado, pMovimentacao, pItensMaisVendidos
+  });
+}
+
+function renderBlocoCustosGrupo(titulo, grupo){
+  if(grupo.linhas.length===0){
+    return `<div style="margin-top:10px;"><b style="font-size:13px;">${titulo}</b><p class="small-muted">Nenhuma categoria classificada aqui ainda.</p></div>`;
+  }
+  return `
+    <div style="margin-top:10px;">
+      <b style="font-size:13px;">${titulo}</b>
+      <table class="data-table">
+        <thead><tr><th>Categoria</th><th class="num">Estimado</th><th class="num">Real</th></tr></thead>
+        <tbody>
+          ${grupo.linhas.map(l=>`
+            <tr>
+              <td data-label="Categoria">${escapeHtml(l.categoria.nome)}</td>
+              <td data-label="Estimado" class="num">${l.estimado!=null?fmtBRL(l.estimado):'—'}</td>
+              <td data-label="Real" class="num">${fmtBRL(l.realizado)}</td>
+            </tr>
+          `).join('')}
+          <tr><td data-label="Categoria"><b>Total</b></td><td data-label="Estimado" class="num"><b>${fmtBRL(grupo.estimado)}</b></td><td data-label="Real" class="num"><b>${fmtBRL(grupo.real)}</b></td></tr>
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function mudarFiltroDashboard(){
+  const mes = parseInt(document.getElementById('dash_filtroMes').value, 10);
+  const ano = parseInt(document.getElementById('dash_filtroAno').value, 10) || new Date().getFullYear();
+  window._filtroDashboard = { mes, ano };
+  App.rerender();
+}
+
+function mudarFiltroSemanaDashboard(){
+  const v = document.getElementById('dash_filtroSemana').value;
+  if(v) window._semanaDashboard = v;
+  App.rerender();
+}
+
+/** Alterna o Dashboard entre visão "Mês" e "Ano inteiro" — não afeta o card semanal nem a Análise FLYNOW, que continuam sempre com seus próprios filtros. */
+function mudarModoPeriodoDashboard(modo){
+  window._modoPeriodoDashboard = (modo==='ano') ? 'ano' : 'mes';
+  App.rerender();
+}
+
+/* ---------------------------- GRÁFICOS (Chart.js) ---------------------------- */
+function _renderGraficosDashboard(d){
+  if(!window.Chart) return;
+  _registrarPluginDataLabels();
+  const fmtLabelMoeda = (v)=> (v===null || v===undefined) ? '' : fmtBRL(v);
+  const fmtLabelInteiro = (v)=> (v===null || v===undefined || v===0) ? '' : String(v);
+
+  if(_dashChartEstimadoReal) _dashChartEstimadoReal.destroy();
+  const elEstReal = document.getElementById('chartDashEstimadoReal');
+  if(elEstReal){
+    window._flynowChartFormatters['chartDashEstimadoReal'] = fmtLabelMoeda;
+    _dashChartEstimadoReal = new Chart(elEstReal, {
+      type:'bar',
+      data:{
+        labels:['Faturamento','Recebido fiado','Gastos totais','Reservas','Saldo restante'],
+        datasets:[
+          { label:'Estimado', backgroundColor:'#98A0D0', data:[
+            d.pMetaValor,
+            null,
+            d.pGastosEstimadoTotal,
+            null,
+            d.pLucroEstimado
+          ]},
+          { label:'Real', backgroundColor:'#2F2D40', data:[
+            d.pFaturamento, d.pRecebidosFiado, d.pGastos,
+            d.pReservaValor>0 ? d.pReservaValor : null, d.pLucro
+          ]}
+        ]
+      },
+      options:{
+        plugins:{ legend:{display:true, position:'bottom'} },
+        scales:{ y:{ beginAtZero:true, ticks:{ callback:(v)=>fmtBRL(v) } } }
+      }
+    });
+  }
+
+  if(_dashChartVendasDia) _dashChartVendasDia.destroy();
+  const elVendasDia = document.getElementById('chartDashVendasDia');
+  if(elVendasDia){
+    window._flynowChartFormatters['chartDashVendasDia'] = fmtLabelInteiro;
+    _dashChartVendasDia = new Chart(elVendasDia, {
+      type:'line',
+      data:{
+        labels: d.pMovimentacao.map(l=>l.label),
+        datasets:[{ label:'Nº de vendas', data: d.pMovimentacao.map(l=>l.vendas), borderColor:'#6E74B0', backgroundColor:'rgba(110,116,176,.15)', tension:.25, fill:true, stepped:false }]
+      },
+      options:{
+        plugins:{ legend:{display:false} },
+        scales:{ y:{ beginAtZero:true, ticks:{ precision:0 } } }
+      }
+    });
+  }
+
+  const wrap = document.getElementById('dashDistribuicaoWrap');
+  if(_dashChartDistribuicao){ _dashChartDistribuicao.destroy(); _dashChartDistribuicao=null; }
+  if(d.pFaturamento<=0){
+    if(wrap) wrap.innerHTML = `<p class="small-muted" style="padding:20px 0;">Sem faturamento registrado neste período ainda — o gráfico aparece assim que houver entradas.</p>`;
+  }else if(d.pLucro<0){
+    if(wrap) wrap.innerHTML = `<p class="small-muted" style="padding:20px 0;">Os gastos superaram o faturamento neste período — sem saldo restante para distribuir no gráfico.</p>`;
+  }else{
+    if(wrap && !document.getElementById('chartDashDistribuicao')){
+      wrap.innerHTML = `<canvas id="chartDashDistribuicao" height="220"></canvas>`;
+    }
+    const elDist = document.getElementById('chartDashDistribuicao');
+    if(elDist){
+      window._flynowChartFormatters['chartDashDistribuicao'] = fmtLabelMoeda;
+      _dashChartDistribuicao = new Chart(elDist, {
+        type:'doughnut',
+        data:{
+          labels:['Gastos', 'Saldo restante'],
+          datasets:[{ data:[d.pGastos, d.pLucro], backgroundColor:['#D64545','#6E74B0'] }]
+        },
+        options:{ plugins:{ legend:{position:'bottom'} } }
+      });
+    }
+  }
+
+  if(_dashChartItensMaisVendidos){ _dashChartItensMaisVendidos.destroy(); _dashChartItensMaisVendidos=null; }
+  const elItens = document.getElementById('chartDashItensMaisVendidos');
+  if(elItens && d.pItensMaisVendidos && d.pItensMaisVendidos.length>0){
+    const CORES_ITENS = ['#6E74B0','#98A0D0','#2F2D40','#D64545','#E8A33D','#3D9E6E','#4E9BD6'];
+    window._flynowChartFormatters['chartDashItensMaisVendidos'] = fmtLabelInteiro;
+    _dashChartItensMaisVendidos = new Chart(elItens, {
+      type:'pie',
+      data:{
+        labels: d.pItensMaisVendidos.map(p=>p.nome),
+        datasets:[{ data: d.pItensMaisVendidos.map(p=>p.quantidade), backgroundColor: CORES_ITENS }]
+      },
+      options:{
+        plugins:{ legend:{position:'bottom', labels:{boxWidth:11, font:{size:11}}} }
+      }
+    });
+  }
+
+  if(_dashChartMetaFaturamento){ _dashChartMetaFaturamento.destroy(); _dashChartMetaFaturamento=null; }
+  const elMetaFat = document.getElementById('chartDashMetaFaturamento');
+  if(elMetaFat && d.pMetaValor!=null){
+    window._flynowChartFormatters['chartDashMetaFaturamento'] = fmtLabelMoeda;
+    _dashChartMetaFaturamento = new Chart(elMetaFat, {
+      type:'bar',
+      data:{
+        labels:['Meta','Faturamento real'],
+        datasets:[{
+          label:'Valor',
+          backgroundColor:['#98A0D0', d.pFaturamento>=d.pMetaValor ? '#3D9E6E' : '#6E74B0'],
+          data:[d.pMetaValor, d.pFaturamento]
+        }]
+      },
+      options:{
+        indexAxis:'y',
+        plugins:{ legend:{display:false} },
+        scales:{ x:{ beginAtZero:true, ticks:{ callback:(v)=>fmtBRL(v) } } }
+      }
+    });
+  }
+}
+
+/* ---------------------------- META / RESERVA ---------------------------- */
+function abrirEditarMeta(){
+  const { mes, ano } = window._filtroDashboard;
+  abrirEditarMetaMes(mes, ano);
+}
+/**
+ * Abre o editor de Meta para um mês/ano específico. `valorSugerido` (opcional)
+ * pré-preenche o campo quando ainda não existe meta salva para o mês — usado
+ * pelo botão "Usar sugestão como meta" da Análise FLYNOW. O valor só é
+ * gravado se o usuário clicar em Salvar; nada muda sozinho.
+ */
+function abrirEditarMetaMes(mes, ano, valorSugerido){
+  window._metaModalAlvo = { mes, ano };
+  const atual = Store.getMeta(mes, ano);
+  const valorInicial = atual ? atual.valor : (valorSugerido!=null ? valorSugerido : '');
+  Modal.openCustom(`
+    <button class="modal-close" onclick="Modal.closeCustom()">×</button>
+    <h3>Meta de faturamento — ${NOMES_MESES[mes-1]}/${ano}</h3>
+    <div class="form-grid single">
+      <div class="field">
+        <label>Meta de faturamento do mês</label>
+        <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="dm_valor" value="${valorInicial}" placeholder="Ex: 6000"></div>
+        <span class="help">Você decide esse valor — mesmo quando o campo já aparece preenchido com uma sugestão da Análise FLYNOW, nada é salvo até você clicar em Salvar.</span>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarMeta()">Salvar</button>
+    </div>
+  `);
+}
+function salvarMeta(){
+  const { mes, ano } = window._metaModalAlvo || window._filtroDashboard;
+  const valor = numInput('dm_valor');
+  Store.definirMeta(mes, ano, valor);
+  window._metaModalAlvo = null;
+  Modal.closeCustom();
+  App.rerender();
+  showToast('Meta salva.');
+}
+
+function abrirEditarReserva(){
+  const { mes, ano } = window._filtroDashboard;
+  const atual = Store.getReserva(mes, ano);
+  Modal.openCustom(`
+    <button class="modal-close" onclick="Modal.closeCustom()">×</button>
+    <h3>Reserva do mês — ${NOMES_MESES[mes-1]}/${ano}</h3>
+    <div class="form-grid single">
+      <div class="field">
+        <label>Quanto você quer separar do saldo deste mês</label>
+        <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="dr_valor" value="${atual?atual.valor:''}" placeholder="Ex: 300"></div>
+        <span class="help">Sempre uma decisão sua — o sistema apenas desconta esse valor do Lucro/Saldo restante do mês, nunca calcula ou sugere quanto reservar.</span>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarReserva()">Salvar</button>
+    </div>
+  `);
+}
+function salvarReserva(){
+  const { mes, ano } = window._filtroDashboard;
+  const valor = numInput('dr_valor');
+  Store.definirReserva(mes, ano, valor);
+  Modal.closeCustom();
+  App.rerender();
+  showToast('Reserva salva.');
+}

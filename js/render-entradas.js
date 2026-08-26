@@ -1,0 +1,205 @@
+/* =====================================================================
+   FLYNOW GESTÃO — Tela: Entradas (Etapa 2, fundida com Vendas no Ajuste 7)
+   ---------------------------------------------------------------------
+   Registro do dinheiro que entrou na empresa. Segue o Encontro 3 da
+   metodologia FLYNOW ("Controlar"): a pergunta central é "quanto entra,
+   quanto sai e qual é o resultado" — aqui só cuidamos do "quanto entra".
+
+   NOTA (Ajuste 7): a usuária notou que "toda entrada é uma venda" e pediu
+   para Vendas e Entradas virarem uma coisa só. Esta tela passou a reunir
+   tudo: os lançamentos financeiros reais (manuais + gerados por venda +
+   gerados por contrato — como já era), os KPIs que só existiam em Vendas
+   (nº de vendas, ticket médio, a receber fiado), o card de produtos mais
+   vendidos, e um novo card de vendas fiado ainda não recebidas (mesmo
+   princípio já usado para "parcelas previstas de contratos" — só
+   lembrete visual, nunca contado no total real). A lógica de registrar
+   uma venda com itens continua inteira em js/render-vendas.js — aqui só
+   chamamos essas funções.
+   ===================================================================== */
+function _mesAnoAtual(){
+  const hoje = new Date();
+  return { mes: hoje.getMonth()+1, ano: hoje.getFullYear() };
+}
+window._filtroEntradas = window._filtroEntradas || _mesAnoAtual();
+
+function renderEntradas(root){
+  const state = Store.get();
+  const { mes, ano } = window._filtroEntradas;
+  const doMes = Calc.filtrarPorMes(state.entradas, mes, ano).sort((a,b)=>b.data.localeCompare(a.data));
+  const total = Calc.somaLancamentos(doMes);
+  const categorias = state.categorias.filter(c=>c.tipo==='entrada');
+  const previstas = Calc.parcelasPrevistasNoMes(state.contratos, mes, ano);
+  const valorPrevisto = previstas.reduce((s,l)=>s+(Number(l.parcela.valor)||0), 0);
+
+  const vendasMes = Calc.filtrarVendasPorMes(state.vendas, mes, ano);
+  const resumoVendasMes = Calc.resumoVendas(vendasMes);
+  const ticketMedioMes = Calc.ticketMedio(vendasMes);
+  const vendasFiadoPendentes = vendasMes.filter(v=>v.status==='fiado').sort((a,b)=>b.data.localeCompare(a.data));
+
+  root.innerHTML = `
+    <div class="toolbar-row">
+      <div class="field" style="margin:0;min-width:220px;">
+        <label>Mês</label>
+        <select id="ent_filtroMes" onchange="mudarFiltroEntradas()">
+          ${NOMES_MESES.map((n,i)=>`<option value="${i+1}" ${mes===i+1?'selected':''}>${n}</option>`).join('')}
+        </select>
+      </div>
+      <div class="field" style="margin:0;max-width:120px;">
+        <label>Ano</label>
+        <input type="number" id="ent_filtroAno" value="${ano}" onchange="mudarFiltroEntradas()">
+      </div>
+      <div class="actions" style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-secondary" onclick="abrirFormVenda()">🧾 + Nova venda</button>
+        <button class="btn btn-primary" onclick="abrirFormEntrada()">+ Nova entrada simples</button>
+      </div>
+    </div>
+
+    <div class="kpi-grid" style="margin-bottom:16px;">
+      <div class="kpi-tile highlight"><div class="lbl">Total de entradas no período</div><div class="val">${fmtBRL(total)}</div></div>
+      <div class="kpi-tile"><div class="lbl">Nº de vendas</div><div class="val">${resumoVendasMes.totalVendas}</div></div>
+      <div class="kpi-tile"><div class="lbl">Ticket médio</div><div class="val">${ticketMedioMes!=null ? fmtBRL(ticketMedioMes) : '—'}</div></div>
+      <div class="kpi-tile ${resumoVendasMes.quantidadeFiado>0?'warn':''}"><div class="lbl">A receber (fiado)</div><div class="val">${fmtBRL(resumoVendasMes.totalFiado)}</div><div class="sub">${resumoVendasMes.quantidadeFiado} venda(s) — não entra no total acima</div></div>
+      <div class="kpi-tile"><div class="lbl">Valor previsto de recebimento do mês</div><div class="val">${fmtBRL(valorPrevisto)}</div><div class="sub">parcelas de contratos ainda não recebidas — não entra no total acima</div></div>
+    </div>
+
+    <div class="card">
+      ${categorias.length===0 ? `<div class="note-box info"><span class="icon">ℹ️</span><span>Você ainda não tem categorias de entrada cadastradas. <a href="#" onclick="App.navigate('categorias');return false;">Cadastre em Categorias</a> antes (ou cadastre a entrada sem categoria e organize depois).</span></div>` : ''}
+      ${doMes.length===0 ? `<div class="empty-state"><div class="ic">💵</div><h3>Nenhuma entrada neste período</h3><button class="btn btn-primary" onclick="abrirFormEntrada()">+ Nova entrada</button></div>` : `
+      <table class="data-table">
+        <thead><tr><th>Data</th><th>Categoria</th><th>Descrição</th><th>Forma de pagamento</th><th class="num">Valor</th><th></th></tr></thead>
+        <tbody>
+          ${doMes.map(e=>{
+            const cat = state.categorias.find(c=>c.id===e.categoriaId);
+            return `
+            <tr>
+              <td data-label="Data">${fmtData(e.data+'T00:00:00')}</td>
+              <td data-label="Categoria">${cat?`<span class="badge badge-verde">${escapeHtml(cat.nome)}</span>`:'<span class="small-muted">—</span>'}</td>
+              <td data-label="Descrição">${escapeHtml(e.descricao)||'—'}${e.clienteNome?`<div class="small-muted" style="font-size:11.5px;">Cliente: ${escapeHtml(e.clienteNome)}</div>`:''}${e.vendaId?`<div style="margin-top:4px;"><span class="badge badge-info" title="Esta entrada foi gerada por uma venda registrada nesta mesma tela">🧾 venda</span></div>`:''}${e.contratoId?`<div style="margin-top:4px;"><span class="badge badge-info" style="cursor:pointer;" onclick="App.navigate('contratos')" title="Esta entrada foi gerada por um contrato — ir para Contratos">📄 contrato</span></div>`:''}</td>
+              <td data-label="Forma de pagamento">${escapeHtml(e.formaPagamento)||'—'}</td>
+              <td data-label="Valor" class="num"><b>${fmtBRL(e.valor)}</b></td>
+              <td data-label="" style="text-align:right;">
+                <button class="btn-icon" onclick="abrirFormEntrada('${e.id}')">✏️</button>
+                <button class="btn-icon" onclick="excluirEntrada('${e.id}')">🗑️</button>
+              </td>
+            </tr>
+          `;}).join('')}
+        </tbody>
+      </table>`}
+    </div>
+
+    <div class="card" id="cardVendasFiadoPendentes">
+      <div class="card-header"><h2>Vendas fiado ainda não recebidas</h2><p>Vendas registradas como fiado neste período — não contam no total de entradas nem no faturamento até serem marcadas como recebidas.</p></div>
+      ${vendasFiadoPendentes.length===0 ? `<p class="small-muted">Nenhuma venda fiado pendente neste período.</p>` : `
+      <table class="data-table">
+        <thead><tr><th>Data</th><th>Cliente</th><th class="num">Valor</th><th></th></tr></thead>
+        <tbody>
+          ${vendasFiadoPendentes.map(v=>{
+            const cliente = v.clienteId ? state.clientes.find(c=>c.id===v.clienteId) : null;
+            return `
+            <tr>
+              <td data-label="Data">${fmtData(v.data+'T00:00:00')}</td>
+              <td data-label="Cliente">${cliente?escapeHtml(cliente.nome):'<span class="small-muted">—</span>'}</td>
+              <td data-label="Valor" class="num">${fmtBRL(v.valorTotal)}</td>
+              <td data-label="" style="text-align:right;"><button class="btn btn-secondary btn-sm" onclick="confirmarRecebimentoVenda('${v.id}')">Marcar recebido</button></td>
+            </tr>
+          `;}).join('')}
+        </tbody>
+      </table>`}
+    </div>
+
+    <div class="card" id="cardParcelasPrevistas">
+      <div class="card-header"><h2>Parcelas previstas de contratos</h2><p>Ainda não recebidas — não contam no total de entradas nem em nenhum outro cálculo financeiro, é só um lembrete do que está previsto para ${NOMES_MESES[mes-1]}/${ano}.</p></div>
+      ${previstas.length===0 ? `<p class="small-muted">Nenhuma parcela de contrato prevista para este período.</p>` : `
+      <table class="data-table">
+        <thead><tr><th>Data prevista</th><th>Cliente</th><th class="num">Valor</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+          ${previstas.map(({contrato:c, parcela:p, atrasada})=>{
+            const cliente = c.clienteId ? state.clientes.find(cl=>cl.id===c.clienteId) : null;
+            return `
+            <tr>
+              <td data-label="Data prevista">${fmtData(p.dataPrevista+'T00:00:00')}</td>
+              <td data-label="Cliente">${cliente?escapeHtml(cliente.nome):'<span class="small-muted">—</span>'}</td>
+              <td data-label="Valor" class="num">${fmtBRL(p.valor)}</td>
+              <td data-label="Status"><span class="badge ${atrasada?'badge-alerta':'badge-neutro'}">${atrasada?'Atrasada':'Previsto'}</span></td>
+              <td data-label="" style="text-align:right;"><span class="badge badge-info" style="cursor:pointer;" onclick="App.navigate('contratos')" title="Ir para Contratos para marcar como recebida">📄 ver em contratos</span></td>
+            </tr>
+          `;}).join('')}
+        </tbody>
+      </table>`}
+    </div>
+
+    ${resumoVendasMes.totalVendas>0 ? renderProdutosMaisVendidosHtml(vendasMes, state.fichas, state.servicos) : ''}
+  `;
+}
+
+function mudarFiltroEntradas(){
+  const mes = parseInt(document.getElementById('ent_filtroMes').value, 10);
+  const ano = parseInt(document.getElementById('ent_filtroAno').value, 10) || new Date().getFullYear();
+  window._filtroEntradas = { mes, ano };
+  App.rerender();
+}
+
+function abrirFormEntrada(id){
+  const item = id ? Store.getEntrada(id) : null;
+  const state = Store.get();
+  const categorias = state.categorias.filter(c=>c.tipo==='entrada');
+  const dataPadrao = item ? item.data : new Date().toISOString().substring(0,10);
+  const html = `
+    <button class="modal-close" onclick="Modal.closeCustom()">×</button>
+    <h3>${item?'Editar':'Nova'} entrada</h3>
+    <div class="form-grid">
+      <div class="field"><label>Data <span class="req">*</span></label><input type="date" id="ent_data" value="${dataPadrao}"></div>
+      <div class="field">
+        <label>Valor <span class="req">*</span></label>
+        <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="ent_valor" value="${item?item.valor:''}" placeholder="0,00"></div>
+        <span class="error-msg">Informe um valor válido (maior ou igual a zero).</span>
+      </div>
+      <div class="field">
+        <label>Categoria</label>
+        <select id="ent_categoria">
+          <option value="">Sem categoria</option>
+          ${categorias.map(c=>`<option value="${c.id}" ${item&&item.categoriaId===c.id?'selected':''}>${escapeHtml(c.nome)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="field">
+        <label>Forma de pagamento</label>
+        <select id="ent_formaPagamento">
+          <option value="">Não informado</option>
+          ${FORMAS_PAGAMENTO.map(f=>`<option value="${f}" ${item&&item.formaPagamento===f?'selected':''}>${f}</option>`).join('')}
+        </select>
+      </div>
+      <div class="field"><label>Cliente <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label><input type="text" id="ent_cliente" value="${item?escapeHtml(item.clienteNome):''}"></div>
+      <div class="field"><label>Descrição</label><input type="text" id="ent_descricao" value="${item?escapeHtml(item.descricao):''}" placeholder="Opcional"></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarEntrada(${item?`'${item.id}'`:'null'})">Salvar</button>
+    </div>
+  `;
+  Modal.openCustom(html);
+}
+function salvarEntrada(id){
+  const data = document.getElementById('ent_data').value;
+  const valor = numInput('ent_valor');
+  const dataInvalida = !data;
+  const valorInvalido = valor<0 || document.getElementById('ent_valor').value==='';
+  setErro('ent_data', dataInvalida);
+  setErro('ent_valor', valorInvalido);
+  if(dataInvalida || valorInvalido){ showToast('Verifique os campos destacados.', 'erro'); return; }
+  const dados = {
+    data, valor,
+    categoriaId: document.getElementById('ent_categoria').value || null,
+    formaPagamento: document.getElementById('ent_formaPagamento').value,
+    clienteNome: txtInput('ent_cliente'),
+    descricao: txtInput('ent_descricao')
+  };
+  if(id) Store.updateEntrada(id, dados); else Store.addEntrada(dados);
+  Modal.closeCustom();
+  App.rerender();
+  showToast('Entrada salva.');
+}
+function excluirEntrada(id){
+  if(!confirmar('Excluir esta entrada?')) return;
+  Store.removeEntrada(id);
+  App.rerender();
+}
