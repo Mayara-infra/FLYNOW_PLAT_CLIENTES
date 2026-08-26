@@ -1,7 +1,11 @@
 /* =====================================================================
    PRECIFICAÇÃO FLYNOW — Tela: Base de Insumos
    ===================================================================== */
-const CATEGORIAS_INSUMO = ['Alimentos','Bebidas','Embalagens','Descartáveis','Limpeza','Outros'];
+// Ajuste pós-7.2, parte 3 — lista ampliada com as categorias que a usuária
+// usa na própria planilha (Perecíveis, Carnes, Verduras), além das que já
+// existiam. Continua sendo só uma SUGESTÃO (datalist) — o campo aceita
+// qualquer texto digitado, nunca trava numa lista fechada.
+const CATEGORIAS_INSUMO = ['Perecíveis','Carnes','Verduras','Bebidas','Descartáveis','Limpeza','Embalagens','Alimentos','Outros'];
 
 function renderInsumos(root){
   const state = Store.get();

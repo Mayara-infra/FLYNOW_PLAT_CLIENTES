@@ -94,7 +94,11 @@ const path = require('path');
     while(el && el.classList.contains('nav-item')){ rotas.push(el.dataset.rota); el = el.nextElementSibling; }
     return rotas;
   });
-  check('O grupo "Estoque" contém exatamente Produtos e Insumos', JSON.stringify(estoqueGroupContent)===JSON.stringify(['fichas','insumos']));
+  // Ajuste pós-7.2, parte 3 — o grupo "Estoque" ganhou 3 telas novas
+  // (Movimentações, Controle de Estoque, Lista de Compras); ver
+  // tests/test-etapa7-4-estoque-separado-render.js para a cobertura
+  // completa dessas telas novas.
+  check('O grupo "Estoque" contém Produtos, Insumos, Movimentações, Controle de Estoque e Lista de Compras', JSON.stringify(estoqueGroupContent)===JSON.stringify(['fichas','insumos','movimentacoes-estoque','controle-estoque','lista-compras']));
 
   /* ============ Listagem de Produtos: coluna Lucro ============ */
   await page.evaluate(() => { location.hash = '#/fichas'; });

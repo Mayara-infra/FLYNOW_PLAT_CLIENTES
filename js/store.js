@@ -50,7 +50,13 @@ function estadoPadrao(){
     caixinhas: [],
     caixinhasLancamentos: [],
     // Etapa 6.2 — usuários da própria empresa (Gerente + Atendentes de caixa)
-    usuariosEmpresa: []
+    usuariosEmpresa: [],
+    // Ajuste pós-7.2, parte 3 — Estoque separado da Precificação:
+    // Movimentações (histórico completo de entrada/saída/ajuste/transferência)
+    // e Lojas (rótulo de rastreio — o saldo de estoque continua sendo um
+    // número só por empresa, nunca separado por loja).
+    lojas: [],
+    movimentosEstoque: []
   };
 }
 
@@ -88,6 +94,12 @@ const Store = {
 
   get(){
     if(!this._state) throw new Error('Store.get() chamado antes de Store.init() — verifique se o login já foi concluído.');
+    // Defensivo (Ajuste pós-7.2, parte 3): um estado montado à mão (testes,
+    // ou qualquer código antigo que ainda não conhecia estes dois campos)
+    // pode não ter "lojas"/"movimentosEstoque" — nunca deixamos isso quebrar
+    // uma tela, em vez de exigir que todo mock/teste antigo seja atualizado.
+    if(!this._state.lojas) this._state.lojas = [];
+    if(!this._state.movimentosEstoque) this._state.movimentosEstoque = [];
     return this._state;
   },
 
@@ -96,7 +108,7 @@ const Store = {
     const sb = _sb();
     const estado = estadoPadrao();
 
-    const [empresaRes, insumosRes, histRes, fichasRes, itensRes, custosRes, taxasRes, notifRes, categoriasRes, entradasRes, saidasRes, planejadoRes, clientesRes, vendasRes, vendasItensRes, servicosRes, metasRes, reservasRes, contratosRes, contratosParcelasRes, caixinhasRes, caixinhasLancamentosRes, usuariosEmpresaRes] = await Promise.all([
+    const [empresaRes, insumosRes, histRes, fichasRes, itensRes, custosRes, taxasRes, notifRes, categoriasRes, entradasRes, saidasRes, planejadoRes, clientesRes, vendasRes, vendasItensRes, servicosRes, metasRes, reservasRes, contratosRes, contratosParcelasRes, caixinhasRes, caixinhasLancamentosRes, usuariosEmpresaRes, lojasRes, movimentosEstoqueRes] = await Promise.all([
       sb.from('companies').select('nome, faturamento_medio_mensal, segmento_negocio').eq('id', companyId).single(),
       sb.from('insumos').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
       sb.from('insumos_historico_precos').select('*').eq('company_id', companyId).order('data', {ascending:true}),
@@ -119,7 +131,9 @@ const Store = {
       sb.from('contratos_parcelas').select('*').eq('company_id', companyId),
       sb.from('caixinhas').select('*').eq('company_id', companyId),
       sb.from('caixinhas_lancamentos').select('*').eq('company_id', companyId).order('data', {ascending:false}),
-      sb.from('users').select('id, nome, email, papel, criado_em, ultimo_acesso, funcao').eq('company_id', companyId).order('criado_em', {ascending:true})
+      sb.from('users').select('id, nome, email, papel, criado_em, ultimo_acesso, funcao').eq('company_id', companyId).order('criado_em', {ascending:true}),
+      sb.from('lojas').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
+      sb.from('movimentos_estoque').select('*').eq('company_id', companyId).order('criado_em', {ascending:false})
     ]);
 
     if(empresaRes.data){
@@ -307,6 +321,22 @@ const Store = {
       // Etapa 7.1/7.2 — texto livre, organizacional (ex: "Caixa", "Cozinha").
       // Nunca usado para decidir permissão — isso continua sendo só "papel".
       funcao: u.funcao || ''
+    }));
+
+    // ---------------- Ajuste pós-7.2, parte 3 — Estoque separado ----------------
+    estado.lojas = (lojasRes.data || []).map(l=>({
+      id: l.id, nome: l.nome, criadoEm: l.criado_em
+    }));
+
+    estado.movimentosEstoque = (movimentosEstoqueRes.data || []).map(m=>({
+      id: m.id, data: m.data, fichaId: m.ficha_id || null, insumoId: m.insumo_id || null,
+      tipoMovimento: m.tipo_movimento, origem: m.origem, origemVendaId: m.origem_venda_id || null,
+      quantidade: Number(m.quantidade),
+      estoqueAntes: m.estoque_antes==null ? null : Number(m.estoque_antes),
+      estoqueDepois: m.estoque_depois==null ? null : Number(m.estoque_depois),
+      lojaId: m.loja_id || null, lojaDestinoId: m.loja_destino_id || null,
+      motivo: m.motivo || '', observacao: m.observacao || '',
+      criadoPor: m.criado_por || null, criadoEm: m.criado_em
     }));
 
     return estado;
@@ -914,8 +944,13 @@ const Store = {
     Object.entries(decrementoPorFicha).forEach(([fichaId, qtd])=>{
       const ficha = this.getFicha(fichaId);
       if(ficha && ficha.estoqueQtd!=null){
-        ficha.estoqueQtd = ficha.estoqueQtd - qtd;
-        _persistir(_sb().from('fichas_tecnicas').update({estoque_qtd: ficha.estoqueQtd}).eq('id', fichaId), `estoque de "${ficha.nome}"`);
+        // Ajuste pós-7.2, parte 3 — além de descontar o saldo, grava a
+        // baixa no histórico de Movimentações do Estoque (rastreabilidade
+        // completa: toda venda que sai de estoque deixa um rastro).
+        this.addMovimentoEstoque({
+          data: venda.data, tipoMovimento:'saida', origem:'venda', origemVendaId: id,
+          fichaId, quantidade: qtd, observacao: 'Baixa automática por venda'
+        });
       }
     });
 
@@ -973,8 +1008,10 @@ const Store = {
     Object.entries(incrementoPorFicha).forEach(([fichaId, qtd])=>{
       const ficha = this.getFicha(fichaId);
       if(ficha && ficha.estoqueQtd!=null){
-        ficha.estoqueQtd = ficha.estoqueQtd + qtd;
-        _persistir(_sb().from('fichas_tecnicas').update({estoque_qtd: ficha.estoqueQtd}).eq('id', fichaId), `estoque de "${ficha.nome}"`);
+        this.addMovimentoEstoque({
+          data: new Date().toISOString().substring(0,10), tipoMovimento:'entrada', origem:'ajuste',
+          fichaId, quantidade: qtd, observacao: 'Estorno automático — venda que gerou esta baixa foi excluída'
+        });
       }
     });
     _persistir(_sb().from('vendas').delete().eq('id', id), `remoção da venda`);
@@ -1296,5 +1333,108 @@ const Store = {
       if(r.error) console.error('[Store.atualizarFuncaoColaborador]', r.error);
       return r;
     });
+  },
+
+  /* =====================================================================
+     AJUSTE PÓS-7.2, PARTE 3 — ESTOQUE SEPARADO DA PRECIFICAÇÃO
+     (Lojas + Movimentações do Estoque)
+     ---------------------------------------------------------------------
+     "Lojas" é só um cadastro simples de nomes — rótulo de rastreio usado
+     nas Movimentações (de onde saiu / para onde foi uma transferência).
+     NÃO separa o saldo de estoque por loja: o saldo (estoqueQtd de cada
+     ficha técnica/insumo) continua sendo um número só por empresa, como
+     já era antes — decisão confirmada pela usuária ("um número só, mas
+     rastreio a transferência").
+     ===================================================================== */
+  addLoja(dados){
+    const id = uuidv4();
+    const item = { id, nome: dados.nome, criadoEm: new Date().toISOString() };
+    // Defensivo: um estado montado à mão (testes, ou uma tela antiga que
+    // ainda não conhecia este campo) pode não ter "lojas" — nunca deixamos
+    // isso quebrar a gravação.
+    this._state.lojas = this._state.lojas || [];
+    this._state.lojas.push(item);
+    _persistir(_sb().from('lojas').insert({ id, company_id: this._companyId, nome: item.nome }), `loja "${item.nome}"`);
+    return item;
+  },
+  getLoja(id){
+    return this._state.lojas.find(l=>l.id===id) || null;
+  },
+  removeLoja(id){
+    this._state.lojas = this._state.lojas.filter(l=>l.id!==id);
+    _persistir(_sb().from('lojas').delete().eq('id', id), 'remoção de loja');
+  },
+
+  /**
+   * Registra um movimento de estoque (entrada, saída, ajuste de contagem
+   * ou transferência entre lojas) de um produto (fichaId) OU insumo
+   * (insumoId) — nunca os dois. Atualiza o saldo (estoqueQtd) do item na
+   * hora, e grava a linha no histórico (movimentos_estoque), que nunca é
+   * editado nem apagado depois — uma contagem errada se corrige com um
+   * novo movimento tipo "ajuste", nunca reescrevendo o passado.
+   *
+   * dados: { data, tipoMovimento:'entrada'|'saida'|'ajuste'|'transferencia',
+   *          origem, fichaId|insumoId, quantidade (para ajuste, é
+   *          calculada a partir de novoValor — ver abaixo), novoValor
+   *          (só para ajuste — a nova contagem física, absoluta),
+   *          lojaId, lojaDestinoId (só para transferencia), motivo,
+   *          observacao, origemVendaId, precoUnitario, valorTotal,
+   *          fornecedor }
+   *
+   * "transferencia" NÃO muda o saldo total da empresa (saiu de uma loja,
+   * entrou em outra — o total continua o mesmo) — só fica registrada
+   * para rastreio.
+   */
+  addMovimentoEstoque(dados){
+    const ficha = dados.fichaId ? this.getFicha(dados.fichaId) : null;
+    const insumo = dados.insumoId ? this.getInsumo(dados.insumoId) : null;
+    const item = ficha || insumo;
+    if(!item) return null;
+
+    const estoqueAntes = item.estoqueQtd == null ? 0 : Number(item.estoqueQtd);
+    let estoqueDepois = estoqueAntes;
+    let quantidade = Number(dados.quantidade) || 0;
+
+    if(dados.tipoMovimento==='entrada'){
+      estoqueDepois = estoqueAntes + quantidade;
+    }else if(dados.tipoMovimento==='saida'){
+      estoqueDepois = estoqueAntes - quantidade;
+    }else if(dados.tipoMovimento==='ajuste'){
+      const novoValor = Number(dados.novoValor);
+      estoqueDepois = novoValor;
+      quantidade = Math.abs(novoValor - estoqueAntes);
+    }else if(dados.tipoMovimento==='transferencia'){
+      estoqueDepois = estoqueAntes; // não muda o total da empresa — só rastreio.
+    }
+
+    if(dados.tipoMovimento!=='transferencia'){
+      if(ficha) this.updateFicha(ficha.id, { estoqueQtd: estoqueDepois });
+      else this.updateInsumo(insumo.id, { estoqueQtd: estoqueDepois });
+    }
+
+    const id = uuidv4();
+    const movimento = {
+      id, data: dados.data, fichaId: dados.fichaId || null, insumoId: dados.insumoId || null,
+      tipoMovimento: dados.tipoMovimento, origem: dados.origem || 'outros',
+      origemVendaId: dados.origemVendaId || null,
+      quantidade, estoqueAntes, estoqueDepois,
+      lojaId: dados.lojaId || null, lojaDestinoId: dados.lojaDestinoId || null,
+      motivo: dados.motivo || '', observacao: dados.observacao || '',
+      criadoPor: null, criadoEm: new Date().toISOString()
+    };
+    // Defensivo: mesmo motivo do comentário em addLoja acima — um estado
+    // montado à mão (testes, telas antigas) pode não ter "movimentosEstoque".
+    this._state.movimentosEstoque = this._state.movimentosEstoque || [];
+    this._state.movimentosEstoque.unshift(movimento);
+    _persistir(_sb().from('movimentos_estoque').insert({
+      id, company_id: this._companyId, data: movimento.data,
+      ficha_id: movimento.fichaId, insumo_id: movimento.insumoId,
+      tipo_movimento: movimento.tipoMovimento, origem: movimento.origem,
+      origem_venda_id: movimento.origemVendaId, quantidade: movimento.quantidade,
+      estoque_antes: movimento.estoqueAntes, estoque_depois: movimento.estoqueDepois,
+      loja_id: movimento.lojaId, loja_destino_id: movimento.lojaDestinoId,
+      motivo: movimento.motivo, observacao: movimento.observacao
+    }), 'movimento de estoque');
+    return movimento;
   }
 };

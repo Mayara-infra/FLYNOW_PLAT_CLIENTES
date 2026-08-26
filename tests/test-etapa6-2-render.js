@@ -147,12 +147,16 @@ const path = require('path');
     App.montarMenu();
   });
 
-  const rotasPermitidas = ['entradas','saidas','insumos','fichas'];
+  // Ajuste pós-7.2, parte 3 — o grupo "Estoque" ganhou 3 telas novas
+  // (Movimentações, Controle de Estoque, Lista de Compras), também
+  // liberadas para o Atendente/Colaborador (mesmo nível de acesso
+  // operacional que Produtos/Insumos já tinham).
+  const rotasPermitidas = ['entradas','saidas','insumos','fichas','movimentacoes-estoque','controle-estoque','lista-compras'];
   const rotasBloqueadas = ['dashboard','usuarios','contratos','planejado','caixinhas','custos-fixos','taxas','precificacao','simulador','analise','relatorios','config','admin','admin-empresas','admin-planos'];
 
   check('Menu do Atendente NÃO mostra "Usuários"', await page.evaluate(() => ![...document.querySelectorAll('.nav-item')].some(n=>n.dataset.rota==='usuarios')));
   check('Menu do Atendente NÃO mostra "Dashboard"', await page.evaluate(() => ![...document.querySelectorAll('.nav-item')].some(n=>n.dataset.rota==='dashboard')));
-  check('Menu do Atendente mostra só as 4 rotas permitidas (Entradas, Saídas, Insumos, Produtos)', await page.evaluate((permitidas) => {
+  check('Menu do Atendente mostra só as rotas permitidas (Entradas, Saídas, Insumos, Produtos, Movimentações, Controle de Estoque, Lista de Compras)', await page.evaluate((permitidas) => {
     const rotasNoMenu = [...document.querySelectorAll('.nav-item')].map(n=>n.dataset.rota);
     return rotasNoMenu.length===permitidas.length && permitidas.every(r=>rotasNoMenu.includes(r));
   }, rotasPermitidas));

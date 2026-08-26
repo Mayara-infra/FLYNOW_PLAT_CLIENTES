@@ -83,7 +83,7 @@ async function testarStore(){
     companies:{}, insumos:[], insumos_historico_precos:[], fichas_tecnicas:[], fichas_tecnicas_itens:[],
     custos_fixos:[], taxas:[], notificacoes:[], categorias:[], entradas:[], saidas:[], planejado:[],
     clientes:[], vendas:[], vendas_itens:[], servicos:[], metas:[], reservas:[], contratos:[],
-    contratos_parcelas:[], caixinhas:[], caixinhas_lancamentos:[], users:[]
+    contratos_parcelas:[], caixinhas:[], caixinhas_lancamentos:[], users:[], lojas:[], movimentos_estoque:[]
   };
   db.companies['company-teste'] = { id:'company-teste', nome:'Donana Lanchonete', faturamento_medio_mensal: 15000 };
   // Colaborador pré-existente, pra testar atualizarFuncaoColaborador.

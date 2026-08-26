@@ -458,3 +458,36 @@ No SQL Editor do seu Supabase, rode `sql/013_etapa7_entrada_unica.sql`. Depois s
 ### 13.5 Próximos passos
 
 Com sua validação, sigo para o próximo bloco: sinalização verde/vermelho de estoque + lista de compras automática.
+
+## 14. Etapa 7 Ajustes, parte 3 — Estoque separado da Precificação (Movimentações, Controle, Lista de Compras)
+
+Você mandou o print da sua própria planilha de controle de estoque (4 abas: Cadastro, Movimentações do Estoque, Controle de Estoque, Lista de Compras) e pediu para o app seguir essa mesma lógica, separada de vez da tela de Precificação. Esta entrega completa as 4 abas.
+
+### 14.1 O que rodar
+
+No SQL Editor do seu Supabase, rode `sql/014_etapa7_movimentacoes_lojas.sql`. Depois suba os arquivos alterados no GitHub — o Vercel publica sozinho.
+
+### 14.2 O que mudou
+
+- O grupo de menu **"Estoque"** agora tem 5 telas: **Produtos** e **Insumos** (o "Cadastro" — já existiam), e 3 novas: **Movimentações**, **Controle de Estoque** e **Lista de Compras**.
+- **Movimentações do Estoque**: um histórico de toda entrada, saída, ajuste de contagem e transferência de estoque, de qualquer produto ou insumo. Você registra um movimento escolhendo o item, a quantidade (ou, no caso de "Ajuste", a nova contagem física — o sistema calcula a diferença sozinho), e opcionalmente uma loja e um motivo. **Toda venda também aparece aqui automaticamente** — a baixa de estoque de uma venda sempre deixa um rastro completo, não é mais um número que muda sem explicação.
+- **Sobre "Transferência de loja"**: como você confirmou, o estoque continua sendo um número só por empresa (não é dividido por loja) — "loja" é só uma etiqueta de rastreio (de onde saiu, para onde foi), sem separar o saldo. Se no futuro você precisar do saldo separado de verdade por loja, isso é um projeto à parte, maior, que a gente desenha quando for a hora.
+- **Controle de Estoque**: uma lista única com todo produto de revenda e insumo que tem estoque controlado, mostrando a quantidade atual, se está "Precisa repor" ou "Estoque ok", e o custo do estoque parado (quantidade × custo unitário), com o total geral no topo — igual à sua planilha. Produtos fabricados aparecem na lista (para você ver a quantidade), mas sem custo próprio — o custo deles já está contado nos insumos que os compõem.
+- **Lista de Compras**: para cada insumo e produto de revenda com estoque máximo cadastrado, calcula quanto comprar (estoque máximo − atual, nunca negativo) e o valor estimado dessa compra, com o total geral no topo. Produtos fabricados não entram aqui — ninguém compra um fabricado pronto, só os insumos dele (que já estão na lista).
+- A categoria sugerida ao cadastrar um insumo ganhou as opções que você usa na sua planilha (Perecíveis, Carnes, Verduras), além das que já existiam — continua sendo só uma sugestão, você pode digitar qualquer categoria.
+
+### 14.3 Testes realizados
+
+- **Automatizado, em Node** (`tests/test-etapa7-4-estoque-separado-store.js`, 22 checks): cadastro de lojas; os 4 tipos de movimento (entrada soma, saída subtrai, ajuste calcula a diferença da recontagem, transferência não muda o saldo total mas fica registrada); e a rastreabilidade completa — uma venda gera automaticamente um movimento de saída, e excluir a venda gera o estorno.
+- **Automatizado, num navegador real** (`tests/test-etapa7-4-estoque-separado-render.js`, 24 checks): as 5 telas no menu; cadastro rápido de loja; os toggles do formulário de movimento (Quantidade x Nova contagem, Loja única x origem/destino); um movimento de entrada realmente somando no estoque e aparecendo na listagem; a tela de Controle de Estoque com o status e custo corretos; a Lista de Compras calculando "Comprar" certo e excluindo produtos fabricados.
+- **Regressão completa**: os 21 arquivos de teste anteriores rodados de novo — todos passando. Duas checagens em testes antigos (`test-etapa6-2-render.js`, `test-etapa7-3-estoque-render.js`) foram atualizadas porque contavam o número exato de itens do grupo "Estoque"/rotas do Colaborador, que cresceu de propósito com as 3 telas novas.
+
+### 14.4 Checklist para você validar na plataforma
+
+1. Veja se o menu "Estoque" agora mostra as 5 telas.
+2. Cadastre uma loja e registre um movimento de Entrada de um insumo: confira se o estoque aumenta e se o movimento aparece na listagem.
+3. Abra Controle de Estoque e Lista de Compras: confira se os números batem com o que você espera (estoque atual, status, quanto comprar).
+
+### 14.5 Próximos passos
+
+Com sua validação, sigo para o próximo bloco combinado: a precificação por markup (custos fixos automáticos, custos adicionais editáveis direto na Precificação, posicionamento configurável por empresa) e as Caixinhas editáveis com retirada gerando Saída automática.

@@ -38,9 +38,17 @@ const NAV_GROUPS = [
   // como confuso: ela esperava uma aba exclusiva de controle de estoque).
   // "Fichas Técnicas" virou "Produtos" no rótulo do menu (o nome interno
   // da tela/rota "fichas" não mudou, só como aparece aqui).
+  // Ajuste pós-7.2, parte 3 — a usuária mandou a própria planilha de
+  // controle de estoque (4 abas: Cadastro, Movimentações, Controle,
+  // Lista de Compras) e pediu essa mesma separação, de vez, da tela de
+  // Precificação. "Produtos"/"Insumos" já cobrem o "Cadastro"; as 3
+  // telas novas completam o resto.
   { label: 'Estoque', items: [
     {rota:'fichas', label:'Produtos', ic:'📦'},
-    {rota:'insumos', label:'Insumos', ic:'🧺'}
+    {rota:'insumos', label:'Insumos', ic:'🧺'},
+    {rota:'movimentacoes-estoque', label:'Movimentações', ic:'🔄'},
+    {rota:'controle-estoque', label:'Controle de Estoque', ic:'📋'},
+    {rota:'lista-compras', label:'Lista de Compras', ic:'🛒'}
   ]},
   { label: 'Cadastre seus custos', items: [
     {rota:'categorias', label:'Categorias', ic:'🏷️'},
@@ -107,11 +115,14 @@ const ATENDENTE_NAV_GROUPS = [
   ]},
   { label: 'Estoque', items: [
     {rota:'fichas', label:'Produtos', ic:'📦'},
-    {rota:'insumos', label:'Insumos', ic:'🧺'}
+    {rota:'insumos', label:'Insumos', ic:'🧺'},
+    {rota:'movimentacoes-estoque', label:'Movimentações', ic:'🔄'},
+    {rota:'controle-estoque', label:'Controle de Estoque', ic:'📋'},
+    {rota:'lista-compras', label:'Lista de Compras', ic:'🛒'}
   ]}
 ];
 /** Rotas que o Atendente de caixa pode acessar — usado como reforço visual em App.render() (a proteção real é o RLS). */
-const ATENDENTE_ROTAS_PERMITIDAS = ['entradas','vendas','saidas','insumos','fichas'];
+const ATENDENTE_ROTAS_PERMITIDAS = ['entradas','vendas','saidas','insumos','fichas','movimentacoes-estoque','controle-estoque','lista-compras'];
 const TITULOS = {
   'dashboard':['Dashboard','Visão geral do seu negócio'],
   'entradas':['Entradas','Registre suas vendas e entradas — tudo o que entrou na empresa, num lugar só'],
@@ -124,6 +135,9 @@ const TITULOS = {
   'caixinhas':['4 Caixinhas','Operacional, Investimento, Reserva de Emergência e Pró-labore — divida a semana e acompanhe o saldo de cada uma'],
   'insumos':['Base de Insumos','Cadastre cada insumo uma única vez e use em quantas fichas técnicas precisar'],
   'fichas':['Produtos','Cadastre os produtos que você vende — revenda (comprado pronto) ou fabricado (com receita e insumos) — com estoque, preço e lucro'],
+  'movimentacoes-estoque':['Movimentações do Estoque','Histórico de entradas, saídas, ajustes e transferências de estoque'],
+  'controle-estoque':['Controle de Estoque','Quantidade atual, status e custo do estoque parado de cada produto/insumo'],
+  'lista-compras':['Lista de Compras','O que comprar e quanto, para voltar ao estoque máximo de cada item'],
   'servicos':['Serviços','Cadastre serviços vendidos — sem insumo, sem estoque'],
   'custos-fixos':['Custos Fixos','Seus custos mensais que não variam com o volume de vendas'],
   'taxas':['Taxas e Despesas','Impostos, taxas de cartão, delivery, comissões e marketplace'],
@@ -229,7 +243,7 @@ const App = {
         <div class="nav-item" data-rota="${item.rota}" onclick="App.navigate('${item.rota}')">
           <span class="ic">${item.ic}</span>
           <span>${item.label}</span>
-          ${item.rota==='insumos' || item.rota==='fichas' ? `<span class="badge-count" id="badgeNav_${item.rota}" style="display:none;"></span>` : ''}
+          ${item.rota==='insumos' || item.rota==='fichas' || item.rota==='lista-compras' ? `<span class="badge-count" id="badgeNav_${item.rota}" style="display:none;"></span>` : ''}
         </div>
       `).join('')}
     `).join('');
@@ -283,6 +297,9 @@ const App = {
         case 'caixinhas': renderCaixinhas(root); break;
         case 'insumos': renderInsumos(root); break;
         case 'fichas': param ? renderFichaDetalhe(root, param) : renderFichas(root); break;
+        case 'movimentacoes-estoque': renderMovimentacoesEstoque(root); break;
+        case 'controle-estoque': renderControleEstoque(root); break;
+        case 'lista-compras': renderListaCompras(root); break;
         case 'servicos': renderServicos(root); break;
         case 'custos-fixos': renderCustosFixos(root); break;
         case 'taxas': renderTaxas(root); break;
@@ -372,6 +389,16 @@ const App = {
       const qtd = Calc.insumosComEstoqueBaixo(state.insumos).length;
       badgeInsumos.style.display = qtd>0 ? 'inline-block' : 'none';
       badgeInsumos.textContent = qtd;
+    }
+    // Ajuste pós-7.2, parte 3 — quantos itens (produto de revenda ou insumo)
+    // estão precisando de compra agora, para o usuário ver de relance no menu.
+    const badgeListaCompras = document.getElementById('badgeNav_lista-compras');
+    if(badgeListaCompras){
+      const qtd = typeof _itensParaListaCompras==='function'
+        ? _itensParaListaCompras().filter(it=>(Calc.quantidadeParaComprar(it)||0)>0).length
+        : 0;
+      badgeListaCompras.style.display = qtd>0 ? 'inline-block' : 'none';
+      badgeListaCompras.textContent = qtd;
     }
   },
 
