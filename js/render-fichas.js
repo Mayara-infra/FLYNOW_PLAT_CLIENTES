@@ -23,21 +23,26 @@ function renderListaFichas(){
   }
   const insumosPorId = Object.fromEntries(state.insumos.map(i=>[i.id,i]));
   const baixoEstoque = Calc.produtosComEstoqueBaixo(state.fichas);
+  const badgeTipoProduto = (tipo)=> tipo==='revenda'
+    ? '<span class="badge badge-neutro" title="Comprado pronto, sem receita">Revenda</span>'
+    : '<span class="badge badge-neutro" title="Tem receita, usa insumos">Fabricado</span>';
   card.innerHTML = `
-    ${baixoEstoque.length>0 ? `<div class="note-box warn"><span class="icon">⚠️</span><span>${baixoEstoque.length} produto(s) no ponto de reposição ou abaixo dele: ${baixoEstoque.map(f=>escapeHtml(f.nome)).join(', ')}.</span></div>` : ''}
+    ${baixoEstoque.length>0 ? `<div class="note-box warn"><span class="icon">⚠️</span><span>${baixoEstoque.length} produto(s) no estoque mínimo ou abaixo dele: ${baixoEstoque.map(f=>escapeHtml(f.nome)).join(', ')}.</span></div>` : ''}
     <table class="data-table">
-      <thead><tr><th>Produto</th><th>Código</th><th>Categoria</th><th class="num">Custo total</th><th class="num">Estoque</th><th></th><th></th></tr></thead>
+      <thead><tr><th>Produto</th><th>Tipo</th><th>Código</th><th>Categoria</th><th class="num">Custo total</th><th class="num">Estoque</th><th></th><th></th></tr></thead>
       <tbody>
         ${state.fichas.map(f=>{
           const c = Calc.calcularCustoFicha(f, insumosPorId);
-          const estoqueBaixo = f.estoqueQtd!=null && f.estoqueReporEm!=null && f.estoqueQtd<=f.estoqueReporEm;
+          const minimo = f.estoqueMinimo ?? f.estoqueReporEm;
+          const estoqueBaixo = f.estoqueQtd!=null && minimo!=null && f.estoqueQtd<=minimo;
           return `
           <tr style="cursor:pointer;" onclick="App.navigate('fichas','${f.id}')">
             <td data-label="Produto"><b>${escapeHtml(f.nome)}</b> ${f.avisoCustoAlterado?'<span class="badge badge-alerta">custo alterado</span>':''}${f.criadoPor?`<div class="small-muted" style="font-size:11.5px;">Cadastrado por: ${escapeHtml(Store.nomeUsuario(f.criadoPor))}</div>`:''}</td>
+            <td data-label="Tipo">${badgeTipoProduto(f.tipoProduto)}</td>
             <td data-label="Código">${escapeHtml(f.codigo)||'<span class="small-muted">—</span>'}</td>
             <td data-label="Categoria"><span class="badge badge-neutro">${escapeHtml(f.categoria)}</span></td>
             <td data-label="Custo total" class="num"><b>${fmtBRL(c.custoVariavelUnitario)}</b></td>
-            <td data-label="Estoque" class="num">${f.estoqueQtd!=null ? `${fmtNum(f.estoqueQtd,f.estoqueQtd%1?2:0)} ${estoqueBaixo?'<span class=\"badge badge-alerta\" title=\"No ponto de reposição ou abaixo\">baixo</span>':''}` : '<span class="small-muted">não controlado</span>'}</td>
+            <td data-label="Estoque" class="num">${f.estoqueQtd!=null ? `${fmtNum(f.estoqueQtd,f.estoqueQtd%1?2:0)} ${estoqueBaixo?'<span class=\"badge badge-alerta\" title=\"No estoque mínimo ou abaixo\">baixo</span>':''}` : '<span class="small-muted">não controlado</span>'}</td>
             <td data-label="" style="text-align:right;" onclick="event.stopPropagation();"><button class="btn btn-secondary btn-sm" onclick="App.navigate('fichas','${f.id}')">Abrir</button></td>
             <td data-label="" style="text-align:right;" onclick="event.stopPropagation();"><button class="btn-icon" title="Excluir" onclick="excluirFicha('${f.id}')">🗑️</button></td>
           </tr>
@@ -65,6 +70,14 @@ function abrirFormNovaFicha(){
         <label>Unidade de venda</label>
         <input type="text" id="nf_unidade" placeholder="Ex: 1 unidade" value="1 unidade">
       </div>
+      <div class="field">
+        <label>Tipo de produto</label>
+        <select id="nf_tipoProduto">
+          <option value="fabricado">Fabricado (tem receita, usa insumos)</option>
+          <option value="revenda">Revenda (comprado pronto, sem receita)</option>
+        </select>
+        <span class="help">Pode mudar depois em "Editar dados do produto".</span>
+      </div>
     </div>
     <div class="modal-actions">
       <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
@@ -76,7 +89,10 @@ function abrirFormNovaFicha(){
 function salvarNovaFicha(){
   const nome = txtInput('nf_nome');
   if(!nome){ setErro('nf_nome', true); showToast('Informe o nome do produto.', 'erro'); return; }
-  const ficha = Store.addFicha({ nome, categoria: txtInput('nf_categoria')||'Outros', unidadeVenda: txtInput('nf_unidade')||'1 unidade' });
+  const ficha = Store.addFicha({
+    nome, categoria: txtInput('nf_categoria')||'Outros', unidadeVenda: txtInput('nf_unidade')||'1 unidade',
+    tipoProduto: document.getElementById('nf_tipoProduto').value
+  });
   Modal.closeCustom();
   App.navigate('fichas', ficha.id);
 }
@@ -107,7 +123,7 @@ function renderFichaDetalhe(root, id){
     <div class="card">
       <div class="card-header">
         <div>
-          <h2 style="display:flex;align-items:center;gap:8px;">${escapeHtml(ficha.nome)} <button class="btn-icon" title="Editar dados do produto" onclick="abrirEditarFicha('${ficha.id}')">✏️</button></h2>
+          <h2 style="display:flex;align-items:center;gap:8px;">${escapeHtml(ficha.nome)} <button class="btn-icon" title="Editar dados do produto" onclick="abrirEditarFicha('${ficha.id}')">✏️</button> ${ficha.tipoProduto==='revenda' ? '<span class="badge badge-neutro">Revenda</span>' : '<span class="badge badge-neutro">Fabricado</span>'}</h2>
           <p>${escapeHtml(ficha.categoria)} · unidade de venda: ${escapeHtml(ficha.unidadeVenda)}${ficha.codigo?` · código: ${escapeHtml(ficha.codigo)}`:''}${ficha.fornecedor?` · fornecedor: ${escapeHtml(ficha.fornecedor)}`:''}</p>
         </div>
         <div class="actions">
@@ -124,6 +140,7 @@ function renderFichaDetalhe(root, id){
         </div>` : ''}
 
       <div class="card-header" style="margin-top:6px;"><h2 style="font-size:15px;">Insumos deste produto</h2><div class="actions"><button class="btn btn-primary btn-sm" onclick="abrirAdicionarInsumoFicha('${ficha.id}')">+ Adicionar insumo</button></div></div>
+      ${ficha.tipoProduto==='revenda' ? `<div class="note-box info"><span class="icon">ℹ️</span><span>Este produto está marcado como "Revenda" — normalmente não tem insumos, porque já é comprado pronto. Se ele na verdade for fabricado com receita, mude o tipo em "Editar dados do produto".</span></div>` : ''}
 
       ${ficha.itens.length===0 ? `<p class="small-muted">Nenhum insumo adicionado ainda.</p>` : `
         <div class="item-row header"><div>Insumo</div><div>Quantidade</div><div class="num">Custo</div><div></div><div></div></div>
@@ -157,14 +174,19 @@ function renderFichaDetalhe(root, id){
       <div class="card-header" style="margin-top:20px;"><h2 style="font-size:15px;">Estoque</h2></div>
       ${ficha.estoqueQtd==null ? `
         <p class="small-muted">Estoque não controlado para este produto. Você pode ativar em "Editar dados do produto".</p>
-      ` : `
+      ` : (()=>{
+        const minimo = ficha.estoqueMinimo ?? ficha.estoqueReporEm;
+        const baixo = minimo!=null && ficha.estoqueQtd<=minimo;
+        const comprar = Calc.quantidadeParaComprar(ficha);
+        return `
         <div class="result-grid">
-          <div class="kpi-tile ${ficha.estoqueReporEm!=null && ficha.estoqueQtd<=ficha.estoqueReporEm ? 'warn':''}"><div class="lbl">Estoque atual</div><div class="val">${fmtNum(ficha.estoqueQtd, ficha.estoqueQtd%1?2:0)}</div></div>
-          <div class="kpi-tile"><div class="lbl">Repor em</div><div class="val">${ficha.estoqueReporEm!=null?fmtNum(ficha.estoqueReporEm, ficha.estoqueReporEm%1?2:0):'—'}</div></div>
+          <div class="kpi-tile ${baixo?'warn':''}"><div class="lbl">Estoque atual</div><div class="val">${fmtNum(ficha.estoqueQtd, ficha.estoqueQtd%1?2:0)}</div></div>
+          <div class="kpi-tile"><div class="lbl">Estoque mínimo</div><div class="val">${minimo!=null?fmtNum(minimo, minimo%1?2:0):'—'}</div></div>
+          <div class="kpi-tile"><div class="lbl">Estoque máximo</div><div class="val">${ficha.estoqueMaximo!=null?fmtNum(ficha.estoqueMaximo, ficha.estoqueMaximo%1?2:0):'—'}</div></div>
         </div>
-        ${ficha.estoqueReporEm!=null && ficha.estoqueQtd<=ficha.estoqueReporEm ? `<div class="note-box warn" style="margin-top:8px;"><span class="icon">⚠️</span><span>Estoque no ponto de reposição ou abaixo dele — considere repor.</span></div>` : ''}
+        ${baixo ? `<div class="note-box warn" style="margin-top:8px;"><span class="icon">⚠️</span><span>Estoque no mínimo ou abaixo dele${comprar!=null?` — sugestão: comprar ${fmtNum(comprar, comprar%1?2:0)} para chegar ao máximo`:''}.</span></div>` : ''}
         <p class="small-muted" style="margin-top:6px;">O estoque é descontado automaticamente a cada venda deste produto, e devolvido se a venda for excluída.</p>
-      `}
+      `;})()}
 
       <hr class="divider">
       <button class="btn btn-ghost" onclick="excluirFicha('${ficha.id}')">Excluir esta ficha técnica</button>
@@ -189,13 +211,25 @@ function abrirEditarFicha(id){
       <div class="field"><label>Código <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label><input type="text" id="ef_codigo" value="${escapeHtml(ficha.codigo||'')}" placeholder="Ex: SKU-001"></div>
       <div class="field"><label>Fornecedor <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label><input type="text" id="ef_fornecedor" value="${escapeHtml(ficha.fornecedor||'')}"></div>
       <div class="field">
+        <label>Tipo de produto</label>
+        <select id="ef_tipoProduto">
+          <option value="fabricado" ${ficha.tipoProduto!=='revenda'?'selected':''}>Fabricado (tem receita, usa insumos)</option>
+          <option value="revenda" ${ficha.tipoProduto==='revenda'?'selected':''}>Revenda (comprado pronto, sem receita)</option>
+        </select>
+      </div>
+      <div class="field">
         <label>Estoque atual <span style="font-weight:400;color:var(--texto-fraco)">(opcional — deixe vazio para não controlar estoque)</span></label>
         <input type="number" step="0.01" id="ef_estoque" value="${ficha.estoqueQtd??''}" placeholder="Ex: 20">
       </div>
       <div class="field">
-        <label>Repor em <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
-        <input type="number" min="0" step="0.01" id="ef_reporEm" value="${ficha.estoqueReporEm??''}" placeholder="Ex: 5">
+        <label>Estoque mínimo <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+        <input type="number" min="0" step="0.01" id="ef_estoqueMinimo" value="${(ficha.estoqueMinimo??ficha.estoqueReporEm)??''}" placeholder="Ex: 5">
         <span class="help">Quando o estoque chegar nesse valor (ou abaixo), um alerta aparece na tela de Produtos e no Dashboard.</span>
+      </div>
+      <div class="field">
+        <label>Estoque máximo <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+        <input type="number" min="0" step="0.01" id="ef_estoqueMaximo" value="${ficha.estoqueMaximo??''}" placeholder="Ex: 50">
+        <span class="help">Usado para calcular quanto comprar quando o estoque estiver baixo.</span>
       </div>
     </div>
     <div class="modal-actions">
@@ -210,13 +244,16 @@ function salvarEdicaoFicha(id){
   if(!nome){ showToast('Informe o nome do produto.', 'erro'); return; }
   const volume = document.getElementById('ef_volume').value;
   const estoque = document.getElementById('ef_estoque').value;
-  const reporEm = document.getElementById('ef_reporEm').value;
+  const estoqueMinimo = document.getElementById('ef_estoqueMinimo').value;
+  const estoqueMaximo = document.getElementById('ef_estoqueMaximo').value;
   Store.updateFicha(id, {
     nome, categoria: txtInput('ef_categoria')||'Outros', unidadeVenda: txtInput('ef_unidade')||'1 unidade',
     volumeVendidoMensal: volume==='' ? null : parseFloat(volume),
     codigo: txtInput('ef_codigo'), fornecedor: txtInput('ef_fornecedor'),
+    tipoProduto: document.getElementById('ef_tipoProduto').value,
     estoqueQtd: estoque==='' ? null : parseFloat(estoque),
-    estoqueReporEm: reporEm==='' ? null : parseFloat(reporEm)
+    estoqueMinimo: estoqueMinimo==='' ? null : parseFloat(estoqueMinimo),
+    estoqueMaximo: estoqueMaximo==='' ? null : parseFloat(estoqueMaximo)
   });
   Modal.closeCustom();
   App.rerender();

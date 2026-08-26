@@ -124,7 +124,8 @@ const path = require('path');
   check('Criar atendente chama a API com a empresa do Gerente logado', await page.evaluate(() => window._chamadasApi.some(p=>p.email==='carlos@donana.com' && p.companyId==='comp-donana' && p.papel==='company_user')));
   check('Atendente criado aparece no Store (cache local) sem precisar recarregar', await page.evaluate(() => Store.get().usuariosEmpresa.some(u=>u.email==='carlos@donana.com')));
   let textoUsuariosDepois = await page.locator('#viewRoot').innerText();
-  check('Atendente criado aparece na tela de Usuários', textoUsuariosDepois.includes('Carlos Caixa') && /Atendente de caixa/.test(textoUsuariosDepois));
+  // Etapa 7.2: o rótulo de "company_user" virou "Colaborador" (era "Atendente de caixa").
+  check('Atendente criado aparece na tela de Usuários', textoUsuariosDepois.includes('Carlos Caixa') && /Colaborador/.test(textoUsuariosDepois));
 
   // Erro da API deve aparecer pro usuário (toast), não travar a tela.
   await page.click('button[onclick="abrirFormNovoAtendente()"]');
@@ -160,14 +161,15 @@ const path = require('path');
     await page.evaluate((r) => { location.hash = '#/'+r; }, rota);
     await page.waitForTimeout(120);
     const texto = await page.locator('#viewRoot').innerText();
-    check(`Atendente é bloqueado (mensagem, não a tela) em #/${rota}`, /Atendente de caixa|exclusiv/i.test(texto));
+    // Etapa 7.2: o rótulo de "company_user" virou "Colaborador" (era "Atendente de caixa").
+    check(`Atendente é bloqueado (mensagem, não a tela) em #/${rota}`, /Colaborador|exclusiv/i.test(texto));
   }
 
   for(const rota of rotasPermitidas){
     await page.evaluate((r) => { location.hash = '#/'+r; }, rota);
     await page.waitForTimeout(120);
     const texto = await page.locator('#viewRoot').innerText();
-    check(`Atendente consegue acessar #/${rota} normalmente (não vê mensagem de bloqueio)`, !/Atendente de caixa — esta área/i.test(texto));
+    check(`Atendente consegue acessar #/${rota} normalmente (não vê mensagem de bloqueio)`, !/esta área não está disponível/i.test(texto));
   }
 
   /* ============ Admin Flynow: Nova empresa ============ */

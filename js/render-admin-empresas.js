@@ -61,7 +61,7 @@ function renderAdminEmpresaDetalhe(root, id){
     return;
   }
   const usuarios = AdminStore.usuariosDaEmpresa(id);
-  const papelLabel = {flynow_admin:'Admin FLYNOW', company_admin:'Gerente', company_user:'Atendente de caixa'};
+  const papelLabel = {flynow_admin:'Admin FLYNOW', company_admin:'Gerente', company_user:'Colaborador'};
 
   root.innerHTML = `
     <div class="toolbar-row">

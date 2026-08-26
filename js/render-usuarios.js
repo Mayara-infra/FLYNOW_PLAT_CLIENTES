@@ -14,7 +14,10 @@ function renderUsuarios(root){
   const usuarios = Store.get().usuariosEmpresa;
   const papelInfo = {
     company_admin: { label: 'Gerente', cls: 'badge-verde' },
-    company_user: { label: 'Atendente de caixa', cls: 'badge-neutro' },
+    // Etapa 7: rótulo trocado de "Atendente de caixa" para "Colaborador" —
+    // o valor gravado no banco continua "company_user" (mesmo princípio já
+    // usado desde a Etapa 6.2, para não mexer em login existente).
+    company_user: { label: 'Colaborador', cls: 'badge-neutro' },
     flynow_admin: { label: 'Admin FLYNOW', cls: 'badge-alerta' }
   };
   const badgePapel = (papel)=>{
@@ -25,12 +28,12 @@ function renderUsuarios(root){
   root.innerHTML = `
     <div class="toolbar-row">
       <p class="small-muted">Usuários com acesso a ${escapeHtml(Auth.state.empresaNome || 'esta empresa')} (${usuarios.length}).</p>
-      <button class="btn btn-primary btn-sm" onclick="abrirFormNovoAtendente()">+ Novo atendente de caixa</button>
+      <button class="btn btn-primary btn-sm" onclick="abrirFormNovoAtendente()">+ Novo colaborador</button>
     </div>
 
     <div class="note-box info">
       <span class="icon">ℹ️</span>
-      <span><b>Gerente</b> vê e usa tudo no sistema, inclusive esta tela. <b>Atendente de caixa</b> só acessa Entradas, Saídas e Produtos — sem ver Dashboard, Financeiro nem Configurações.</span>
+      <span><b>Gerente</b> vê e usa tudo no sistema, inclusive esta tela. <b>Colaborador</b> só acessa Entradas, Saídas e Produtos — sem ver Dashboard, Financeiro nem Configurações. O campo "Função" é só organizacional (ex: "Caixa", "Cozinha") e não muda o que a pessoa pode acessar.</span>
     </div>
 
     <div class="card">
@@ -38,15 +41,17 @@ function renderUsuarios(root){
         <div class="empty-state"><div class="ic">👥</div><h3>Nenhum usuário encontrado</h3></div>
       ` : `
         <table class="data-table">
-          <thead><tr><th>Nome</th><th>E-mail</th><th>Papel</th><th>Cadastrado em</th><th>Último acesso</th></tr></thead>
+          <thead><tr><th>Nome</th><th>E-mail</th><th>Papel</th><th>Função</th><th>Cadastrado em</th><th>Último acesso</th><th></th></tr></thead>
           <tbody>
             ${usuarios.map(u=>`
               <tr>
                 <td data-label="Nome">${escapeHtml(u.nome)}${u.id===Auth.state.userId ? ' <span class="small-muted">(você)</span>' : ''}</td>
                 <td data-label="E-mail">${escapeHtml(u.email)}</td>
                 <td data-label="Papel">${badgePapel(u.papel)}</td>
+                <td data-label="Função">${escapeHtml(u.funcao)||'<span class="small-muted">—</span>'}</td>
                 <td data-label="Cadastrado em">${fmtData(u.criadoEm)}</td>
                 <td data-label="Último acesso">${u.ultimoAcesso ? fmtData(u.ultimoAcesso) : '—'}</td>
+                <td data-label="" style="text-align:right;">${u.papel==='company_user' ? `<button class="btn-icon" title="Editar função" onclick="abrirEditarFuncaoColaborador('${u.id}')">✏️</button>` : ''}</td>
               </tr>
             `).join('')}
           </tbody>
@@ -59,7 +64,7 @@ function renderUsuarios(root){
 function abrirFormNovoAtendente(){
   const html = `
     <button class="modal-close" onclick="Modal.closeCustom()">×</button>
-    <h3>Novo atendente de caixa</h3>
+    <h3>Novo colaborador</h3>
     <p class="small-muted">Ele(a) vai conseguir acessar só Entradas, Saídas e Produtos — nada de Dashboard, Financeiro ou Configurações.</p>
     <div class="form-grid">
       <div class="field"><label>Nome <span class="req">*</span></label><input type="text" id="atd_nome" placeholder="Nome de quem vai usar o caixa"></div>
@@ -67,6 +72,7 @@ function abrirFormNovoAtendente(){
     </div>
     <div class="form-grid single">
       <div class="field"><label>Senha inicial <span class="req">*</span></label><input type="text" id="atd_senha" placeholder="Mínimo 6 caracteres — combine com a pessoa"></div>
+      <div class="field"><label>Função <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label><input type="text" id="atd_funcao" placeholder="Ex: Caixa, Cozinha, Estoque"></div>
     </div>
     <div class="modal-actions">
       <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
@@ -80,13 +86,15 @@ async function salvarNovoAtendente(){
   const nome = txtInput('atd_nome');
   const email = txtInput('atd_email');
   const senha = txtInput('atd_senha');
+  const funcao = txtInput('atd_funcao');
   if(!nome || !email || !senha){ showToast('Preencha nome, e-mail e senha.', 'erro'); return; }
   if(senha.length < 6){ showToast('A senha precisa ter pelo menos 6 caracteres.', 'erro'); return; }
 
   const btn = document.getElementById('atd_btnSalvar');
   btn.disabled = true; btn.textContent = 'Criando…';
   try{
-    await Store.criarAtendente({ nome, email, senha });
+    const resultado = await Store.criarAtendente({ nome, email, senha });
+    if(funcao) await Store.atualizarFuncaoColaborador(resultado.userId, funcao);
     Modal.closeCustom();
     App.rerender();
     showToast(`Acesso de "${nome}" criado com sucesso.`);
@@ -94,4 +102,31 @@ async function salvarNovoAtendente(){
     showToast(e.message || 'Não foi possível criar o acesso agora.', 'erro');
     btn.disabled = false; btn.textContent = 'Criar acesso';
   }
+}
+
+function abrirEditarFuncaoColaborador(userId){
+  const usuario = Store.get().usuariosEmpresa.find(u=>u.id===userId);
+  if(!usuario) return;
+  const html = `
+    <button class="modal-close" onclick="Modal.closeCustom()">×</button>
+    <h3>Função de ${escapeHtml(usuario.nome)}</h3>
+    <p class="small-muted">Só organizacional — não muda o que essa pessoa pode acessar no sistema.</p>
+    <div class="form-grid single">
+      <div class="field"><label>Função</label><input type="text" id="ef_funcao" value="${escapeHtml(usuario.funcao||'')}" placeholder="Ex: Caixa, Cozinha, Estoque"></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarFuncaoColaborador('${userId}')">Salvar</button>
+    </div>
+  `;
+  Modal.openCustom(html);
+}
+
+async function salvarFuncaoColaborador(userId){
+  const funcao = txtInput('ef_funcao');
+  const r = await Store.atualizarFuncaoColaborador(userId, funcao);
+  if(r && r.error){ showToast('Não foi possível salvar a função agora.', 'erro'); return; }
+  Modal.closeCustom();
+  App.rerender();
+  showToast('Função atualizada.');
 }

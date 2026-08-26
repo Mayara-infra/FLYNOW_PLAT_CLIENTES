@@ -26,19 +26,23 @@ function renderListaInsumos(){
     return;
   }
 
+  const baixoEstoque = Calc.insumosComEstoqueBaixo(state.insumos);
   card.innerHTML = `
+    ${baixoEstoque.length>0 ? `<div class="note-box warn"><span class="icon">⚠️</span><span>${baixoEstoque.length} insumo(s) no estoque mínimo ou abaixo dele: ${baixoEstoque.map(i=>escapeHtml(i.nome)).join(', ')}.</span></div>` : ''}
     <table class="data-table">
-      <thead><tr><th>Nome</th><th>Categoria</th><th>Compra</th><th class="num">Custo unitário</th><th>Fornecedor</th><th></th></tr></thead>
+      <thead><tr><th>Nome</th><th>Categoria</th><th>Compra</th><th class="num">Custo unitário</th><th class="num">Estoque</th><th>Fornecedor</th><th></th></tr></thead>
       <tbody>
         ${state.insumos.map(i=>{
           const custo = Calc.custoPorUnidadeCompra(i);
           const emUso = state.fichas.some(f=>f.itens.some(it=>it.insumoId===i.id));
+          const estoqueBaixo = i.estoqueQtd!=null && i.estoqueMinimo!=null && i.estoqueQtd<=i.estoqueMinimo;
           return `
           <tr>
             <td data-label="Nome"><b>${escapeHtml(i.nome)}</b></td>
             <td data-label="Categoria"><span class="badge badge-neutro">${escapeHtml(i.categoria)}</span></td>
             <td data-label="Compra">${fmtNum(i.qtdComprada,3)} ${i.unidadeCompra} por ${fmtBRL(i.valorPago)}</td>
             <td data-label="Custo unitário" class="num"><b>${fmtBRL(custo)}</b> /${i.unidadeCompra}</td>
+            <td data-label="Estoque" class="num">${i.estoqueQtd!=null ? `${fmtNum(i.estoqueQtd,i.estoqueQtd%1?2:0)} ${estoqueBaixo?'<span class=\"badge badge-alerta\" title=\"No estoque mínimo ou abaixo\">baixo</span>':''}` : '<span class="small-muted">não controlado</span>'}</td>
             <td data-label="Fornecedor">${escapeHtml(i.fornecedor)||'—'}</td>
             <td data-label="Ações" style="text-align:right;white-space:nowrap;">
               <button class="btn-icon" title="Histórico de preços" onclick="abrirHistoricoInsumo('${i.id}')">📈</button>
@@ -98,6 +102,21 @@ function abrirFormInsumo(id){
         <textarea id="fi_obs" rows="2" placeholder="Opcional">${insumo?escapeHtml(insumo.observacoes):''}</textarea>
       </div>
     </div>
+    <div class="card-header" style="margin-top:14px;"><h2 style="font-size:14px;">Estoque <span style="font-weight:400;color:var(--texto-fraco)">(opcional — deixe em branco para não controlar estoque deste insumo)</span></h2></div>
+    <div class="form-grid">
+      <div class="field">
+        <label>Estoque atual</label>
+        <input type="number" step="0.001" id="fi_estoqueQtd" value="${insumo&&insumo.estoqueQtd!=null?insumo.estoqueQtd:''}" placeholder="Ex: 20">
+      </div>
+      <div class="field">
+        <label>Estoque mínimo</label>
+        <input type="number" min="0" step="0.001" id="fi_estoqueMinimo" value="${insumo&&insumo.estoqueMinimo!=null?insumo.estoqueMinimo:''}" placeholder="Ex: 5">
+      </div>
+      <div class="field">
+        <label>Estoque máximo</label>
+        <input type="number" min="0" step="0.001" id="fi_estoqueMaximo" value="${insumo&&insumo.estoqueMaximo!=null?insumo.estoqueMaximo:''}" placeholder="Ex: 50">
+      </div>
+    </div>
     <div class="note-box" id="fi_preview" style="margin-top:6px;">Preencha quantidade e valor para ver o custo calculado.</div>
     <div class="modal-actions">
       <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
@@ -131,6 +150,9 @@ function salvarInsumo(id){
   setErro('fi_valor', valor<=0); if(valor<=0) ok=false;
   if(!ok){ showToast('Verifique os campos destacados.', 'erro'); return; }
 
+  const estoqueQtd = document.getElementById('fi_estoqueQtd').value;
+  const estoqueMinimo = document.getElementById('fi_estoqueMinimo').value;
+  const estoqueMaximo = document.getElementById('fi_estoqueMaximo').value;
   const dados = {
     nome,
     categoria: txtInput('fi_categoria') || 'Outros',
@@ -139,7 +161,10 @@ function salvarInsumo(id){
     unidadeCompra: document.getElementById('fi_unidade').value,
     valorPago: valor,
     dataCompra: document.getElementById('fi_data').value || null,
-    observacoes: txtInput('fi_obs')
+    observacoes: txtInput('fi_obs'),
+    estoqueQtd: estoqueQtd==='' ? null : parseFloat(estoqueQtd),
+    estoqueMinimo: estoqueMinimo==='' ? null : parseFloat(estoqueMinimo),
+    estoqueMaximo: estoqueMaximo==='' ? null : parseFloat(estoqueMaximo)
   };
 
   if(id){

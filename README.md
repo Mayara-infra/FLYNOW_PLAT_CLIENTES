@@ -325,4 +325,73 @@ Cole o conteúdo de `sql/009_etapa6_usuarios_papeis.sql` no **SQL Editor** do se
 - Logado como esse Gerente, criar um Atendente de caixa pela tela Usuários, e testar o login dele: confirmar que o menu dele mostra só Entradas/Saídas/Insumos/Produtos, e que tentar digitar `#/dashboard` (ou qualquer outra rota) na barra de endereço mostra a mensagem de bloqueio.
 - **O teste que só dá pra fazer contra o Supabase real:** logado como Atendente de caixa, tentar consultar `contratos`, `metas`, `caixinhas` de outra empresa (ou até da própria empresa) diretamente pela API do Supabase (não só pela tela) e confirmar que o RLS recusa — os testes automatizados provam a lógica da aplicação, só um teste contra o banco real confirma que a policy está mesmo em vigor no seu projeto.
 - Cadastrar uma Entrada/Saída/Produto com o Atendente logado e confirmar que "Lançado por" aparece certo quando o Gerente olhar depois.
+
+## 10. Etapa 7.1 — Banco de dados e estrutura de Estoque
+
+Primeira sub-etapa do módulo de Controle de Estoque (ver `FLYNOW GESTÃO - Etapa 7 Análise Técnica`, entregue e aprovada). Escopo desta rodada, e só isso: **banco de dados**. Nenhuma tela nova ainda — isso entra nas próximas sub-etapas (7.2 em diante).
+
+### 10.1 O que rodar
+
+No SQL Editor do seu Supabase, rode `sql/010_etapa7_estoque_banco.sql`. Não precisa de nenhuma variável de ambiente nova nem alteração no Vercel — é só banco.
+
+### 10.2 O que mudou
+
+- **Tabela nova `movimentos_estoque`**: histórico completo e **imutável** (nunca editado nem apagado) de toda entrada/saída/ajuste de estoque, de produto ou de insumo — a peça que faltava para o estoque parar de ser só um número sobrescrito e virar um histórico de verdade, com origem (compra/venda/consumo por ficha técnica/ajuste/perda/etc.), quantidade, saldo antes/depois e quem fez.
+- **`fichas_tecnicas`** ganhou `tipo_produto` (`revenda`/`fabricado` — classificado automaticamente nos produtos já cadastrados, olhando se o produto já tem itens de ficha técnica ou não) e `estoque_minimo`/`estoque_maximo` (substituem o antigo `estoque_repor_em`, migrando o valor já cadastrado — a coluna antiga continua existindo por enquanto, só é trocada nas telas na Etapa 7.2).
+- **`insumos`** ganhou saldo de estoque real (`estoque_qtd`, `estoque_minimo`, `estoque_maximo` — hoje `insumos` só guardava o retrato da última compra, não um saldo) e `fator_conversao_uso` (conversão entre a unidade de compra do insumo e a unidade usada na ficha técnica, ex: 1 kg = 1000 g — necessário pra Etapa 7.5 conseguir descontar insumo por receita com segurança).
+- **`saidas`** ganhou `caixinha_lancamento_id` (prepara a Etapa 7.8: retirada de caixinha vai gerar Saída financeira automaticamente, mesmo padrão já usado em `entradas.venda_id`/`entradas.contrato_id`).
+- **`users`** ganhou `funcao` (texto livre, ex: "Caixa", "Cozinha") — conforme sua decisão, o papel "Atendente de caixa" passa a aparecer como **"Colaborador"** na tela (o valor no banco continua `company_user`, mesmo princípio da Etapa 6.2), e esse campo novo é só organizacional — nunca é usado pra decidir permissão. **Pendência já identificada para a Etapa 7.2:** hoje a policy de UPDATE em `users` só permite a própria pessoa editar seu próprio cadastro (`id = auth.uid()`) — vou precisar de uma policy nova permitindo o Gerente editar a `funcao` de um Colaborador da própria empresa, sem abrir brecha para ele mudar papel/empresa de ninguém.
+
+Nenhuma tabela existente foi removida, nenhuma coluna existente foi apagada, nenhum dado existente foi alterado (só preenchido automaticamente onde fazia sentido, como classificar produtos já cadastrados em revenda/fabricado).
+
+### 10.3 Testes realizados
+
+Diferente das etapas anteriores (que testam lógica de aplicação contra um banco falso em JavaScript), esta migration foi testada **contra um Postgres real** — subi um banco local, rodei as migrations 001 a 009 (o estado atual do seu banco) e só depois a 010, para garantir que ela realmente se aplica em cima do que já existe, sem depender de suposição:
+
+- Migration roda sem erro do zero, e roda de novo sem erro (idempotente).
+- Classificação automática `revenda`/`fabricado`: testado com um produto sem ficha técnica (classificado `revenda`) e um produto com insumo vinculado (classificado `fabricado`) — os dois vieram certos.
+- Restrição "produto OU insumo, nunca os dois" em `movimentos_estoque`: testado tentando gravar os dois ao mesmo tempo (rejeitado) e nenhum dos dois (rejeitado).
+- Quantidade sempre positiva: testado gravando quantidade zero (rejeitado).
+- Preenchimento automático de "quem fez" (`criado_por`): testado, preenche sozinho sem a tela precisar mandar.
+- **Isolamento entre empresas testado com RLS de verdade** (não só a lógica da aplicação): criei uma segunda empresa de teste e, logado como usuário da Empresa A, confirmei que ele só enxerga movimentos da própria empresa (nunca da B) e que uma tentativa de gravar um movimento na empresa errada é recusada pelo próprio banco.
+- Imutabilidade do histórico: testado tentando editar e apagar um movimento já gravado — o banco recusa (silenciosamente, como uma linha que não existe pra você) porque não existe nenhuma policy de UPDATE/DELETE nessa tabela, de propósito.
+- Suíte de regressão das Etapas 1-6.2 (parte em Node, sem depender de navegador): **todas passando** — nenhuma mudança de comportamento na aplicação, já que esta etapa é só banco.
+
+### 10.4 Próximos passos
+
+Depois de você rodar a migration, sigo para a **Etapa 7.2 (Cadastro de produtos e insumos)** — telas de estoque mínimo/máximo, o campo tipo de produto, saldo de insumo, e a policy nova de `users` para o Gerente editar a função do Colaborador.
 - Depois dessa validação, aguardo sua confirmação para seguir para a próxima sub-etapa do roadmap SaaS.
+
+## 11. Etapa 7.2 — Cadastro de produtos e insumos
+
+Segunda sub-etapa do módulo de Estoque. Escopo: as **telas** passam a usar o que a Etapa 7.1 preparou no banco — tipo de produto, estoque mínimo/máximo, saldo de insumo — e a pendência de permissão identificada na etapa anterior (Gerente editar a função do Colaborador) foi resolvida.
+
+### 11.1 O que rodar
+
+No SQL Editor do seu Supabase, rode `sql/011_etapa7_cadastro_produtos_insumos.sql` (depois da 010, se ainda não tiver rodado). Depois, suba os arquivos `.js` alterados no GitHub (lista abaixo) — o Vercel publica sozinho em 1-2 minutos.
+
+### 11.2 O que mudou
+
+- **Produtos (Fichas técnicas)**: cada produto agora tem um **Tipo** — "Revenda" (comprado pronto, sem receita) ou "Fabricado" (tem receita, usa insumos) — escolhido ao criar e editável depois. A listagem ganhou uma coluna "Tipo" e o alerta de estoque baixo passou a considerar o novo campo **Estoque mínimo** (o antigo "Repor em" some da tela, mas o dado continua guardado por baixo, então nada se perde). O detalhe do produto ganhou tiles de Estoque mínimo/máximo e, quando o estoque está baixo, uma sugestão de quanto comprar para chegar ao máximo.
+- **Insumos**: ganharam saldo de estoque de verdade — Estoque atual, mínimo e máximo, editáveis no cadastro. A listagem mostra o saldo e avisa quando algum insumo está no mínimo ou abaixo, e o menu lateral (item "Insumos") também ganhou o selo de alerta, do mesmo jeito que "Produtos" já tinha.
+- **Vendas**: o campo de escolher o produto/serviço no lançamento de uma venda ganhou uma **busca** acima da lista — comum quando o catálogo cresce e rolar a lista fica ruim. É um filtro simples (esconde o que não combina com o texto digitado), não mexeu em nada da lógica de desconto de estoque ou de cálculo que já existia e é testada há várias etapas.
+- **Usuários**: o papel antes chamado de "Atendente de caixa" agora aparece como **"Colaborador"** em toda a tela (o valor gravado no banco continua `company_user`, então nenhum login quebra). Colaboradores ganharam um campo **Função** (livre, ex: "Caixa", "Cozinha") — só organizacional, nunca interfere no que a pessoa pode acessar — que o Gerente cadastra na hora de criar o acesso ou edita depois pelo botão ✏️ na lista de Usuários.
+
+### 11.3 Testes realizados
+
+- **Automatizado, em Node** (`tests/test-etapa7-2-produtos-insumos.js`, 26 checks): as funções novas de cálculo (estoque baixo de produto com e sem o dado antigo "Repor em", estoque baixo de insumo, quanto comprar) e as operações de cadastro (criar/editar produto com tipo e estoque mínimo/máximo, criar/editar insumo com saldo, editar a função de um colaborador) contra um banco falso em memória — sem tocar no Supabase de verdade.
+- **Automatizado, num navegador real** (`tests/test-etapa7-2-render.js`, 27 checks): a tela de Produtos mostrando os badges de tipo e o alerta de estoque baixo, o formulário de novo/editar produto com os campos novos, a mesma coisa para Insumos, a busca funcionando na tela de Vendas sem quebrar a seleção, e o fluxo completo de criar um Colaborador com Função e depois editar essa função pela lista de Usuários.
+- **Regressão completa**: toda a suíte de testes das Etapas 1 a 6.2 (12 arquivos, mock em Node + navegador real) rodada de novo depois das mudanças — todos passando, incluindo dois ajustes de dois checks do teste da Etapa 6.2 que checavam o texto antigo "Atendente de caixa" (atualizados para "Colaborador", já que essa troca de rótulo foi intencional desta etapa).
+- Continua sem testar RLS de verdade aqui (isso já foi validado à parte, direto contra Postgres real, na entrega da Etapa 7.1 — ver seção 10.3 acima — e a única policy nova desta etapa, `users_update_gerente`, foi testada lá: Gerente edita a função de um Colaborador da própria empresa, mas não consegue promovê-lo a Gerente nem editar ninguém de outra empresa).
+
+### 11.4 Checklist para você validar na plataforma
+
+1. Abra um produto existente e confira se ele apareceu classificado como "Revenda" ou "Fabricado" (automático, com base em já ter ou não itens de ficha técnica) — mude se estiver errado, em "Editar dados do produto".
+2. Cadastre (ou edite) um produto com Estoque mínimo e máximo, deixe o estoque atual abaixo do mínimo, e confira: aparece o selo de alerta na lista de Produtos, o alerta no menu lateral, e a sugestão de quanto comprar no detalhe do produto.
+3. Faça o mesmo teste em Insumos (estoque mínimo/máximo + alerta).
+4. Numa venda nova, use o campo de busca acima da lista de produto/serviço e confirme que filtra certo e que a venda registra normalmente.
+5. Crie um Colaborador novo já preenchendo a Função, depois edite a Função de um Colaborador existente pelo botão ✏️ na tela de Usuários.
+
+### 11.5 Próximos passos
+
+Com sua validação desta etapa, sigo para a **Etapa 7.3 (Entrada e saída de estoque)** — o formulário único de "Nova Entrada" com desconto/acréscimo automático de saldo, seguindo a ordem de implementação combinada.

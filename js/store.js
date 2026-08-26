@@ -119,7 +119,7 @@ const Store = {
       sb.from('contratos_parcelas').select('*').eq('company_id', companyId),
       sb.from('caixinhas').select('*').eq('company_id', companyId),
       sb.from('caixinhas_lancamentos').select('*').eq('company_id', companyId).order('data', {ascending:false}),
-      sb.from('users').select('id, nome, email, papel, criado_em, ultimo_acesso').eq('company_id', companyId).order('criado_em', {ascending:true})
+      sb.from('users').select('id, nome, email, papel, criado_em, ultimo_acesso, funcao').eq('company_id', companyId).order('criado_em', {ascending:true})
     ]);
 
     if(empresaRes.data){
@@ -153,7 +153,14 @@ const Store = {
       dataCompra: i.data_compra,
       observacoes: i.observacoes || '',
       criadoEm: i.criado_em,
-      historico: historicoPorInsumo[i.id] || []
+      historico: historicoPorInsumo[i.id] || [],
+      // Etapa 7.1/7.2 — saldo de estoque real do insumo (antes só existia
+      // o retrato da última compra, quantidade_compra/valor_compra acima).
+      // null = estoque deste insumo ainda não está sendo controlado.
+      estoqueQtd: i.estoque_qtd==null ? null : Number(i.estoque_qtd),
+      estoqueMinimo: i.estoque_minimo==null ? null : Number(i.estoque_minimo),
+      estoqueMaximo: i.estoque_maximo==null ? null : Number(i.estoque_maximo),
+      fatorConversaoUso: i.fator_conversao_uso==null ? null : Number(i.fator_conversao_uso)
     }));
 
     const itensPorFicha = {};
@@ -178,6 +185,13 @@ const Store = {
       fornecedor: f.fornecedor || '',
       estoqueQtd: f.estoque_qtd==null ? null : Number(f.estoque_qtd),
       estoqueReporEm: f.estoque_repor_em==null ? null : Number(f.estoque_repor_em),
+      // Etapa 7.1/7.2 — tipoProduto/estoqueMinimo/estoqueMaximo substituem
+      // estoqueReporEm (mantida acima só por compatibilidade). estoqueMinimo
+      // cai de volta para estoqueReporEm se, por algum motivo, ainda não
+      // tiver sido migrado (nunca trata estoque controlado como "sem alerta").
+      tipoProduto: f.tipo_produto || null,
+      estoqueMinimo: f.estoque_minimo==null ? (f.estoque_repor_em==null?null:Number(f.estoque_repor_em)) : Number(f.estoque_minimo),
+      estoqueMaximo: f.estoque_maximo==null ? null : Number(f.estoque_maximo),
       criadoPor: f.criado_por || null,
       criadoEm: f.criado_em
     }));
@@ -278,7 +292,10 @@ const Store = {
 
     // ---------------- Etapa 6.2 — usuários da própria empresa ----------------
     estado.usuariosEmpresa = (usuariosEmpresaRes.data || []).map(u=>({
-      id: u.id, nome: u.nome, email: u.email, papel: u.papel, criadoEm: u.criado_em, ultimoAcesso: u.ultimo_acesso
+      id: u.id, nome: u.nome, email: u.email, papel: u.papel, criadoEm: u.criado_em, ultimoAcesso: u.ultimo_acesso,
+      // Etapa 7.1/7.2 — texto livre, organizacional (ex: "Caixa", "Cozinha").
+      // Nunca usado para decidir permissão — isso continua sendo só "papel".
+      funcao: u.funcao || ''
     }));
 
     return estado;
@@ -339,6 +356,10 @@ const Store = {
       fornecedor: dados.fornecedor || '',
       dataCompra: dados.dataCompra || null,
       observacoes: dados.observacoes || '',
+      estoqueQtd: dados.estoqueQtd ?? null,
+      estoqueMinimo: dados.estoqueMinimo ?? null,
+      estoqueMaximo: dados.estoqueMaximo ?? null,
+      fatorConversaoUso: dados.fatorConversaoUso ?? null,
       criadoEm: agora,
       historico: [{
         data: agora,
@@ -359,7 +380,9 @@ const Store = {
         id, company_id: companyId, nome: insumo.nome, categoria: insumo.categoria,
         unidade_compra: insumo.unidadeCompra, quantidade_compra: insumo.qtdComprada,
         valor_compra: insumo.valorPago, fornecedor: insumo.fornecedor,
-        data_compra: insumo.dataCompra, observacoes: insumo.observacoes
+        data_compra: insumo.dataCompra, observacoes: insumo.observacoes,
+        estoque_qtd: insumo.estoqueQtd, estoque_minimo: insumo.estoqueMinimo,
+        estoque_maximo: insumo.estoqueMaximo, fator_conversao_uso: insumo.fatorConversaoUso
       }).then(async r=>{
         if(r.error) return r;
         return _sb().from('insumos_historico_precos').insert({
@@ -396,7 +419,9 @@ const Store = {
     const patch = {
       nome: insumo.nome, categoria: insumo.categoria, unidade_compra: insumo.unidadeCompra,
       quantidade_compra: insumo.qtdComprada, valor_compra: insumo.valorPago,
-      fornecedor: insumo.fornecedor, data_compra: insumo.dataCompra, observacoes: insumo.observacoes
+      fornecedor: insumo.fornecedor, data_compra: insumo.dataCompra, observacoes: insumo.observacoes,
+      estoque_qtd: insumo.estoqueQtd, estoque_minimo: insumo.estoqueMinimo,
+      estoque_maximo: insumo.estoqueMaximo, fator_conversao_uso: insumo.fatorConversaoUso
     };
     let escrita = _sb().from('insumos').update(patch).eq('id', id);
 
@@ -471,7 +496,13 @@ const Store = {
       codigo: dados.codigo || '',
       fornecedor: dados.fornecedor || '',
       estoqueQtd: dados.estoqueQtd ?? null,
-      estoqueReporEm: dados.estoqueReporEm ?? null,
+      // estoqueReporEm mantido só por compatibilidade (Etapa 4) — sempre
+      // espelha estoqueMinimo a partir daqui, nunca mais editado por conta
+      // própria. Quem decide o valor de verdade é estoqueMinimo.
+      estoqueReporEm: dados.estoqueMinimo ?? dados.estoqueReporEm ?? null,
+      tipoProduto: dados.tipoProduto || null,
+      estoqueMinimo: dados.estoqueMinimo ?? null,
+      estoqueMaximo: dados.estoqueMaximo ?? null,
       criadoEm: new Date().toISOString()
     };
     this._state.fichas.push(ficha);
@@ -480,7 +511,8 @@ const Store = {
       unidade_venda: ficha.unidadeVenda, margem_desejada_pct: ficha.margemDesejadaPct,
       embalagem: 0, frete: 0, taxas_extra: 0, outros_custos: 0, aviso_custo_alterado: false,
       codigo: ficha.codigo, fornecedor: ficha.fornecedor,
-      estoque_qtd: ficha.estoqueQtd, estoque_repor_em: ficha.estoqueReporEm
+      estoque_qtd: ficha.estoqueQtd, estoque_repor_em: ficha.estoqueReporEm,
+      tipo_produto: ficha.tipoProduto, estoque_minimo: ficha.estoqueMinimo, estoque_maximo: ficha.estoqueMaximo
     }), `ficha técnica "${ficha.nome}"`);
     return ficha;
   },
@@ -510,7 +542,15 @@ const Store = {
     if('codigo' in dados) patch.codigo = ficha.codigo;
     if('fornecedor' in dados) patch.fornecedor = ficha.fornecedor;
     if('estoqueQtd' in dados) patch.estoque_qtd = ficha.estoqueQtd;
-    if('estoqueReporEm' in dados) patch.estoque_repor_em = ficha.estoqueReporEm;
+    if('tipoProduto' in dados) patch.tipo_produto = ficha.tipoProduto;
+    if('estoqueMinimo' in dados){
+      patch.estoque_minimo = ficha.estoqueMinimo;
+      // estoqueReporEm (Etapa 4) espelha estoqueMinimo daqui em diante, para
+      // qualquer leitura antiga que ainda exista continuar coerente.
+      ficha.estoqueReporEm = ficha.estoqueMinimo;
+      patch.estoque_repor_em = ficha.estoqueReporEm;
+    }
+    if('estoqueMaximo' in dados) patch.estoque_maximo = ficha.estoqueMaximo;
     if(Object.keys(patch).length){
       _persistir(_sb().from('fichas_tecnicas').update(patch).eq('id', id), `ficha técnica "${ficha.nome}"`);
     }
@@ -1198,8 +1238,29 @@ const Store = {
     });
     this._state.usuariosEmpresa.push({
       id: resultado.userId, nome: dados.nome, email: dados.email, papel: 'company_user',
-      criadoEm: new Date().toISOString(), ultimoAcesso: null
+      criadoEm: new Date().toISOString(), ultimoAcesso: null, funcao: ''
     });
     return resultado;
+  },
+
+  /**
+   * Etapa 7.2 — atualiza a "Função" (organizacional, ex: "Caixa",
+   * "Cozinha") de um Colaborador da própria empresa. Diferente de
+   * criarAtendente, esta chamada NÃO passa pela função de servidor —
+   * é uma atualização direta, coberta pela policy de RLS
+   * "users_update_gerente" (sql/011_...), que só deixa o Gerente editar
+   * um Colaborador da própria empresa, e nunca muda papel/empresa de
+   * ninguém (ver comentário na migration). Síncrona/otimista, como o
+   * resto do Store — mas ainda assim retorna a Promise, para quem
+   * chamar poder mostrar um erro se o banco recusar por algum motivo.
+   */
+  atualizarFuncaoColaborador(userId, funcao){
+    const usuario = this._state.usuariosEmpresa.find(u=>u.id===userId);
+    if(!usuario) return Promise.resolve({error:{message:'Usuário não encontrado.'}});
+    usuario.funcao = funcao || '';
+    return _sb().from('users').update({ funcao: usuario.funcao }).eq('id', userId).then(r=>{
+      if(r.error) console.error('[Store.atualizarFuncaoColaborador]', r.error);
+      return r;
+    });
   }
 };

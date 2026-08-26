@@ -382,9 +382,35 @@ const Calc = {
     }).sort((a,b)=>b.quantidade-a.quantidade);
   },
 
-  /** Produtos com estoque controlado (estoqueQtd preenchido) que chegaram no ponto de reposição ou abaixo dele. */
+  /**
+   * Produtos com estoque controlado (estoqueQtd preenchido) que chegaram no
+   * mínimo ou abaixo dele. Usa estoqueMinimo (Etapa 7.1); se por algum
+   * motivo ainda não estiver preenchido, cai para o antigo estoqueReporEm
+   * (Etapa 4) — nunca trata um produto com alerta configurado como "sem
+   * alerta" só porque o dado ainda não migrou.
+   */
   produtosComEstoqueBaixo(fichas){
-    return (fichas||[]).filter(f=>f.estoqueQtd!=null && f.estoqueReporEm!=null && f.estoqueQtd<=f.estoqueReporEm);
+    return (fichas||[]).filter(f=>{
+      const minimo = f.estoqueMinimo ?? f.estoqueReporEm;
+      return f.estoqueQtd!=null && minimo!=null && f.estoqueQtd<=minimo;
+    });
+  },
+
+  /** Insumos com estoque controlado (estoqueQtd preenchido) que chegaram no mínimo ou abaixo dele — mesmo princípio de produtosComEstoqueBaixo, para o saldo de insumo (Etapa 7.1/7.2). */
+  insumosComEstoqueBaixo(insumos){
+    return (insumos||[]).filter(i=>i.estoqueQtd!=null && i.estoqueMinimo!=null && i.estoqueQtd<=i.estoqueMinimo);
+  },
+
+  /**
+   * Quantidade sugerida de compra para um item (produto ou insumo) com
+   * estoqueQtd/estoqueMaximo controlados — base da futura Lista de Compras
+   * (Etapa 7.6). Nunca sugere um valor negativo (item acima do máximo não
+   * "deve" nada). Retorna null quando não há estoqueMaximo/estoqueQtd
+   * cadastrado — nunca inventa uma quantidade a partir de dado incompleto.
+   */
+  quantidadeParaComprar(item){
+    if(!item || item.estoqueMaximo==null || item.estoqueQtd==null) return null;
+    return Math.max(0, item.estoqueMaximo - item.estoqueQtd);
   },
 
   /**

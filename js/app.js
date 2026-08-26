@@ -256,7 +256,7 @@ const App = {
     // bloqueia a LEITURA/ESCRITA dos dados mesmo que alguém contorne
     // esta checagem digitando o hash direto na barra de endereço.
     if(Auth.state && Auth.state.papel==='company_user' && !ATENDENTE_ROTAS_PERMITIDAS.includes(rota)){
-      root.innerHTML = `<div class="note-box error"><span class="icon">🔒</span><span>Seu acesso é de Atendente de caixa — esta área não está disponível para o seu usuário. Fale com o Gerente da empresa se precisar de acesso.</span></div>`;
+      root.innerHTML = `<div class="note-box error"><span class="icon">🔒</span><span>Seu acesso é de Colaborador — esta área não está disponível para o seu usuário. Fale com o Gerente da empresa se precisar de acesso.</span></div>`;
       this.atualizarBadges();
       return;
     }
@@ -357,6 +357,14 @@ const App = {
       ]);
       badgeFichas.style.display = emAviso.size>0 ? 'inline-block' : 'none';
       badgeFichas.textContent = emAviso.size;
+    }
+    // Etapa 7.1/7.2 — mesmo alerta de estoque baixo que já existia só para
+    // Produtos, agora também para Insumos (que passaram a ter saldo real).
+    const badgeInsumos = document.getElementById('badgeNav_insumos');
+    if(badgeInsumos){
+      const qtd = Calc.insumosComEstoqueBaixo(state.insumos).length;
+      badgeInsumos.style.display = qtd>0 ? 'inline-block' : 'none';
+      badgeInsumos.textContent = qtd;
     }
   },
 

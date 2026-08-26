@@ -186,8 +186,9 @@ function _venda_rerenderRows(){
     let avisoEstoque = '';
     if(fichaSelecionada && fichaSelecionada.estoqueQtd!=null){
       const restante = fichaSelecionada.estoqueQtd - (Number(it.quantidade)||0);
-      const baixo = fichaSelecionada.estoqueReporEm!=null && restante<=fichaSelecionada.estoqueReporEm;
-      avisoEstoque = `<div class="small-muted" style="grid-column:1/-1;${baixo?'color:var(--alerta,#b45309);':''}">Estoque atual: ${fmtNum(fichaSelecionada.estoqueQtd, fichaSelecionada.estoqueQtd%1?2:0)} · após esta venda: ${fmtNum(restante, restante%1?2:0)}${baixo?' — vai ficar no ponto de reposição ou abaixo':''}</div>`;
+      const minimo = fichaSelecionada.estoqueMinimo ?? fichaSelecionada.estoqueReporEm;
+      const baixo = minimo!=null && restante<=minimo;
+      avisoEstoque = `<div class="small-muted" style="grid-column:1/-1;${baixo?'color:var(--alerta,#b45309);':''}">Estoque atual: ${fmtNum(fichaSelecionada.estoqueQtd, fichaSelecionada.estoqueQtd%1?2:0)} · após esta venda: ${fmtNum(restante, restante%1?2:0)}${baixo?' — vai ficar no mínimo ou abaixo':''}</div>`;
     }
     return `
     <div class="item-row" style="grid-template-columns:${temAmbos?'0.8fr ':''}2fr 1fr 1fr auto;flex-wrap:wrap;">
@@ -196,12 +197,15 @@ function _venda_rerenderRows(){
         <option value="produto" ${it.tipo==='produto'?'selected':''}>Produto</option>
         <option value="servico" ${it.tipo==='servico'?'selected':''}>Serviço</option>
       </select>` : ''}
-      <select onchange="_venda_mudarItem(${idx}, this.value)">
-        ${it.tipo==='servico'
-          ? state.servicos.map(s=>`<option value="${s.id}" ${it.servicoId===s.id?'selected':''}>${escapeHtml(s.nome)} 🛠️</option>`).join('')
-          : state.fichas.map(f=>`<option value="${f.id}" ${it.fichaId===f.id?'selected':''}>${escapeHtml(f.nome)}</option>`).join('')
-        }
-      </select>
+      <div>
+        <input type="text" class="busca-mini" placeholder="Buscar..." oninput="filtrarSelectPorTexto(this,'vendaSelectItem_${idx}')" style="width:100%;margin-bottom:4px;font-size:12.5px;padding:4px 8px;">
+        <select id="vendaSelectItem_${idx}" onchange="_venda_mudarItem(${idx}, this.value)">
+          ${it.tipo==='servico'
+            ? state.servicos.map(s=>`<option value="${s.id}" data-busca="${escapeHtml(s.nome.toLowerCase())}" ${it.servicoId===s.id?'selected':''}>${escapeHtml(s.nome)} 🛠️</option>`).join('')
+            : state.fichas.map(f=>`<option value="${f.id}" data-busca="${escapeHtml(f.nome.toLowerCase())}" ${it.fichaId===f.id?'selected':''}>${escapeHtml(f.nome)}</option>`).join('')
+          }
+        </select>
+      </div>
       <input type="number" min="0.01" step="0.01" value="${it.quantidade}" oninput="_venda_setCampo(${idx},'quantidade',this.value)" placeholder="Qtd">
       <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" value="${it.precoUnitario}" oninput="_venda_setCampo(${idx},'precoUnitario',this.value)"></div>
       <button class="btn-icon" onclick="_venda_removerLinha(${idx})" ${window._vendaItens.length<=1?'disabled':''}>🗑️</button>

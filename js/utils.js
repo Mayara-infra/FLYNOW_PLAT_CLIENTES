@@ -44,6 +44,24 @@ function txtInput(id){
   const el = document.getElementById(id);
   return el ? el.value.trim() : '';
 }
+
+/**
+ * Etapa 7.2 — busca simples para listas de seleção (Vendas, Insumo em
+ * Ficha Técnica): filtra as <option> de um <select> pelo texto digitado,
+ * escondendo (não removendo) as que não batem — mesma técnica já usada
+ * desde a Etapa 4 no seletor de insumo dentro da Ficha Técnica, só
+ * generalizada aqui para reaproveitar em qualquer tela. Cada <option>
+ * precisa de um atributo data-busca com o texto já em minúsculas.
+ */
+function filtrarSelectPorTexto(inputEl, selectId){
+  const termo = (inputEl.value || '').toLowerCase();
+  const select = document.getElementById(selectId);
+  if(!select) return;
+  Array.from(select.options).forEach(op=>{
+    const texto = op.dataset.busca || op.textContent.toLowerCase();
+    op.style.display = texto.includes(termo) ? '' : 'none';
+  });
+}
 /** Formas de pagamento — usadas em Entradas e Saídas (Etapa 2). Lista fixa,
  * baseada nos indicadores de "formas de pagamento" da metodologia FLYNOW. */
 const FORMAS_PAGAMENTO = ['Dinheiro','PIX','Cartão de débito','Cartão de crédito','Boleto','Transferência','Fiado / a prazo','Outra'];

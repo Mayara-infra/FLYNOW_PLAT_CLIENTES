@@ -128,7 +128,7 @@ const Auth = {
     // company_user (não renomeados, para não mexer em login que já
     // existe) — só o rótulo mostrado na tela virou Gerente/Atendente de
     // caixa, que é como o usuário pediu para chamar os dois papéis.
-    const rotuloPapel = { flynow_admin: 'Admin FLYNOW', company_admin: 'Gerente', company_user: 'Atendente de caixa' }[this.state.papel] || 'Usuário';
+    const rotuloPapel = { flynow_admin: 'Admin FLYNOW', company_admin: 'Gerente', company_user: 'Colaborador' }[this.state.papel] || 'Usuário';
     document.getElementById('sidebarUserInfo').textContent = `${this.state.nome} · ${rotuloPapel}`;
 
     // Em alguns navegadores/extensões, este ponto do código pode rodar
