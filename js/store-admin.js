@@ -183,6 +183,39 @@ const AdminStore = {
     return empresa;
   },
 
+  /* ---------------- CRIAÇÃO DE EMPRESA (Etapa 6.2) ---------------- */
+  /**
+   * Cadastra uma empresa nova + o primeiro usuário dela (sempre Gerente
+   * — não faz sentido uma empresa nascer sem ninguém com acesso
+   * completo) numa única chamada, via a função de servidor
+   * api/criar-usuario.js (só ela pode criar um login de verdade).
+   * Assíncrona de propósito — quem chamar precisa usar await e tratar
+   * o erro (ver render-admin-empresas.js).
+   * dadosEmpresa: { nome, status?, faturamentoMedioMensal?, segmentoNegocio? }
+   * dadosGerente: { nome, email, senha }
+   */
+  async criarEmpresaComGerente(dadosEmpresa, dadosGerente){
+    const resultado = await chamarApiCriarUsuario({
+      nome: dadosGerente.nome, email: dadosGerente.email, senha: dadosGerente.senha,
+      novaEmpresa: {
+        nome: dadosEmpresa.nome, status: dadosEmpresa.status || 'teste',
+        faturamentoMedioMensal: dadosEmpresa.faturamentoMedioMensal ?? null,
+        segmentoNegocio: dadosEmpresa.segmentoNegocio || null
+      }
+    });
+    this._state.companies.unshift({
+      id: resultado.companyId, nome: dadosEmpresa.nome, status: dadosEmpresa.status || 'teste',
+      planId: null, faturamentoMedioMensal: dadosEmpresa.faturamentoMedioMensal ?? null,
+      segmentoNegocio: dadosEmpresa.segmentoNegocio || null, criadoEm: new Date().toISOString()
+    });
+    this._state.users.push({
+      id: resultado.userId, nome: dadosGerente.nome, email: dadosGerente.email, papel: 'company_admin',
+      companyId: resultado.companyId, criadoEm: new Date().toISOString(), ultimoAcesso: null
+    });
+    this._registrarAuditoria('criar_empresa', resultado.companyId, {nome: dadosEmpresa.nome});
+    return resultado;
+  },
+
   /* ---------------- KPIs básicos do dashboard admin (Etapa 6.1) ---------------- */
   /**
    * KPIs que já dá pra calcular sem tabela de assinatura ainda — só a

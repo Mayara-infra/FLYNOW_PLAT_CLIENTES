@@ -1,0 +1,97 @@
+/* =====================================================================
+   FLYNOW GESTÃO — Tela: Usuários da empresa (Etapa 6.2)
+   ---------------------------------------------------------------------
+   Visível só para o Gerente (papel company_admin) — bloqueada tanto na
+   tela (App._entrarAreaGerente, ver js/app.js) quanto no banco (RLS:
+   só company_admin/flynow_admin conseguem inserir um usuário novo,
+   sql/009_etapa6_usuarios_papeis.sql).
+
+   Lista os usuários da própria empresa e permite criar um Atendente de
+   caixa novo — acesso restrito a Entradas, Saídas e Produtos (ver
+   ADMIN_NAV_GROUP/NAV_GROUPS em js/app.js para o que cada papel enxerga).
+   ===================================================================== */
+function renderUsuarios(root){
+  const usuarios = Store.get().usuariosEmpresa;
+  const papelInfo = {
+    company_admin: { label: 'Gerente', cls: 'badge-verde' },
+    company_user: { label: 'Atendente de caixa', cls: 'badge-neutro' },
+    flynow_admin: { label: 'Admin FLYNOW', cls: 'badge-alerta' }
+  };
+  const badgePapel = (papel)=>{
+    const info = papelInfo[papel] || { label: papel, cls: 'badge-neutro' };
+    return `<span class="badge ${info.cls}">${escapeHtml(info.label)}</span>`;
+  };
+
+  root.innerHTML = `
+    <div class="toolbar-row">
+      <p class="small-muted">Usuários com acesso a ${escapeHtml(Auth.state.empresaNome || 'esta empresa')} (${usuarios.length}).</p>
+      <button class="btn btn-primary btn-sm" onclick="abrirFormNovoAtendente()">+ Novo atendente de caixa</button>
+    </div>
+
+    <div class="note-box info">
+      <span class="icon">ℹ️</span>
+      <span><b>Gerente</b> vê e usa tudo no sistema, inclusive esta tela. <b>Atendente de caixa</b> só acessa Entradas, Saídas e Produtos — sem ver Dashboard, Financeiro nem Configurações.</span>
+    </div>
+
+    <div class="card">
+      ${usuarios.length===0 ? `
+        <div class="empty-state"><div class="ic">👥</div><h3>Nenhum usuário encontrado</h3></div>
+      ` : `
+        <table class="data-table">
+          <thead><tr><th>Nome</th><th>E-mail</th><th>Papel</th><th>Cadastrado em</th><th>Último acesso</th></tr></thead>
+          <tbody>
+            ${usuarios.map(u=>`
+              <tr>
+                <td data-label="Nome">${escapeHtml(u.nome)}${u.id===Auth.state.userId ? ' <span class="small-muted">(você)</span>' : ''}</td>
+                <td data-label="E-mail">${escapeHtml(u.email)}</td>
+                <td data-label="Papel">${badgePapel(u.papel)}</td>
+                <td data-label="Cadastrado em">${fmtData(u.criadoEm)}</td>
+                <td data-label="Último acesso">${u.ultimoAcesso ? fmtData(u.ultimoAcesso) : '—'}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `}
+    </div>
+  `;
+}
+
+function abrirFormNovoAtendente(){
+  const html = `
+    <button class="modal-close" onclick="Modal.closeCustom()">×</button>
+    <h3>Novo atendente de caixa</h3>
+    <p class="small-muted">Ele(a) vai conseguir acessar só Entradas, Saídas e Produtos — nada de Dashboard, Financeiro ou Configurações.</p>
+    <div class="form-grid">
+      <div class="field"><label>Nome <span class="req">*</span></label><input type="text" id="atd_nome" placeholder="Nome de quem vai usar o caixa"></div>
+      <div class="field"><label>E-mail <span class="req">*</span></label><input type="email" id="atd_email" placeholder="email@exemplo.com"></div>
+    </div>
+    <div class="form-grid single">
+      <div class="field"><label>Senha inicial <span class="req">*</span></label><input type="text" id="atd_senha" placeholder="Mínimo 6 caracteres — combine com a pessoa"></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
+      <button class="btn btn-primary" id="atd_btnSalvar" onclick="salvarNovoAtendente()">Criar acesso</button>
+    </div>
+  `;
+  Modal.openCustom(html);
+}
+
+async function salvarNovoAtendente(){
+  const nome = txtInput('atd_nome');
+  const email = txtInput('atd_email');
+  const senha = txtInput('atd_senha');
+  if(!nome || !email || !senha){ showToast('Preencha nome, e-mail e senha.', 'erro'); return; }
+  if(senha.length < 6){ showToast('A senha precisa ter pelo menos 6 caracteres.', 'erro'); return; }
+
+  const btn = document.getElementById('atd_btnSalvar');
+  btn.disabled = true; btn.textContent = 'Criando…';
+  try{
+    await Store.criarAtendente({ nome, email, senha });
+    Modal.closeCustom();
+    App.rerender();
+    showToast(`Acesso de "${nome}" criado com sucesso.`);
+  }catch(e){
+    showToast(e.message || 'Não foi possível criar o acesso agora.', 'erro');
+    btn.disabled = false; btn.textContent = 'Criar acesso';
+  }
+}

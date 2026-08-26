@@ -124,7 +124,12 @@ const Auth = {
     document.getElementById('loginScreen').style.display = 'none';
     document.getElementById('appShell').style.display = 'flex';
     document.getElementById('sidebarEmpresaNome').textContent = this.state.empresaNome || 'FLYNOW Consultoria de Negócios';
-    document.getElementById('sidebarUserInfo').textContent = `${this.state.nome} · ${this.state.papel==='company_admin'?'Administrador':'Usuário'}`;
+    // Etapa 6.2: os valores gravados no banco continuam company_admin/
+    // company_user (não renomeados, para não mexer em login que já
+    // existe) — só o rótulo mostrado na tela virou Gerente/Atendente de
+    // caixa, que é como o usuário pediu para chamar os dois papéis.
+    const rotuloPapel = { flynow_admin: 'Admin FLYNOW', company_admin: 'Gerente', company_user: 'Atendente de caixa' }[this.state.papel] || 'Usuário';
+    document.getElementById('sidebarUserInfo').textContent = `${this.state.nome} · ${rotuloPapel}`;
 
     // Em alguns navegadores/extensões, este ponto do código pode rodar
     // um instante antes de js/app.js terminar de se registrar em

@@ -33,7 +33,7 @@ function renderListaFichas(){
           const estoqueBaixo = f.estoqueQtd!=null && f.estoqueReporEm!=null && f.estoqueQtd<=f.estoqueReporEm;
           return `
           <tr style="cursor:pointer;" onclick="App.navigate('fichas','${f.id}')">
-            <td data-label="Produto"><b>${escapeHtml(f.nome)}</b> ${f.avisoCustoAlterado?'<span class="badge badge-alerta">custo alterado</span>':''}</td>
+            <td data-label="Produto"><b>${escapeHtml(f.nome)}</b> ${f.avisoCustoAlterado?'<span class="badge badge-alerta">custo alterado</span>':''}${f.criadoPor?`<div class="small-muted" style="font-size:11.5px;">Cadastrado por: ${escapeHtml(Store.nomeUsuario(f.criadoPor))}</div>`:''}</td>
             <td data-label="Código">${escapeHtml(f.codigo)||'<span class="small-muted">—</span>'}</td>
             <td data-label="Categoria"><span class="badge badge-neutro">${escapeHtml(f.categoria)}</span></td>
             <td data-label="Custo total" class="num"><b>${fmtBRL(c.custoVariavelUnitario)}</b></td>

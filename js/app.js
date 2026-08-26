@@ -75,6 +75,36 @@ const ADMIN_NAV_GROUP = { label: 'Admin Flynow', items: [
   {rota:'admin-empresas', label:'Empresas', ic:'🏢'},
   {rota:'admin-planos', label:'Planos', ic:'🗂️'}
 ]};
+
+/**
+ * Grupo do menu exclusivo do Gerente (company_admin) — Etapa 6.2. Mesmo
+ * princípio do ADMIN_NAV_GROUP acima: fica fora de NAV_GROUPS/NAV_ITEMS
+ * de propósito, e é anexado condicionalmente em App.montarMenu().
+ */
+const GERENTE_NAV_GROUP = { label: null, items: [
+  {rota:'usuarios', label:'Usuários', ic:'👥'}
+]};
+
+/**
+ * Menu do Atendente de caixa (company_user) — Etapa 6.2. Papel restrito:
+ * só lança Entradas/Saídas e cadastra Produtos (que, neste sistema,
+ * depende também de enxergar a Base de Insumos — sem ela não dá para
+ * montar uma ficha técnica nova). Tudo o mais (Dashboard, Financeiro,
+ * Precificação, Análise, Configurações, Usuários) fica fora deste menu
+ * — e bloqueado de verdade no banco também (sql/009_...), não só aqui.
+ */
+const ATENDENTE_NAV_GROUPS = [
+  { label: null, items: [
+    {rota:'entradas', label:'Entradas', ic:'💵'},
+    {rota:'saidas', label:'Saídas', ic:'💸'}
+  ]},
+  { label: 'Produtos', items: [
+    {rota:'insumos', label:'Insumos', ic:'🧺'},
+    {rota:'fichas', label:'Produtos', ic:'📋'}
+  ]}
+];
+/** Rotas que o Atendente de caixa pode acessar — usado como reforço visual em App.render() (a proteção real é o RLS). */
+const ATENDENTE_ROTAS_PERMITIDAS = ['entradas','vendas','saidas','insumos','fichas'];
 const TITULOS = {
   'dashboard':['Dashboard','Visão geral do seu negócio'],
   'entradas':['Entradas','Registre suas vendas e entradas — tudo o que entrou na empresa, num lugar só'],
@@ -98,7 +128,9 @@ const TITULOS = {
   // Etapa 6.1 — Admin Flynow (área exclusiva da equipe FLYNOW)
   'admin':['Admin Flynow','Painel administrativo exclusivo da equipe FLYNOW'],
   'admin-empresas':['Empresas','Empresas clientes cadastradas no FLYNOW GESTÃO'],
-  'admin-planos':['Planos','Catálogo de planos comerciais do FLYNOW GESTÃO']
+  'admin-planos':['Planos','Catálogo de planos comerciais do FLYNOW GESTÃO'],
+  // Etapa 6.2 — Usuários da empresa (Gerente + Atendente de caixa)
+  'usuarios':['Usuários','Gerencie quem tem acesso à sua empresa e o que cada um pode fazer']
 };
 
 const Modal = {
@@ -174,11 +206,16 @@ const App = {
 
   montarMenu(){
     const nav = document.getElementById('sidebarNav');
-    // Grupo do Admin Flynow só é anexado ao menu quando o papel do usuário
-    // logado é flynow_admin — reforço visual apenas. Quem garante de
-    // verdade que dados de outras empresas não vazam é o RLS no banco
-    // (sql/008_etapa6_planos_admin.sql), não este "if" no front.
-    const grupos = (Auth.state && Auth.state.papel==='flynow_admin') ? [...NAV_GROUPS, ADMIN_NAV_GROUP] : NAV_GROUPS;
+    // Cada papel enxerga um menu diferente — reforço VISUAL apenas. Quem
+    // garante de verdade que um Atendente não acessa dado de Financeiro,
+    // ou que ninguém vê empresa de outro tenant, é o RLS no banco
+    // (sql/008_..., sql/009_...), nunca este "if" no front.
+    const papel = Auth.state && Auth.state.papel;
+    let grupos;
+    if(papel==='flynow_admin') grupos = [...NAV_GROUPS, GERENTE_NAV_GROUP, ADMIN_NAV_GROUP];
+    else if(papel==='company_admin') grupos = [...NAV_GROUPS, GERENTE_NAV_GROUP];
+    else if(papel==='company_user') grupos = ATENDENTE_NAV_GROUPS;
+    else grupos = NAV_GROUPS;
     nav.innerHTML = grupos.map(grupo=>`
       ${grupo.label ? `<div class="nav-group-label">${grupo.label}</div>` : ''}
       ${grupo.items.map(item=>`
@@ -214,6 +251,16 @@ const App = {
     root.innerHTML = '';
     window.scrollTo({top:0});
 
+    // Guarda de rota do Atendente de caixa (Etapa 6.2) — reforço visual;
+    // a proteção real é o RLS (sql/009_etapa6_usuarios_papeis.sql), que
+    // bloqueia a LEITURA/ESCRITA dos dados mesmo que alguém contorne
+    // esta checagem digitando o hash direto na barra de endereço.
+    if(Auth.state && Auth.state.papel==='company_user' && !ATENDENTE_ROTAS_PERMITIDAS.includes(rota)){
+      root.innerHTML = `<div class="note-box error"><span class="icon">🔒</span><span>Seu acesso é de Atendente de caixa — esta área não está disponível para o seu usuário. Fale com o Gerente da empresa se precisar de acesso.</span></div>`;
+      this.atualizarBadges();
+      return;
+    }
+
     try{
       switch(rota){
         case 'dashboard': renderDashboard(root); break;
@@ -237,6 +284,8 @@ const App = {
         case 'analise': renderAnalise(root); break;
         case 'relatorios': renderRelatorios(root, param); break;
         case 'config': renderConfig(root); break;
+        // ---------------- Etapa 6.2 — Usuários da empresa (Gerente) ----------------
+        case 'usuarios': this._entrarAreaGerente(root, ()=>renderUsuarios(root)); break;
         // ---------------- Etapa 6.1 — Admin Flynow ----------------
         case 'admin': this._entrarAreaAdmin(root, ()=>renderAdminDashboard(root)); break;
         case 'admin-empresas': this._entrarAreaAdmin(root, ()=> param ? renderAdminEmpresaDetalhe(root, param) : renderAdminEmpresas(root)); break;
@@ -276,6 +325,22 @@ const App = {
       console.error('[App] Falha ao carregar AdminStore:', e);
       root.innerHTML = `<div class="note-box error"><span class="icon">⚠️</span><span>Não foi possível carregar os dados administrativos agora (${escapeHtml(e && e.message ? e.message : 'erro desconhecido')}). Tente novamente em instantes.</span></div>`;
     }
+  },
+
+  /**
+   * Guarda de rota da tela de Usuários (Etapa 6.2) — visível só para
+   * Gerente (company_admin) e flynow_admin. A permissão real de
+   * verdade (quem pode CRIAR um usuário) é checada de novo, do zero,
+   * dentro de api/criar-usuario.js — esta checagem aqui é só para não
+   * mostrar a tela para quem não deveria nem vê-la.
+   */
+  _entrarAreaGerente(root, callback){
+    const papel = Auth.state && Auth.state.papel;
+    if(papel!=='company_admin' && papel!=='flynow_admin'){
+      root.innerHTML = `<div class="note-box error"><span class="icon">🔒</span><span>Esta área é exclusiva do Gerente da empresa.</span></div>`;
+      return;
+    }
+    callback();
   },
 
   rerender(){ this.render(); },

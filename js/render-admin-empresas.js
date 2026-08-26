@@ -20,7 +20,10 @@ function renderAdminEmpresas(root){
   };
 
   root.innerHTML = `
-    <p class="small-muted">Todas as empresas clientes cadastradas no FLYNOW GESTÃO (${admin.companies.length}).</p>
+    <div class="toolbar-row">
+      <p class="small-muted">Todas as empresas clientes cadastradas no FLYNOW GESTÃO (${admin.companies.length}).</p>
+      <button class="btn btn-primary btn-sm" onclick="abrirFormNovaEmpresaAdmin()">+ Nova empresa</button>
+    </div>
     <div class="card">
       ${admin.companies.length===0 ? `
         <div class="empty-state"><div class="ic">🏢</div><h3>Nenhuma empresa cadastrada ainda</h3></div>
@@ -58,7 +61,7 @@ function renderAdminEmpresaDetalhe(root, id){
     return;
   }
   const usuarios = AdminStore.usuariosDaEmpresa(id);
-  const papelLabel = {flynow_admin:'Admin FLYNOW', company_admin:'Admin da empresa', company_user:'Usuário'};
+  const papelLabel = {flynow_admin:'Admin FLYNOW', company_admin:'Gerente', company_user:'Atendente de caixa'};
 
   root.innerHTML = `
     <div class="toolbar-row">
@@ -113,4 +116,59 @@ function salvarPlanoEmpresaAdmin(empresaId){
   AdminStore.atribuirPlanoEmpresa(empresaId, planId);
   showToast('Plano da empresa atualizado.');
   App.rerender();
+}
+
+/* ---------------- Etapa 6.2 — Nova empresa + primeiro usuário (Gerente) ---------------- */
+function abrirFormNovaEmpresaAdmin(){
+  const html = `
+    <button class="modal-close" onclick="Modal.closeCustom()">×</button>
+    <h3>Nova empresa</h3>
+    <p class="small-muted">Cadastra a empresa e já cria o primeiro login dela (papel Gerente) numa única etapa.</p>
+    <div class="form-grid single">
+      <div class="field"><label>Nome da empresa <span class="req">*</span></label><input type="text" id="nvEmp_nome" placeholder="Ex: Donana Lanchonete e Espetaria"></div>
+    </div>
+    <div class="form-grid">
+      <div class="field"><label>Segmento de negócio</label><input type="text" id="nvEmp_segmento" placeholder="Ex: Alimentação"></div>
+      <div class="field"><label>Faturamento médio mensal (opcional)</label><div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="nvEmp_faturamento"></div></div>
+    </div>
+    <h3 style="margin-top:18px;">Primeiro usuário (Gerente)</h3>
+    <div class="form-grid">
+      <div class="field"><label>Nome <span class="req">*</span></label><input type="text" id="nvEmp_gerNome" placeholder="Nome de quem vai acessar"></div>
+      <div class="field"><label>E-mail <span class="req">*</span></label><input type="email" id="nvEmp_gerEmail" placeholder="email@empresa.com"></div>
+    </div>
+    <div class="form-grid single">
+      <div class="field"><label>Senha inicial <span class="req">*</span></label><input type="text" id="nvEmp_gerSenha" placeholder="Mínimo 6 caracteres — combine com o cliente"></div>
+    </div>
+    <div class="note-box info"><span class="icon">ℹ️</span><span>Compartilhe essa senha com a empresa por um canal seguro. Ela pode ser trocada a qualquer momento pelo próprio usuário (\"Esqueci minha senha\" na tela de login).</span></div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
+      <button class="btn btn-primary" id="nvEmp_btnSalvar" onclick="salvarNovaEmpresaAdmin()">Criar empresa</button>
+    </div>
+  `;
+  Modal.openCustom(html);
+}
+
+async function salvarNovaEmpresaAdmin(){
+  const nome = txtInput('nvEmp_nome');
+  const gerNome = txtInput('nvEmp_gerNome');
+  const gerEmail = txtInput('nvEmp_gerEmail');
+  const gerSenha = txtInput('nvEmp_gerSenha');
+  if(!nome){ showToast('Informe o nome da empresa.', 'erro'); return; }
+  if(!gerNome || !gerEmail || !gerSenha){ showToast('Preencha nome, e-mail e senha do primeiro usuário.', 'erro'); return; }
+  if(gerSenha.length < 6){ showToast('A senha precisa ter pelo menos 6 caracteres.', 'erro'); return; }
+
+  const btn = document.getElementById('nvEmp_btnSalvar');
+  btn.disabled = true; btn.textContent = 'Criando…';
+  try{
+    await AdminStore.criarEmpresaComGerente(
+      { nome, segmentoNegocio: txtInput('nvEmp_segmento') || null, faturamentoMedioMensal: numInput('nvEmp_faturamento') || null },
+      { nome: gerNome, email: gerEmail, senha: gerSenha }
+    );
+    Modal.closeCustom();
+    App.rerender();
+    showToast(`Empresa "${nome}" criada com sucesso.`);
+  }catch(e){
+    showToast(e.message || 'Não foi possível criar a empresa agora.', 'erro');
+    btn.disabled = false; btn.textContent = 'Criar empresa';
+  }
 }

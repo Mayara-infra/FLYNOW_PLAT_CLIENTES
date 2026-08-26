@@ -68,3 +68,41 @@ function uuidv4(){
     return v.toString(16);
   });
 }
+
+/**
+ * Chama a função de servidor api/criar-usuario.js (Etapa 6.2) — usada
+ * tanto pelo Admin Flynow (criar empresa + primeiro usuário) quanto por
+ * um Gerente criando um Atendente de caixa na própria empresa.
+ *
+ * Diferente do resto do Store (que grava otimista e devolve na hora),
+ * esta chamada precisa mesmo esperar a resposta do servidor — só ele
+ * sabe se o login foi criado com sucesso, então quem chama precisa
+ * usar await e tratar o erro (ver render-usuarios.js / render-admin-
+ * empresas.js para o padrão de uso).
+ *
+ * payload: { nome, email, senha, companyId?, papel?, novaEmpresa?:{...} }
+ * Retorna { ok:true, userId, companyId, papel } ou lança um Error com
+ * a mensagem já pronta para mostrar ao usuário (nunca escondida).
+ */
+async function chamarApiCriarUsuario(payload){
+  const sessao = (await supabaseClient.auth.getSession()).data.session;
+  if(!sessao){
+    throw new Error('Sua sessão expirou. Recarregue a página e faça login novamente.');
+  }
+  let resp;
+  try{
+    resp = await fetch('/api/criar-usuario', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessao.access_token}` },
+      body: JSON.stringify(payload)
+    });
+  }catch(e){
+    throw new Error('Não foi possível conectar ao servidor agora. Verifique sua internet e tente novamente.');
+  }
+  let json = {};
+  try{ json = await resp.json(); }catch(e){ /* resposta sem corpo — segue com json vazio */ }
+  if(!resp.ok){
+    throw new Error(json.error || 'Não foi possível concluir o cadastro. Tente novamente.');
+  }
+  return json;
+}

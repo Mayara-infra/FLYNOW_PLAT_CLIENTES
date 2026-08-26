@@ -1,8 +1,8 @@
-# FLYNOW GESTÃO — Etapas 1-5 (completas) + Etapa 6.1 (Admin Flynow + Empresas + Planos)
+# FLYNOW GESTÃO — Etapas 1-5 (completas) + Etapa 6.1 (Admin Flynow + Empresas + Planos) + Etapa 6.2 (Usuários por empresa: Gerente + Atendente de caixa)
 
 Este pacote é a evolução da ferramenta de precificação para o FLYNOW GESTÃO. Etapas 1 (login, empresa, banco de dados real, segurança), 2 (Entradas, Saídas, Categorias, Planejado x Realizado), 3 (Clientes, Vendas), 4 (Produtos ampliados/estoque, Serviços, Custos Fixos x Variáveis, Dashboard com gráficos e filtro mensal) e 5 (Contratos, menu agrupado, Dashboard ampliado, 4 Caixinhas, e 7 rodadas de ajuste — ver seções 5.x abaixo) já estão validadas em produção.
 
-Esta entrega inicia a **Etapa 6: transformação do FLYNOW GESTÃO em SaaS com assinatura recorrente**, começando pela primeira sub-etapa aprovada, **6.1 — Admin Flynow + Empresas + Planos**: um painel administrativo exclusivo da equipe FLYNOW, com listagem/detalhe de todas as empresas clientes e um catálogo de planos comerciais configurável. Ver seção 8 para os detalhes completos. **Assinatura, pagamento, trial, inadimplência, onboarding e o restante do escopo da Etapa 6 ainda NÃO existem nesta entrega** — entram nas próximas sub-etapas (6.2 em diante), uma de cada vez, como combinado.
+Esta entrega dá continuidade à **Etapa 6: transformação do FLYNOW GESTÃO em SaaS com assinatura recorrente** — **6.1 (Admin Flynow + Empresas + Planos)**, já validada, e a nova sub-etapa **6.2 (Usuários por empresa)**: você consegue criar uma empresa nova + primeiro usuário direto pelo Admin Flynow, e cada Gerente consegue criar Atendentes de caixa (acesso restrito) dentro da própria empresa. Ver seção 8 para a 6.1 e a **seção 9 para a 6.2 (é aqui que está o mais importante para configurar agora — inclui um passo novo no Vercel)**. **Assinatura, pagamento, trial, inadimplência, onboarding e o restante do escopo da Etapa 6 ainda NÃO existem nesta entrega** — entram nas próximas sub-etapas, uma de cada vez, como combinado.
 
 Os módulos que já existiam (Insumos, Fichas Técnicas, Custos Fixos "de precificação", Taxas, Precificação, Simulador, Análise Gerencial, Relatórios) continuam funcionando exatamente como antes.
 
@@ -201,7 +201,7 @@ Assim como o restante do sistema, quem garante de verdade que só `flynow_admin`
 ### 8.2 O que existe hoje no Admin Flynow
 
 - **Painel** (`#/admin`): total de empresas, empresas por status (ativa/teste/inativa), empresas por plano, total de usuários. **Não mostra MRR, churn, ticket médio nem trial** — esses dependem da tabela de assinaturas (Etapa 6.2) e eu preferi não exibir um número que ainda não existe de verdade em vez de estimar ou inventar.
-- **Empresas** (`#/admin-empresas`): listagem de TODAS as empresas clientes (nome, status, plano, nº de usuários, data de cadastro) e uma tela de detalhe por empresa (dados cadastrais, segmento, faturamento médio informado, lista de usuários com papel e último acesso, e um seletor para atribuir/trocar o plano da empresa). Cadastro de empresa nova pela tela **ainda não existe** nesta rodada — meu plano de implementação previa só listagem/detalhe, não criação (criar uma empresa nova envolve criar também o primeiro usuário no `auth.users`, o que exige uma chave que o navegador nunca deve ter — fica para quando a Etapa 6.3/onboarding entrar em cena).
+- **Empresas** (`#/admin-empresas`): listagem de TODAS as empresas clientes (nome, status, plano, nº de usuários, data de cadastro) e uma tela de detalhe por empresa (dados cadastrais, segmento, faturamento médio informado, lista de usuários com papel e último acesso, e um seletor para atribuir/trocar o plano da empresa). **Atualização da Etapa 6.2:** agora existe o botão "+ Nova empresa", que cadastra a empresa e já cria o primeiro usuário dela (Gerente) numa única etapa — ver seção 9.
 - **Planos** (`#/admin-planos`): CRUD completo dos planos (nome, chave, valor mensal, descrição, limite de usuários opcional, ativo/inativo) e das features incluídas em cada um (clique no badge pra ligar/desligar). Os 3 planos do seu briefing já vêm cadastrados pelo `008` (FLYNOW START R$59, FLYNOW GESTÃO R$99, FLYNOW PRO R$149), cada um com as features que você descreveu.
 
 **Importante sobre as features:** ligar/desligar uma feature aqui só atualiza o **cadastro** (`plan_features`) — nenhuma tela do sistema ainda valida essas flags para bloquear acesso de verdade. Isso é a Etapa 6.4 (Controle de acesso por plano), que vai passar a consultar exatamente este catálogo. Documentei isso também dentro do código (comentários em `sql/008...` e `js/store-admin.js`), pra não passar a impressão de que a restrição já está em vigor.
@@ -247,4 +247,82 @@ Assim como o restante do sistema, quem garante de verdade que só `flynow_admin`
 - Promover um usuário de verdade a `flynow_admin` (passo 8.1) e confirmar visualmente que só ele vê o menu "Admin Flynow" — e que outro usuário (`company_admin`/`company_user`) continua sem ver nem conseguir acessar via URL direta.
 - **O teste que só dá pra fazer contra o Supabase real (não simulável no banco falso):** logado como um usuário comum, tentar consultar `plans`, `companies` de outra empresa ou `admin_audit_logs` diretamente pela API do Supabase (não só pela tela) e confirmar que o RLS recusa — os testes automatizados desta entrega provam a lógica da aplicação, mas só um teste contra o banco real prova que o RLS em si está configurado corretamente no seu projeto.
 - Cadastrar/editar um plano de verdade pela tela e conferir que a empresa certa reflete o plano atribuído.
-- Depois dessa validação, aguardo sua confirmação para seguir para a **Etapa 6.2 (Assinaturas + status + trial)** — não vou avançar sozinho, como combinado.
+- Depois dessa validação, aguardo sua confirmação para seguir para a próxima sub-etapa do roadmap SaaS — não vou avançar sozinho, como combinado.
+
+## 9. Etapa 6.2 — Usuários por empresa (Gerente + Atendente de caixa)
+
+Pedido seu: (1) você (FLYNOW) poder criar uma empresa nova + o primeiro login dela direto da plataforma; (2) dentro de cada empresa, o Gerente poder criar um login de Atendente de caixa, com acesso restrito (só Entradas, Saídas e cadastro de Produtos); (3) conseguir ver quem lançou cada Entrada/Saída/Produto.
+
+**Diferente de tudo que veio até aqui, esta etapa tem uma peça nova: uma função de servidor.** Todo o resto do sistema roda só no navegador (site estático + banco), mas criar um login de verdade exige uma chave especial do Supabase que **nunca pode aparecer no site**. Por isso, esta entrega inclui um arquivo novo, `api/criar-usuario.js`, que roda no próprio Vercel (não em lugar nenhum novo, nem exige conta nova) — mas ele só funciona depois de um passo extra de configuração, abaixo.
+
+### 9.1 Passo obrigatório e novo: configurar a chave secreta no Vercel
+
+Sem este passo, os botões "Nova empresa" e "Novo atendente de caixa" aparecem na tela, mas dão erro ao tentar salvar (a própria mensagem de erro vai indicar isso).
+
+1. No painel do Supabase do seu projeto, vá em **Project Settings → API**.
+2. Copie o valor de **"service_role" key** (fica na mesma tela da "anon public" key que você já usou no `supabase-config.js` — mas **NUNCA** cole a service_role no `supabase-config.js` nem em nenhum arquivo do site! Essa chave é diferente da "anon" — ela dá acesso total ao banco, sem passar pelas regras de segurança. Ela só pode existir dentro do Vercel, no passo abaixo).
+3. No painel do **Vercel**, abra o projeto → **Settings → Environment Variables**.
+4. Adicione duas variáveis nesta tela (nome exatamente como abaixo, sem espaço):
+   - `SUPABASE_URL` → cole a **Project URL** do seu Supabase (a mesma que está em `supabase-config.js`, sem `/rest/v1/` no final).
+   - `SUPABASE_SERVICE_ROLE_KEY` → cole a chave "service_role" copiada no passo 2.
+5. Salve, e depois faça um novo deploy (qualquer commit novo já dispara isso automaticamente — ou use o botão "Redeploy" no painel do Vercel na aba Deployments, no deploy mais recente) para a função passar a enxergar essas variáveis.
+
+### 9.2 Rodar a migration nova no Supabase
+
+Cole o conteúdo de `sql/009_etapa6_usuarios_papeis.sql` no **SQL Editor** do seu projeto Supabase (o mesmo onde você já rodou os arquivos anteriores) e execute. Ela é aditiva — não apaga nem altera nenhum dado que já existe.
+
+### 9.3 O que existe hoje
+
+- **Papéis dentro de uma empresa continuam sendo os dois de sempre por baixo dos panos** (`company_admin`/`company_user` no banco — não renomeei para não mexer em login que já existe), só que agora aparecem na tela como **"Gerente"** e **"Atendente de caixa"**, com permissão de verdade diferente entre os dois (antes os dois tinham exatamente o mesmo acesso):
+  - **Gerente:** continua vendo e usando tudo, exatamente como sempre — Dashboard, Financeiro, Precificação, Configurações, e agora também a tela nova **Usuários**.
+  - **Atendente de caixa:** só enxerga e usa Entradas, Saídas, Insumos e Produtos (Fichas Técnicas). Tudo o mais fica bloqueado — tanto escondido no menu quanto recusado pelo próprio banco (RLS), não é só uma tela escondida.
+- **Tela nova "Usuários"** (`#/usuarios`, só para Gerente): lista quem tem acesso à empresa (nome, e-mail, papel, cadastrado em, último acesso) e o botão **"+ Novo atendente de caixa"** (nome, e-mail, senha inicial).
+- **Botão "+ Nova empresa"** na tela Empresas do Admin Flynow: cadastra a empresa e já cria o primeiro usuário dela (sempre Gerente) numa única etapa.
+- **"Lançado por"**: Entradas, Saídas e Produtos passam a mostrar, abaixo da descrição, quem registrou aquele lançamento (só aparece em lançamentos feitos a partir de agora — os antigos não têm essa informação, e o sistema nunca inventa um autor que não existe).
+
+**Uma decisão que tomei e quero deixar clara:** para o Atendente de caixa conseguir mesmo "cadastrar produtos" (como você pediu), ele também precisa enxergar a tela de **Insumos** — sem isso, ele ficaria travado sempre que um produto novo precisasse de um ingrediente que ainda não existe no sistema. Então o acesso dele ficou: Entradas, Saídas, Insumos e Produtos. Serviços ficou como **só leitura** para ele (consegue vender um serviço já cadastrado, mas só o Gerente cria/edita o catálogo de serviços) — se quiser que eu ajuste esse recorte, é só pedir.
+
+### 9.4 Arquivos alterados/criados nesta rodada
+
+**Novos:**
+- `sql/009_etapa6_usuarios_papeis.sql`
+- `api/criar-usuario.js` (a função de servidor)
+- `js/render-usuarios.js`
+- `tests/test-etapa6-2-usuarios-papeis.js`
+- `tests/test-etapa6-2-render.js`
+
+**Alterados:**
+- `js/utils.js`: nova função `chamarApiCriarUsuario()` (chama `api/criar-usuario.js`, usada tanto pelo Admin Flynow quanto pelo Gerente).
+- `js/store.js`: nova entrada `usuariosEmpresa` no estado (carregada em `_carregarDoSupabase`), `Store.nomeUsuario()`, `Store.criarAtendente()`; `entradas`/`saidas`/`fichas` passaram a mapear o campo novo `criadoPor`.
+- `js/store-admin.js`: novo `AdminStore.criarEmpresaComGerente()`.
+- `js/render-admin-empresas.js`: botão e formulário "+ Nova empresa"; rótulos de papel atualizados (Gerente/Atendente de caixa).
+- `js/render-entradas.js`, `js/render-saidas.js`, `js/render-fichas.js`: mostram "Lançado por"/"Cadastrado por" quando existir.
+- `js/app.js`: novo `GERENTE_NAV_GROUP` (item "Usuários"), novo `ATENDENTE_NAV_GROUPS` (menu restrito), guarda de rota para o Atendente em `render()`, novo `App._entrarAreaGerente()`, nova entrada em `TITULOS`.
+- `js/auth.js`: rótulo do papel na barra lateral virou Gerente/Atendente de caixa/Admin FLYNOW.
+- `index.html`: 1 `<script>` novo (`render-usuarios.js`), todos os `?v=17` viraram `?v=18`.
+- `README.md` (este arquivo).
+
+**Nada foi removido, renomeado ou teve o comportamento alterado** para quem já é Gerente/`company_admin` hoje — o acesso dele continua exatamente o mesmo de antes. A única mudança de comportamento é para um usuário `company_user` já existente, que passa a ter acesso restrito a partir de agora (se você já tiver algum usuário `company_user` cadastrado que precisa continuar com acesso completo, promova-o a `company_admin` com um `update` no SQL Editor, igual ao passo 8.1).
+
+### 9.5 Tabelas/RLS alteradas no banco (`sql/009_etapa6_usuarios_papeis.sql`)
+
+- **Colunas novas** (nullable, aditivas): `entradas.criado_por`, `saidas.criado_por`, `fichas_tecnicas.criado_por` — preenchidas **automaticamente** por um gatilho no banco (não depende de nenhuma tela lembrar de mandar esse dado).
+- **RLS mais restritiva para `company_user` (Atendente de caixa)** em: `custos_fixos`, `taxas`, `planejado`, `metas`, `reservas`, `contratos`, `contratos_parcelas`, `caixinhas`, `caixinhas_lancamentos` (bloqueado por completo) e `servicos` (só leitura). `entradas`, `saidas`, `categorias`, `clientes`, `fichas_tecnicas`, `fichas_tecnicas_itens`, `insumos`, `insumos_historico_precos` continuam com o acesso amplo de sempre.
+- **Nova policy de INSERT em `companies`**, restrita a `is_flynow_admin()` — antes não existia NENHUMA forma de criar empresa pelo app, nem para o Admin Flynow.
+- **Nova policy de INSERT em `users`** (defesa em profundidade — quem garante a permissão de verdade é a checagem dentro de `api/criar-usuario.js`, que usa a service role e por isso já ignora RLS): `flynow_admin` insere em qualquer empresa/papel; `company_admin` só insere na própria empresa, e só com papel `company_user` (nunca cria outro Gerente).
+
+### 9.6 Testes realizados
+
+- **`tests/test-etapa6-2-usuarios-papeis.js`** (Node, sem Supabase real — 30 verificações): a função `api/criar-usuario.js` de ponta a ponta, com um `fetch` falso simulando o Supabase — sem token → 401; método errado → 405; Atendente tentando criar qualquer usuário → 403; Gerente tentando criar usuário **fora da própria empresa** → 403 (isolamento); Gerente criando Atendente → sucesso, e o papel é **sempre forçado para `company_user`** mesmo se o pedido tentar outro papel; senha curta → 400; e-mail duplicado → 409; alguém que não é da FLYNOW tentando criar empresa nova → 403; `flynow_admin` criando empresa nova → sucesso, primeiro usuário sempre Gerente; **e o caso mais importante de todos: se a criação do login funcionar mas a criação do PERFIL falhar por qualquer motivo, o login é desfeito automaticamente** (nunca fica um usuário "fantasma" sem empresa). Mais `Store.criarAtendente`/`Store.nomeUsuario`/`AdminStore.criarEmpresaComGerente` contra um banco falso.
+- **`tests/test-etapa6-2-render.js`** (Playwright, navegador real — 36 verificações): "Lançado por" aparece em Entradas/Saídas; menu do Gerente mostra "Usuários"; criar um Atendente pela tela funciona e aparece na lista na hora; erro da API (ex: e-mail duplicado) aparece no toast sem travar a tela; menu do Atendente mostra **só** as 4 rotas permitidas; Atendente é bloqueado (mensagem, não a tela em branco) em **todas as 14 rotas restantes** (Dashboard, Usuários, Financeiro, Precificação, Análise, Configurações, Admin Flynow); Atendente acessa normalmente as 4 rotas liberadas; Admin Flynow cria empresa nova pela tela e ela aparece na listagem na hora.
+- **Suíte de regressão completa** (15 arquivos de teste ao todo, incluindo as 2 novas rotinas acima): **todas passando, 0 falhas** — nada quebrou nas Etapas 1-5, 6.1.
+
+### 9.7 O que ainda precisa ser validado em produção
+
+- Fazer o passo 9.1 (variáveis de ambiente no Vercel) — sem isso, os botões de criar usuário/empresa não funcionam.
+- Rodar `sql/009_etapa6_usuarios_papeis.sql` no seu Supabase real.
+- Criar uma empresa de teste pelo Admin Flynow ("+ Nova empresa") e conferir que o login do Gerente funciona de verdade (fazer logout e entrar com o e-mail/senha cadastrados).
+- Logado como esse Gerente, criar um Atendente de caixa pela tela Usuários, e testar o login dele: confirmar que o menu dele mostra só Entradas/Saídas/Insumos/Produtos, e que tentar digitar `#/dashboard` (ou qualquer outra rota) na barra de endereço mostra a mensagem de bloqueio.
+- **O teste que só dá pra fazer contra o Supabase real:** logado como Atendente de caixa, tentar consultar `contratos`, `metas`, `caixinhas` de outra empresa (ou até da própria empresa) diretamente pela API do Supabase (não só pela tela) e confirmar que o RLS recusa — os testes automatizados provam a lógica da aplicação, só um teste contra o banco real confirma que a policy está mesmo em vigor no seu projeto.
+- Cadastrar uma Entrada/Saída/Produto com o Atendente logado e confirmar que "Lançado por" aparece certo quando o Gerente olhar depois.
+- Depois dessa validação, aguardo sua confirmação para seguir para a próxima sub-etapa do roadmap SaaS.

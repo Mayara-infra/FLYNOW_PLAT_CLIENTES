@@ -48,7 +48,9 @@ function estadoPadrao(){
     contratos: [],
     // Etapa 5 (Ajuste 6) — 4 caixinhas
     caixinhas: [],
-    caixinhasLancamentos: []
+    caixinhasLancamentos: [],
+    // Etapa 6.2 — usuários da própria empresa (Gerente + Atendentes de caixa)
+    usuariosEmpresa: []
   };
 }
 
@@ -94,7 +96,7 @@ const Store = {
     const sb = _sb();
     const estado = estadoPadrao();
 
-    const [empresaRes, insumosRes, histRes, fichasRes, itensRes, custosRes, taxasRes, notifRes, categoriasRes, entradasRes, saidasRes, planejadoRes, clientesRes, vendasRes, vendasItensRes, servicosRes, metasRes, reservasRes, contratosRes, contratosParcelasRes, caixinhasRes, caixinhasLancamentosRes] = await Promise.all([
+    const [empresaRes, insumosRes, histRes, fichasRes, itensRes, custosRes, taxasRes, notifRes, categoriasRes, entradasRes, saidasRes, planejadoRes, clientesRes, vendasRes, vendasItensRes, servicosRes, metasRes, reservasRes, contratosRes, contratosParcelasRes, caixinhasRes, caixinhasLancamentosRes, usuariosEmpresaRes] = await Promise.all([
       sb.from('companies').select('nome, faturamento_medio_mensal, segmento_negocio').eq('id', companyId).single(),
       sb.from('insumos').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
       sb.from('insumos_historico_precos').select('*').eq('company_id', companyId).order('data', {ascending:true}),
@@ -116,7 +118,8 @@ const Store = {
       sb.from('contratos').select('*').eq('company_id', companyId).order('data', {ascending:false}),
       sb.from('contratos_parcelas').select('*').eq('company_id', companyId),
       sb.from('caixinhas').select('*').eq('company_id', companyId),
-      sb.from('caixinhas_lancamentos').select('*').eq('company_id', companyId).order('data', {ascending:false})
+      sb.from('caixinhas_lancamentos').select('*').eq('company_id', companyId).order('data', {ascending:false}),
+      sb.from('users').select('id, nome, email, papel, criado_em, ultimo_acesso').eq('company_id', companyId).order('criado_em', {ascending:true})
     ]);
 
     if(empresaRes.data){
@@ -175,6 +178,7 @@ const Store = {
       fornecedor: f.fornecedor || '',
       estoqueQtd: f.estoque_qtd==null ? null : Number(f.estoque_qtd),
       estoqueReporEm: f.estoque_repor_em==null ? null : Number(f.estoque_repor_em),
+      criadoPor: f.criado_por || null,
       criadoEm: f.criado_em
     }));
 
@@ -200,13 +204,13 @@ const Store = {
       id: e.id, data: e.data, valor: Number(e.valor), categoriaId: e.categoria_id,
       descricao: e.descricao || '', formaPagamento: e.forma_pagamento || '',
       clienteNome: e.cliente_nome || '', vendaId: e.venda_id || null,
-      contratoId: e.contrato_id || null, criadoEm: e.criado_em
+      contratoId: e.contrato_id || null, criadoPor: e.criado_por || null, criadoEm: e.criado_em
     }));
 
     estado.saidas = (saidasRes.data || []).map(s=>({
       id: s.id, data: s.data, valor: Number(s.valor), categoriaId: s.categoria_id,
       descricao: s.descricao || '', formaPagamento: s.forma_pagamento || '',
-      fornecedor: s.fornecedor || '', criadoEm: s.criado_em
+      fornecedor: s.fornecedor || '', criadoPor: s.criado_por || null, criadoEm: s.criado_em
     }));
 
     estado.planejado = (planejadoRes.data || []).map(p=>({
@@ -270,6 +274,11 @@ const Store = {
       id: l.id, caixinhaTipo: l.caixinha_tipo, tipo: l.tipo, valor: Number(l.valor),
       data: l.data, descricao: l.descricao || '', semanaOrigem: l.semana_origem || null,
       criadoEm: l.criado_em
+    }));
+
+    // ---------------- Etapa 6.2 — usuários da própria empresa ----------------
+    estado.usuariosEmpresa = (usuariosEmpresaRes.data || []).map(u=>({
+      id: u.id, nome: u.nome, email: u.email, papel: u.papel, criadoEm: u.criado_em, ultimoAcesso: u.ultimo_acesso
     }));
 
     return estado;
@@ -1163,5 +1172,34 @@ const Store = {
   /** Já existe alguma divisão registrada para esta semana (em qualquer caixinha)? Usado para avisar antes de dividir de novo. */
   semanaJaDividida(semanaOrigem){
     return this._state.caixinhasLancamentos.some(l=>l.semanaOrigem===semanaOrigem);
+  },
+
+  /* =====================================================================
+     ETAPA 6.2 — USUÁRIOS DA PRÓPRIA EMPRESA (Gerente + Atendente de caixa)
+     ===================================================================== */
+  /** Nome de quem lançou um registro (usado nas colunas "Lançado por" de Entradas/Saídas/Produtos). '—' se não houver (lançamento anterior à Etapa 6.2) ou se o usuário já não existir mais na empresa. */
+  nomeUsuario(userId){
+    if(!userId) return '—';
+    const u = this._state.usuariosEmpresa.find(u=>u.id===userId);
+    return u ? u.nome : '—';
+  },
+  /**
+   * Cria um novo Atendente de caixa na PRÓPRIA empresa do Gerente logado
+   * — chama a função de servidor (api/criar-usuario.js), que valida a
+   * permissão de novo no lado do servidor antes de criar o login de
+   * verdade. Diferente do resto do Store, é assíncrona de propósito:
+   * quem chamar precisa usar await e mostrar o próprio erro, se houver
+   * (ver render-usuarios.js).
+   */
+  async criarAtendente(dados){
+    const resultado = await chamarApiCriarUsuario({
+      nome: dados.nome, email: dados.email, senha: dados.senha,
+      companyId: this._companyId, papel: 'company_user'
+    });
+    this._state.usuariosEmpresa.push({
+      id: resultado.userId, nome: dados.nome, email: dados.email, papel: 'company_user',
+      criadoEm: new Date().toISOString(), ultimoAcesso: null
+    });
+    return resultado;
   }
 };
