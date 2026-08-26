@@ -16,7 +16,7 @@
    ===================================================================== */
 
 const SUPABASE_URL = 'https://bnmurxkxxltelgomrmzy.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJubXVyeGt4eGx0ZWxnb21ybXp5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxMzgyODEsImV4cCI6MjEwMjcxNDI4MX0.K4EuK57rLf6--W9jJyOJxvzEk2pdDCwB7Re7F7Fh4vk';';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJubXVyeGt4eGx0ZWxnb21ybXp5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxMzgyODEsImV4cCI6MjEwMjcxNDI4MX0.K4EuK57rLf6--W9jJyOJxvzEk2pdDCwB7Re7F7Fh4vk';
 
 const SUPABASE_CONFIGURADO = !!(
   SUPABASE_URL && SUPABASE_ANON_KEY &&
