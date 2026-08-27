@@ -25,7 +25,7 @@ function renderPrecificacao(root){
               </tr>`;
             }
             const abaixo = resultado.comparacaoPrecoAtual && resultado.comparacaoPrecoAtual.diferencaRS>0;
-            const margemPct = (resultado.lucroUnit/resultado.preco)*100;
+            const margemPct = resultado.margemPct;
             return `
             <tr style="cursor:pointer;" onclick="App.navigate('precificacao','${ficha.id}')">
               <td data-label="Produto"><b>${escapeHtml(ficha.nome)}</b> ${abaixo?'<span class="badge badge-alerta">abaixo do sugerido</span>':''}</td>
@@ -68,8 +68,8 @@ function renderPrecificacaoDetalhe(root, id){
       <div class="form-grid">
         <div class="field">
           <label>Margem de lucro desejada</label>
-          <div class="suffix-wrap"><input type="number" min="0" max="95" step="0.5" id="pf_margem" value="${ficha.margemDesejadaPct}" onchange="atualizarMargemFicha('${ficha.id}', this.value)"><span class="suffix">%</span></div>
-          <span class="help">Percentual sobre o preço de venda — margem não é o mesmo que markup.</span>
+          <div class="suffix-wrap"><input type="number" min="0" step="0.5" id="pf_margem" value="${ficha.margemDesejadaPct}" onchange="atualizarMargemFicha('${ficha.id}', this.value)"><span class="suffix">%</span></div>
+          <span class="help">Percentual sobre o custo estimado deste produto (custo dos insumos + custos adicionais).</span>
         </div>
         <div class="field">
           <label>Quanto você cobra atualmente? <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
@@ -91,7 +91,7 @@ function renderPrecificacaoDetalhe(root, id){
         <div class="kpi-tile"><div class="lbl">Custo total por unidade</div><div class="val">${fmtBRL(resultado.custoTotalUnitario)}</div></div>
         <div class="kpi-tile highlight"><div class="lbl">Preço sugerido</div><div class="val">${fmtBRL(resultado.preco)}</div></div>
         <div class="kpi-tile"><div class="lbl">Lucro estimado</div><div class="val">${fmtBRL(resultado.lucroUnit)}</div></div>
-        <div class="kpi-tile"><div class="lbl">Margem de lucro</div><div class="val">${fmtPct((resultado.lucroUnit/resultado.preco)*100)}</div></div>
+        <div class="kpi-tile"><div class="lbl">Margem de lucro</div><div class="val">${fmtPct(resultado.margemPct)}</div><div class="sub">sobre o custo</div></div>
         <div class="kpi-tile"><div class="lbl">Margem de contribuição</div><div class="val">${fmtBRL(resultado.margemContribuicaoUnit)}</div></div>
       </div>
 
@@ -101,7 +101,7 @@ function renderPrecificacaoDetalhe(root, id){
         <div class="card-header" style="margin-top:20px;"><h2 style="font-size:15px;">Preço atual x preço sugerido</h2></div>
         <div class="result-grid">
           <div class="kpi-tile"><div class="lbl">Preço atual</div><div class="val">${fmtBRL(resultado.comparacaoPrecoAtual.precoAtual)}</div><div class="sub">margem estimada ${fmtPct(resultado.comparacaoPrecoAtual.margemAtualPct)}</div></div>
-          <div class="kpi-tile"><div class="lbl">Preço sugerido</div><div class="val">${fmtBRL(resultado.preco)}</div><div class="sub">margem ${fmtPct((resultado.lucroUnit/resultado.preco)*100)}</div></div>
+          <div class="kpi-tile"><div class="lbl">Preço sugerido</div><div class="val">${fmtBRL(resultado.preco)}</div><div class="sub">margem ${fmtPct(resultado.margemPct)}</div></div>
           <div class="kpi-tile ${resultado.comparacaoPrecoAtual.diferencaRS>=0?'':''}">
             <div class="lbl">Diferença</div>
             <div class="val" style="color:${resultado.comparacaoPrecoAtual.diferencaRS>=0?'var(--verde-600)':'var(--erro)'};">${resultado.comparacaoPrecoAtual.diferencaRS>=0?'+':''}${fmtBRL(resultado.comparacaoPrecoAtual.diferencaRS)}</div>

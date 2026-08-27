@@ -42,7 +42,7 @@ const Alertas = {
         }
       }
 
-      margensValidas.push({ ficha, margemPct: (resultado.lucroUnit/resultado.preco)*100, volume: ficha.volumeVendidoMensal });
+      margensValidas.push({ ficha, margemPct: resultado.margemPct, volume: ficha.volumeVendidoMensal });
     });
 
     // ALERTA DE OPORTUNIDADE — margem alta e volume baixo (só se houver volume informado em pelo menos 2 produtos)

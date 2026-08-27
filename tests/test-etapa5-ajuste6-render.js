@@ -150,7 +150,18 @@ const path = require('path');
   check('Retirada registrada como saída na caixinha certa', await page.evaluate(() => Store.get().caixinhasLancamentos.some(l=>l.caixinhaTipo==='operacional' && l.tipo==='saida' && l.valor===150)));
   const textoAposRetirada = await page.locator('#viewRoot').innerText();
   check('Saldo da caixinha Operacional desconta a retirada (400-150=250,00)', textoAposRetirada.includes('250,00'));
-  check('Retirada NÃO afeta as Entradas/Saídas reais (continuam 3 entradas / 1 saída)', await page.evaluate(() => Store.get().entradas.length === 3 && Store.get().saidas.length === 1));
+  // Ajuste pós-7.3 (ponto 6 da lista de ajustes) — a usuária pediu que toda
+  // retirada de caixinha também gere uma Saída real (antes, por design da
+  // Etapa 5/Ajuste 6, os lançamentos de caixinha nunca tocavam nas
+  // Entradas/Saídas reais). A divisão da semana (entrada) continua sem
+  // duplicar Entradas — só a retirada (saída) passou a gerar uma Saída.
+  check('A divisão da semana NÃO criou nenhuma Entrada real nova (continuam só as 3 originais)', await page.evaluate(() => Store.get().entradas.length === 3));
+  check('A retirada GEROU uma Saída real vinculada (1 original + 1 da retirada = 2)', await page.evaluate(() => Store.get().saidas.length === 2));
+  check('A Saída gerada pela retirada tem o valor certo e o vínculo com o lançamento de caixinha', await page.evaluate(() => {
+    const lanc = Store.get().caixinhasLancamentos.find(l=>l.caixinhaTipo==='operacional' && l.tipo==='saida' && l.valor===150);
+    const saida = Store.get().saidas.find(s=>s.caixinhaLancamentoId===lanc.id);
+    return !!saida && saida.valor===150 && /Retirada da caixinha Operacional/.test(saida.descricao);
+  }));
 
   check('Nenhum erro de JS durante todo o teste', pageErrors.length === 0);
 

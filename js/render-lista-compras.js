@@ -47,9 +47,15 @@ function renderListaCompras(root){
   const precisamComprar = linhas.filter(l=>l.comprar>0).length;
 
   root.innerHTML = `
-    <div class="kpi-grid" style="margin-bottom:16px;">
-      <div class="kpi-tile highlight"><div class="lbl">Valor total estimado da compra</div><div class="val">${fmtBRL(totalValorCompra)}</div></div>
-      <div class="kpi-tile ${precisamComprar>0?'warn':''}"><div class="lbl">Itens precisando comprar</div><div class="val">${precisamComprar}</div></div>
+    <div class="toolbar-row">
+      <div class="kpi-grid" style="margin:0;">
+        <div class="kpi-tile highlight"><div class="lbl">Valor total estimado da compra</div><div class="val">${fmtBRL(totalValorCompra)}</div></div>
+        <div class="kpi-tile ${precisamComprar>0?'warn':''}"><div class="lbl">Itens precisando comprar</div><div class="val">${precisamComprar}</div></div>
+      </div>
+      <div class="actions">
+        <button class="btn btn-secondary btn-sm" onclick="gerarPDFListaCompras()">⬇️ Exportar PDF</button>
+        <button class="btn btn-secondary btn-sm" onclick="gerarExcelListaCompras()">📊 Exportar Excel</button>
+      </div>
     </div>
     <div class="card">
       <table class="data-table">

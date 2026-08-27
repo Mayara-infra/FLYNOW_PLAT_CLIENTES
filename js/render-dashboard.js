@@ -79,13 +79,13 @@ function renderDashboard(root){
   const custoFixoTotal = Calc.totalCustosFixos(state.custosFixos);
 
   const margemMedia = validos.length
-    ? validos.reduce((s,p)=>s + (p.resultado.lucroUnit/p.resultado.preco)*100, 0) / validos.length
+    ? validos.reduce((s,p)=>s + p.resultado.margemPct, 0) / validos.length
     : null;
   const abaixoRecomendado = validos.filter(p=>p.resultado.comparacaoPrecoAtual && p.resultado.comparacaoPrecoAtual.diferencaRS>0);
   const alertas = Alertas.gerar(precificacoes, state);
   let maiorMargem=null, menorMargem=null;
   if(validos.length){
-    const ordenado = [...validos].sort((a,b)=>(b.resultado.lucroUnit/b.resultado.preco)-(a.resultado.lucroUnit/a.resultado.preco));
+    const ordenado = [...validos].sort((a,b)=>b.resultado.margemPct-a.resultado.margemPct);
     maiorMargem = ordenado[0]; menorMargem = ordenado[ordenado.length-1];
   }
 
@@ -374,8 +374,8 @@ function renderDashboard(root){
       </div>
       <div class="kpi-tile ${margemMedia!=null && margemMedia<15 ? 'warn':''}"><div class="lbl">Margem média</div><div class="val">${margemMedia!=null ? fmtPct(margemMedia) : '—'}</div></div>
       <div class="kpi-tile ${abaixoRecomendado.length>0?'warn':''}"><div class="lbl">Produtos em atenção</div><div class="val">${abaixoRecomendado.length}</div><div class="sub">preço abaixo do sugerido</div></div>
-      <div class="kpi-tile"><div class="lbl">Produto com maior margem</div><div class="val" style="font-size:15px;">${maiorMargem ? escapeHtml(maiorMargem.ficha.nome) : '—'}</div>${maiorMargem?`<div class="sub">${fmtPct((maiorMargem.resultado.lucroUnit/maiorMargem.resultado.preco)*100)}</div>`:''}</div>
-      <div class="kpi-tile"><div class="lbl">Produto com menor margem</div><div class="val" style="font-size:15px;">${menorMargem ? escapeHtml(menorMargem.ficha.nome) : '—'}</div>${menorMargem?`<div class="sub">${fmtPct((menorMargem.resultado.lucroUnit/menorMargem.resultado.preco)*100)}</div>`:''}</div>
+      <div class="kpi-tile"><div class="lbl">Produto com maior margem</div><div class="val" style="font-size:15px;">${maiorMargem ? escapeHtml(maiorMargem.ficha.nome) : '—'}</div>${maiorMargem?`<div class="sub">${fmtPct(maiorMargem.resultado.margemPct)}</div>`:''}</div>
+      <div class="kpi-tile"><div class="lbl">Produto com menor margem</div><div class="val" style="font-size:15px;">${menorMargem ? escapeHtml(menorMargem.ficha.nome) : '—'}</div>${menorMargem?`<div class="sub">${fmtPct(menorMargem.resultado.margemPct)}</div>`:''}</div>
     </div>
 
     <div class="card" style="margin-top:18px;">

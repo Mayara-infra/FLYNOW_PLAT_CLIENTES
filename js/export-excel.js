@@ -112,7 +112,7 @@ function gerarExcelCompleto(){
       setF(wsPrecificacao,row,5, CEL_SOMA_TAXAS, Calc.somaPercentuaisTaxas(state.taxas));
       setV(wsPrecificacao,row,6, Number(f.margemDesejadaPct)||0);
       setV(wsPrecificacao,row,7, f.precoAtual || 0);
-      setF(wsPrecificacao,row,8, `IF((F${row}+E${row})>=100,"—",D${row}/(1-((F${row}+E${row})/100)))`, resultado.erro?0:resultado.preco);
+      setF(wsPrecificacao,row,8, `IF(E${row}>=100,"—",D${row}*(1+F${row}/100)/(1-E${row}/100))`, resultado.erro?0:resultado.preco);
       setF(wsPrecificacao,row,9, `IF(ISNUMBER(H${row}),H${row}*(1-(E${row}/100))-D${row},"—")`, resultado.erro?0:resultado.lucroUnit);
       setF(wsPrecificacao,row,10, `IF(ISNUMBER(H${row}),H${row}-D${row}-H${row}*(E${row}/100),"—")`, resultado.erro?0:resultado.margemContribuicaoUnit);
     });
@@ -148,7 +148,7 @@ function gerarExcelCompleto(){
     /* ================= ABA: RESUMO (primeira aba) ================= */
     const custoFixoTotal = Calc.totalCustosFixos(state.custosFixos);
     const validos = precificacoes.filter(p=>!p.resultado.erro);
-    const margemMedia = validos.length ? validos.reduce((s,p)=>s+(p.resultado.lucroUnit/p.resultado.preco)*100,0)/validos.length : null;
+    const margemMedia = validos.length ? validos.reduce((s,p)=>s+p.resultado.margemPct,0)/validos.length : null;
     const resumoRows = [
       ['FLYNOW GESTÃO'],
       ['FLYNOW Consultoria de Negócios — Exportação completa'],
@@ -174,6 +174,48 @@ function gerarExcelCompleto(){
 
     const dataStr = new Date().toISOString().substring(0,10);
     XLSX.writeFile(wb, `precificacao-flynow-completo-${dataStr}.xlsx`);
+    showToast('Excel gerado com sucesso.');
+  }catch(e){
+    console.error(e);
+    showToast('Não foi possível gerar o Excel.', 'erro');
+  }
+}
+
+/* =====================================================================
+   Ajuste pós-7.3 (ponto 5 da lista de ajustes) — exportar a Lista de
+   Compras em Excel, com fórmula de "Valor de compra" (Comprar × custo
+   unitário) para o usuário poder ajustar quantidades na própria planilha.
+   ===================================================================== */
+function gerarExcelListaCompras(){
+  try{
+    if(typeof XLSX === 'undefined'){ showToast('Biblioteca de Excel não carregou. Recarregue a página.', 'erro'); return; }
+    const itens = _itensParaListaCompras();
+    if(itens.length===0){ showToast('Nenhum item na lista de compras para exportar.', 'erro'); return; }
+    const linhas = itens.map(it=>{
+      const comprar = Calc.quantidadeParaComprar(it) ?? 0;
+      return { ...it, comprar };
+    });
+
+    const wb = XLSX.utils.book_new();
+    const header = ['Produto','Categoria','Estoque atual','Estoque máximo','Comprar','Custo unitário (R$)','Valor de compra (R$)'];
+    const ws = XLSX.utils.aoa_to_sheet([header]);
+    linhas.forEach((l,idx)=>{
+      const row = idx+2;
+      setV(ws,row,1,l.nome); setV(ws,row,2,l.categoria||'');
+      setV(ws,row,3,Number(l.estoqueQtd)||0); setV(ws,row,4,Number(l.estoqueMaximo)||0);
+      setF(ws,row,5, `MAX(0,D${row}-C${row})`, l.comprar);
+      setV(ws,row,6, l.custoUnitario!=null ? Number(l.custoUnitario) : 0);
+      setF(ws,row,7, `E${row}*F${row}`, l.custoUnitario!=null ? l.comprar*l.custoUnitario : 0);
+    });
+    const linhaTotal = linhas.length+2;
+    setV(ws, linhaTotal, 1, 'TOTAL ESTIMADO DA COMPRA');
+    setF(ws, linhaTotal, 7, `SUM(G2:G${linhas.length+1})`, linhas.reduce((s,l)=>s+(l.custoUnitario!=null?l.comprar*l.custoUnitario:0),0));
+    ws['!cols'] = header.map(()=>({wch:20}));
+    ws['!ref'] = XLSX.utils.encode_range({s:{r:0,c:0}, e:{r:linhaTotal-1, c:header.length-1}});
+    XLSX.utils.book_append_sheet(wb, ws, 'Lista de Compras');
+
+    const dataStr = new Date().toISOString().substring(0,10);
+    XLSX.writeFile(wb, `lista-de-compras-flynow-${dataStr}.xlsx`);
     showToast('Excel gerado com sucesso.');
   }catch(e){
     console.error(e);

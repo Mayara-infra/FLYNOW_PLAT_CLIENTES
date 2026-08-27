@@ -111,26 +111,31 @@ const Calc = {
      PRECIFICAÇÃO — FÓRMULA PROVISÓRIA (⚠️ substituir quando a FLYNOW
      validar a metodologia oficial). Está isolada nesta única função.
 
-     Premissa provisória adotada: "margem de lucro" = percentual sobre o
-     PREÇO DE VENDA (não sobre o custo — isso seria markup, que é um
-     conceito diferente). Impostos, taxas e comissões também incidem
-     sobre o preço de venda.
+     Ajuste pedido pela usuária (ponto 4 da lista de ajustes pós-Etapa
+     7): "a margem de lucro desejada deve ser em cima do custo
+     estimado". Antes a margem incidia sobre o PREÇO DE VENDA (fórmula
+     de margem "de trás para frente"); agora incide sobre o CUSTO
+     VARIÁVEL (uma espécie de markup, embora a usuária continue
+     chamando de "margem"). Os percentuais (impostos/taxas/comissões)
+     continuam incidindo sobre o preço de venda final, embutidos por
+     divisão — é assim que eles ficam garantidos no preço, mesmo sendo
+     cobrados "por fora" do custo.
 
-         Preço sugerido = Custo variável unitário
-                           ────────────────────────────────────────
-                           1 − (margem desejada % + percentuais %)
+         Preço sugerido = Custo variável unitário × (1 + margem desejada %)
+                           ──────────────────────────────────────────────────
+                                    1 − percentuais %
   --------------------------------------------------------------- */
   calcularPrecoSugerido({custoVariavelUnitario, margemDesejadaPct, percentuaisSobrePrecoPct}){
     const m = (Number(margemDesejadaPct)||0) / 100;
     const p = (Number(percentuaisSobrePrecoPct)||0) / 100;
-    const divisor = 1 - (m + p);
-    if(divisor <= 0){
-      return { erro:true, mensagem:'A soma da margem desejada com os percentuais informados (impostos, taxas, comissões) é igual ou maior que 100%. Não é possível calcular um preço válido com esta fórmula provisória — reduza a margem ou os percentuais.' };
+    if(p >= 1){
+      return { erro:true, mensagem:'A soma dos percentuais informados (impostos, taxas, comissões) é igual ou maior que 100%. Não é possível calcular um preço válido com esta fórmula provisória — reduza os percentuais.' };
     }
     if(custoVariavelUnitario <= 0){
       return { erro:true, mensagem:'Este produto ainda não tem custo (adicione insumos na ficha técnica) ou o custo está zerado.' };
     }
-    return { erro:false, preco: custoVariavelUnitario / divisor };
+    const precoAntesPercentuais = custoVariavelUnitario * (1 + m);
+    return { erro:false, preco: precoAntesPercentuais / (1 - p) };
   },
 
   /** Soma dos percentuais de taxas/despesas cadastrados (impostos, cartão, delivery, comissão...). */
@@ -162,6 +167,11 @@ const Calc = {
     const custoTotalUnitario = custoFicha.custoVariavelUnitario + valorPercentuaisRS;
     const lucroUnit = preco - custoTotalUnitario;
     const margemContribuicaoUnit = preco - custoFicha.custoVariavelUnitario - valorPercentuaisRS;
+    // Ajuste pós-7.2 — "margem" sempre em cima do custo (variável) do produto,
+    // nunca sobre o preço de venda. Calculada aqui uma única vez para todas as
+    // telas (Precificação, Análise, Dashboard, Excel) usarem o mesmo número em
+    // vez de recalcular (e possivelmente divergir) cada uma por conta própria.
+    const margemPct = custoFicha.custoVariavelUnitario>0 ? (lucroUnit/custoFicha.custoVariavelUnitario)*100 : 0;
 
     let pontoEquilibrioUnidades = null, pontoEquilibrioReceita = null;
     if(custosFixosMensaisTotal>0 && margemContribuicaoUnit>0){
@@ -172,17 +182,19 @@ const Calc = {
     let comparacaoPrecoAtual = null;
     if(ficha.precoAtual && ficha.precoAtual>0){
       const diff = preco - ficha.precoAtual;
-      const margemAtualPct = ((ficha.precoAtual - custoTotalUnitario) / ficha.precoAtual) * 100;
       // custo total unitário pode variar ligeiramente com o preço atual (percentuais incidem sobre o preço);
       // recalculamos o custo total "no preço atual" para a margem atual ficar coerente.
       const custoTotalNoPrecoAtual = custoFicha.custoVariavelUnitario + (ficha.precoAtual*(percentuaisSoma/100));
       const lucroAtualEstimado = ficha.precoAtual - custoTotalNoPrecoAtual;
-      const margemAtualCorrigida = (lucroAtualEstimado/ficha.precoAtual)*100;
+      // Mesma base do ajuste acima: margem atual também em cima do custo, para
+      // poder ser comparada de forma coerente com a margem desejada (ambas na
+      // mesma unidade — % sobre o custo).
+      const margemAtualPct = custoFicha.custoVariavelUnitario>0 ? (lucroAtualEstimado/custoFicha.custoVariavelUnitario)*100 : 0;
       comparacaoPrecoAtual = {
         precoAtual: ficha.precoAtual,
         diferencaRS: diff,
         diferencaPct: (diff/ficha.precoAtual)*100,
-        margemAtualPct: margemAtualCorrigida,
+        margemAtualPct,
         lucroAtualEstimado
       };
     }
@@ -190,7 +202,7 @@ const Calc = {
     return {
       ...custoFicha,
       percentuaisSoma, erro:false,
-      preco, valorPercentuaisRS, custoTotalUnitario, lucroUnit, margemContribuicaoUnit,
+      preco, valorPercentuaisRS, custoTotalUnitario, lucroUnit, margemContribuicaoUnit, margemPct,
       pontoEquilibrioUnidades, pontoEquilibrioReceita,
       comparacaoPrecoAtual
     };
@@ -207,7 +219,9 @@ const Calc = {
     const lucroUnit = preco - custoVariavelUnitario - custoPercentualRS;
     const faturamento = preco * quantidade;
     const resultadoMensal = (lucroUnit*quantidade) - (Number(custosFixosMensaisTotal)||0);
-    const margemPct = preco>0 ? (lucroUnit/preco)*100 : 0;
+    // Ajuste pós-7.2 — margem em cima do custo (mesma base usada em toda a
+    // Precificação), não sobre o preço simulado.
+    const margemPct = custoVariavelUnitario>0 ? (lucroUnit/custoVariavelUnitario)*100 : 0;
     return { lucroUnit, faturamento, resultadoMensal, margemPct };
   },
 

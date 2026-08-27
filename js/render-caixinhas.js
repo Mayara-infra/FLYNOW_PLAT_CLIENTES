@@ -50,7 +50,7 @@ function renderCaixinhas(root){
   root.innerHTML = `
     <div class="note-box info">
       <span class="icon">ℹ️</span>
-      <span>A metodologia oficial das 4 caixinhas (percentuais, regras de uso) ainda não foi formalizada pela FLYNOW — por isso o sistema nunca sugere ou preenche percentuais sozinho. Os percentuais abaixo são sempre os que você digitou e salvou. Estes lançamentos ficam num controle interno separado: eles <b>não criam nem duplicam</b> suas Entradas/Saídas reais — é só uma forma de organizar o dinheiro que já entrou.</span>
+      <span>A metodologia oficial das 4 caixinhas (percentuais, regras de uso) ainda não foi formalizada pela FLYNOW — por isso o sistema nunca sugere ou preenche percentuais sozinho. Os percentuais abaixo são sempre os que você digitou e salvou. A divisão da semana entre as caixinhas é só uma forma de organizar o dinheiro que já entrou — <b>não duplica</b> suas Entradas. Já uma retirada (saída) de qualquer caixinha <b>gera automaticamente uma Saída real</b>, para aparecer no seu fluxo de caixa.</span>
     </div>
 
     <div class="card">
@@ -218,6 +218,7 @@ function abrirRetiradaCaixinha(tipo){
 }
 
 function salvarRetiradaCaixinha(tipo){
+  const def = CAIXINHAS_DEF.find(c=>c.tipo===tipo);
   const data = document.getElementById('cxr_data').value;
   const valor = numInput('cxr_valor');
   const dataInvalida = !data;
@@ -227,15 +228,16 @@ function salvarRetiradaCaixinha(tipo){
   if(dataInvalida || valorInvalido){ showToast('Verifique os campos destacados.', 'erro'); return; }
   Store.addLancamentoCaixinha({
     caixinhaTipo: tipo, tipo:'saida', valor, data,
-    descricao: txtInput('cxr_descricao')
+    descricao: txtInput('cxr_descricao'),
+    caixinhaNome: def ? def.nome : tipo
   });
   Modal.closeCustom();
   App.rerender();
-  showToast('Retirada registrada.');
+  showToast('Retirada registrada — uma Saída real também foi criada em Saídas.');
 }
 
 function excluirLancamentoCaixinha(id){
-  if(!confirmar('Excluir este lançamento da caixinha? Isso não afeta suas Entradas/Saídas reais.')) return;
+  if(!confirmar('Excluir este lançamento da caixinha? A Saída real gerada por ele (se houver) NÃO é apagada — fica só sem o vínculo com a caixinha, para nunca sumir dinheiro do seu fluxo de caixa sem você decidir isso em Saídas.')) return;
   Store.removeLancamentoCaixinha(id);
   App.rerender();
 }

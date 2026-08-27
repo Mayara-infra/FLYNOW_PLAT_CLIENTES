@@ -44,20 +44,25 @@ const NAV_GROUPS = [
   // Precificação. "Produtos"/"Insumos" já cobrem o "Cadastro"; as 3
   // telas novas completam o resto.
   { label: 'Estoque', items: [
-    {rota:'fichas', label:'Produtos', ic:'📦'},
-    {rota:'insumos', label:'Insumos', ic:'🧺'},
+    {rota:'fichas', label:'Produtos', ic:'📦', badge:true},
+    {rota:'insumos', label:'Insumos', ic:'🧺', badge:true},
     {rota:'movimentacoes-estoque', label:'Movimentações', ic:'🔄'},
     {rota:'controle-estoque', label:'Controle de Estoque', ic:'📋'},
-    {rota:'lista-compras', label:'Lista de Compras', ic:'🛒'}
+    {rota:'lista-compras', label:'Lista de Compras', ic:'🛒', badge:true}
   ]},
   { label: 'Cadastre seus custos', items: [
     {rota:'categorias', label:'Categorias', ic:'🏷️'},
     {rota:'custos-fixos', label:'Custos Fixos (Precificação)', ic:'🏢'},
     {rota:'planejado', label:'Planejado x Realizado', ic:'📈'}
   ]},
+  // Ajuste pós-7.3 (ponto 1 da lista) — a usuária pediu de volta o atalho
+  // de "Fichas Técnicas" dentro do grupo de Precificação (é a mesma tela/
+  // rota "fichas" que já existe em Estoque como "Produtos" — só um segundo
+  // atalho, aqui com o nome que faz sentido no contexto de precificação).
   { label: 'Precificação', items: [
     {rota:'servicos', label:'Serviços', ic:'🛠️'},
     {rota:'taxas', label:'Taxas e Despesas', ic:'٪'},
+    {rota:'fichas', label:'Fichas Técnicas', ic:'📋'},
     {rota:'precificacao', label:'Precificação', ic:'💰'},
     {rota:'simulador', label:'Simulador', ic:'🎛️'}
   ]},
@@ -114,11 +119,11 @@ const ATENDENTE_NAV_GROUPS = [
     {rota:'saidas', label:'Saídas', ic:'💸'}
   ]},
   { label: 'Estoque', items: [
-    {rota:'fichas', label:'Produtos', ic:'📦'},
-    {rota:'insumos', label:'Insumos', ic:'🧺'},
+    {rota:'fichas', label:'Produtos', ic:'📦', badge:true},
+    {rota:'insumos', label:'Insumos', ic:'🧺', badge:true},
     {rota:'movimentacoes-estoque', label:'Movimentações', ic:'🔄'},
     {rota:'controle-estoque', label:'Controle de Estoque', ic:'📋'},
-    {rota:'lista-compras', label:'Lista de Compras', ic:'🛒'}
+    {rota:'lista-compras', label:'Lista de Compras', ic:'🛒', badge:true}
   ]}
 ];
 /** Rotas que o Atendente de caixa pode acessar — usado como reforço visual em App.render() (a proteção real é o RLS). */
@@ -243,7 +248,7 @@ const App = {
         <div class="nav-item" data-rota="${item.rota}" onclick="App.navigate('${item.rota}')">
           <span class="ic">${item.ic}</span>
           <span>${item.label}</span>
-          ${item.rota==='insumos' || item.rota==='fichas' || item.rota==='lista-compras' ? `<span class="badge-count" id="badgeNav_${item.rota}" style="display:none;"></span>` : ''}
+          ${item.badge ? `<span class="badge-count" id="badgeNav_${item.rota}" style="display:none;"></span>` : ''}
         </div>
       `).join('')}
     `).join('');

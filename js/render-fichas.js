@@ -1,15 +1,31 @@
 /* =====================================================================
    PRECIFICAÇÃO FLYNOW — Tela: Fichas Técnicas
    ===================================================================== */
+window._filtroTipoProduto = window._filtroTipoProduto || 'todos';
+
 function renderFichas(root){
   const state = Store.get();
   root.innerHTML = `
     <div class="toolbar-row">
       <p class="small-muted" style="margin:0;">Cada ficha técnica é um produto ou serviço. Adicione os insumos já cadastrados e o custo é calculado automaticamente.</p>
-      <div class="actions"><button class="btn btn-primary" onclick="abrirFormNovaFicha()">+ Nova ficha técnica</button></div>
+      <div class="actions">
+        <div class="field" style="margin:0;min-width:170px;">
+          <select id="fi_filtroTipo" onchange="mudarFiltroTipoProduto()">
+            <option value="todos" ${window._filtroTipoProduto==='todos'?'selected':''}>Todos os tipos</option>
+            <option value="fabricado" ${window._filtroTipoProduto==='fabricado'?'selected':''}>Fabricado</option>
+            <option value="revenda" ${window._filtroTipoProduto==='revenda'?'selected':''}>Revenda</option>
+          </select>
+        </div>
+        <button class="btn btn-primary" onclick="abrirFormNovaFicha()">+ Nova ficha técnica</button>
+      </div>
     </div>
     <div class="card" id="cardListaFichas"></div>
   `;
+  renderListaFichas();
+}
+
+function mudarFiltroTipoProduto(){
+  window._filtroTipoProduto = document.getElementById('fi_filtroTipo').value;
   renderListaFichas();
 }
 
@@ -21,6 +37,8 @@ function renderListaFichas(){
     card.innerHTML = `<div class="empty-state"><div class="ic">📋</div><h3>Nenhuma ficha técnica ainda</h3><p class="small-muted">${state.insumos.length===0 ? 'Cadastre primeiro alguns insumos, depois monte sua ficha técnica.' : 'Crie sua primeira ficha técnica e adicione os insumos já cadastrados.'}</p><button class="btn btn-primary" onclick="abrirFormNovaFicha()">+ Nova ficha técnica</button></div>`;
     return;
   }
+  const filtro = window._filtroTipoProduto || 'todos';
+  const fichasFiltradas = filtro==='todos' ? state.fichas : state.fichas.filter(f=>f.tipoProduto===filtro);
   const insumosPorId = Object.fromEntries(state.insumos.map(i=>[i.id,i]));
   const baixoEstoque = Calc.produtosComEstoqueBaixo(state.fichas);
   const badgeTipoProduto = (tipo)=> tipo==='revenda'
@@ -28,10 +46,11 @@ function renderListaFichas(){
     : '<span class="badge badge-neutro" title="Tem receita, usa insumos">Fabricado</span>';
   card.innerHTML = `
     ${baixoEstoque.length>0 ? `<div class="note-box warn"><span class="icon">⚠️</span><span>${baixoEstoque.length} produto(s) no estoque mínimo ou abaixo dele: ${baixoEstoque.map(f=>escapeHtml(f.nome)).join(', ')}.</span></div>` : ''}
+    ${fichasFiltradas.length===0 ? `<p class="small-muted">Nenhum produto deste tipo encontrado.</p>` : `
     <table class="data-table">
       <thead><tr><th>Produto</th><th>Tipo</th><th>Código</th><th>Categoria</th><th class="num">Custo total</th><th class="num">Lucro</th><th class="num">Estoque</th><th></th><th></th></tr></thead>
       <tbody>
-        ${state.fichas.map(f=>{
+        ${fichasFiltradas.map(f=>{
           const c = Calc.calcularCustoFicha(f, insumosPorId);
           const minimo = f.estoqueMinimo ?? f.estoqueReporEm;
           const estoqueBaixo = f.estoqueQtd!=null && minimo!=null && f.estoqueQtd<=minimo;
@@ -51,6 +70,7 @@ function renderListaFichas(){
         `;}).join('')}
       </tbody>
     </table>
+    `}
   `;
 }
 
@@ -173,9 +193,11 @@ function renderFichaDetalhe(root, id){
       ${(ficha.precoCompra==null || ficha.precoAtual==null) ? `<p class="small-muted" style="margin-top:6px;">Preencha preço de compra e de venda em "Editar dados do produto" para ver o lucro calculado.</p>` : ''}
       `;})() : ''}
 
+      ${ficha.tipoProduto==='revenda' ? `
+      <div class="card-header" style="margin-top:20px;"><h2 style="font-size:15px;">Insumos deste produto</h2></div>
+      <div class="note-box info"><span class="icon">ℹ️</span><span>Produtos de revenda não usam insumos — já são comprados prontos (o custo de compra está em "Compra e venda", acima). Se este produto na verdade for fabricado com receita, mude o tipo em "Editar dados do produto".</span></div>
+      ` : `
       <div class="card-header" style="margin-top:20px;"><h2 style="font-size:15px;">Insumos deste produto</h2><div class="actions"><button class="btn btn-primary btn-sm" onclick="abrirAdicionarInsumoFicha('${ficha.id}')">+ Adicionar insumo</button></div></div>
-      ${ficha.tipoProduto==='revenda' ? `<div class="note-box info"><span class="icon">ℹ️</span><span>Este produto está marcado como "Revenda" — normalmente não tem insumos, porque já é comprado pronto. Se ele na verdade for fabricado com receita, mude o tipo em "Editar dados do produto".</span></div>` : ''}
-
       ${ficha.itens.length===0 ? `<p class="small-muted">Nenhum insumo adicionado ainda.</p>` : `
         <div class="item-row header"><div>Insumo</div><div>Quantidade</div><div class="num">Custo</div><div></div><div></div></div>
         ${custo.itens.map(({item, insumo, custo:c, erro, compativel})=>`
@@ -188,10 +210,12 @@ function renderFichaDetalhe(root, id){
           </div>
         `).join('')}
       `}
+      `}
 
       <div class="card-header" style="margin-top:20px;"><h2 style="font-size:15px;">Custos adicionais do produto</h2></div>
+      ${ficha.tipoProduto==='revenda' ? `<p class="small-muted" style="margin-top:-4px;margin-bottom:10px;">Produto de revenda: só taxas e outros custos eventuais (o custo de compra já está em "Compra e venda").</p>` : ''}
       <div class="form-grid cols-3">
-        ${['embalagem','frete','taxas','outros'].map(campo=>`
+        ${(ficha.tipoProduto==='revenda' ? ['taxas','outros'] : ['embalagem','frete','taxas','outros']).map(campo=>`
           <div class="field">
             <label>${{embalagem:'Embalagem',frete:'Frete',taxas:'Taxas',outros:'Outros'}[campo]}</label>
             <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" value="${ficha.custosAdicionais[campo]||0}" onchange="atualizarCustoAdicional('${ficha.id}','${campo}',this.value)"></div>

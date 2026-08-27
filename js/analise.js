@@ -85,7 +85,7 @@ const Analise = {
       frases.push(`Considerando os custos fixos informados, seria necessário vender aproximadamente ${Math.ceil(resultado.pontoEquilibrioUnidades)} unidades por mês deste produto apenas para cobrir os custos fixos.`);
     }
     if(ficha.volumeVendidoMensal!=null){
-      const margemPct = (resultado.lucroUnit/resultado.preco)*100;
+      const margemPct = resultado.margemPct;
       if(margemPct>35 && ficha.volumeVendidoMensal < 30){
         frases.push('Este produto apresenta boa margem, mas possui volume de vendas relativamente baixo. Uma possibilidade é avaliar ações comerciais para aumentar as vendas dele.');
       } else if(margemPct<15 && ficha.volumeVendidoMensal > 0){
@@ -101,11 +101,11 @@ const Analise = {
     const validos = precificacoes.filter(p=>!p.resultado.erro);
     if(validos.length===0) return ['Cadastre ao menos um produto com custo e margem definidos para ver a análise comparativa.'];
     const frases = [];
-    const porMargem = [...validos].sort((a,b)=> (b.resultado.lucroUnit/b.resultado.preco) - (a.resultado.lucroUnit/a.resultado.preco));
+    const porMargem = [...validos].sort((a,b)=> b.resultado.margemPct - a.resultado.margemPct);
     const maiorMargem = porMargem[0], menorMargem = porMargem[porMargem.length-1];
-    frases.push(`"${maiorMargem.ficha.nome}" é o produto com maior margem estimada (${((maiorMargem.resultado.lucroUnit/maiorMargem.resultado.preco)*100).toFixed(1)}%).`);
+    frases.push(`"${maiorMargem.ficha.nome}" é o produto com maior margem estimada (${maiorMargem.resultado.margemPct.toFixed(1)}%).`);
     if(validos.length>1){
-      frases.push(`"${menorMargem.ficha.nome}" é o produto com menor margem estimada (${((menorMargem.resultado.lucroUnit/menorMargem.resultado.preco)*100).toFixed(1)}%). Pode ser interessante revisar o custo ou o preço deste produto.`);
+      frases.push(`"${menorMargem.ficha.nome}" é o produto com menor margem estimada (${menorMargem.resultado.margemPct.toFixed(1)}%). Pode ser interessante revisar o custo ou o preço deste produto.`);
     }
     const porCusto = [...validos].sort((a,b)=>b.resultado.custoTotalUnitario-a.resultado.custoTotalUnitario);
     frases.push(`"${porCusto[0].ficha.nome}" é o produto com maior custo total por unidade (${fmtBRL(porCusto[0].resultado.custoTotalUnitario)}).`);

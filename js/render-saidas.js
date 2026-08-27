@@ -42,7 +42,7 @@ function renderSaidas(root){
             <tr>
               <td data-label="Data">${fmtData(s.data+'T00:00:00')}</td>
               <td data-label="Categoria">${cat?`<span class="badge badge-erro">${escapeHtml(cat.nome)}</span>`:'<span class="small-muted">—</span>'}</td>
-              <td data-label="Descrição">${escapeHtml(s.descricao)||'—'}${s.fornecedor?`<div class="small-muted" style="font-size:11.5px;">Fornecedor: ${escapeHtml(s.fornecedor)}</div>`:''}${s.criadoPor?`<div class="small-muted" style="font-size:11.5px;">Lançado por: ${escapeHtml(Store.nomeUsuario(s.criadoPor))}</div>`:''}</td>
+              <td data-label="Descrição">${escapeHtml(s.descricao)||'—'}${s.caixinhaLancamentoId?`<div style="margin-top:4px;"><span class="badge badge-info" style="cursor:pointer;" onclick="App.navigate('caixinhas')" title="Esta saída foi gerada por uma retirada de caixinha — ir para 4 Caixinhas">🧰 caixinha</span></div>`:''}${s.fornecedor?`<div class="small-muted" style="font-size:11.5px;">Fornecedor: ${escapeHtml(s.fornecedor)}</div>`:''}${s.criadoPor?`<div class="small-muted" style="font-size:11.5px;">Lançado por: ${escapeHtml(Store.nomeUsuario(s.criadoPor))}</div>`:''}</td>
               <td data-label="Forma de pagamento">${escapeHtml(s.formaPagamento)||'—'}</td>
               <td data-label="Valor" class="num"><b>${fmtBRL(s.valor)}</b></td>
               <td data-label="" style="text-align:right;">

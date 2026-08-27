@@ -13,8 +13,8 @@ function renderAnalise(root){
 
   const alertas = Alertas.gerar(precificacoes, state);
   const destaque = (arr, fn, dir)=> arr.length ? [...arr].sort((a,b)=> dir==='desc' ? fn(b)-fn(a) : fn(a)-fn(b))[0] : null;
-  const maiorMargem = destaque(validos, p=>(p.resultado.lucroUnit/p.resultado.preco), 'desc');
-  const menorMargem = destaque(validos, p=>(p.resultado.lucroUnit/p.resultado.preco), 'asc');
+  const maiorMargem = destaque(validos, p=>p.resultado.margemPct, 'desc');
+  const menorMargem = destaque(validos, p=>p.resultado.margemPct, 'asc');
   const maiorCusto = destaque(validos, p=>p.resultado.custoTotalUnitario, 'desc');
   const maiorLucro = destaque(validos, p=>p.resultado.lucroUnit, 'desc');
   const abaixoRecomendado = validos.filter(p=>p.resultado.comparacaoPrecoAtual && p.resultado.comparacaoPrecoAtual.diferencaRS>0);
@@ -22,10 +22,10 @@ function renderAnalise(root){
   const comVolume = validos.filter(p=>p.ficha.volumeVendidoMensal!=null);
   let oportunidades = [];
   if(comVolume.length>=2){
-    const margemMedia = comVolume.reduce((s,p)=>s+(p.resultado.lucroUnit/p.resultado.preco)*100,0)/comVolume.length;
+    const margemMedia = comVolume.reduce((s,p)=>s+p.resultado.margemPct,0)/comVolume.length;
     const volumeMedio = comVolume.reduce((s,p)=>s+p.ficha.volumeVendidoMensal,0)/comVolume.length;
     oportunidades = comVolume.filter(p=>{
-      const m = (p.resultado.lucroUnit/p.resultado.preco)*100;
+      const m = p.resultado.margemPct;
       return (m>margemMedia*1.15 && p.ficha.volumeVendidoMensal<volumeMedio*0.7) || (m<margemMedia*0.85 && p.ficha.volumeVendidoMensal>volumeMedio*1.3);
     });
   }
@@ -38,7 +38,7 @@ function renderAnalise(root){
         <tbody>
           ${precificacoes.map(({ficha,resultado})=>{
             if(resultado.erro) return `<tr><td data-label="Produto"><b>${escapeHtml(ficha.nome)}</b></td><td colspan="5"><span class="badge badge-erro">sem preço calculado</span></td></tr>`;
-            const margemPct = (resultado.lucroUnit/resultado.preco)*100;
+            const margemPct = resultado.margemPct;
             return `<tr onclick="App.navigate('precificacao','${ficha.id}')" style="cursor:pointer;">
               <td data-label="Produto"><b>${escapeHtml(ficha.nome)}</b>
                 ${maiorMargem&&maiorMargem.ficha.id===ficha.id?'<span class="badge badge-verde">maior margem</span>':''}
@@ -60,7 +60,7 @@ function renderAnalise(root){
     <div class="card">
       <div class="card-header"><h2>Oportunidades (margem x volume)</h2></div>
       ${oportunidades.map(p=>{
-        const m=(p.resultado.lucroUnit/p.resultado.preco)*100;
+        const m=p.resultado.margemPct;
         return `<div class="sentence-box">"${escapeHtml(p.ficha.nome)}" — margem ${fmtPct(m)}, volume ${fmtNum(p.ficha.volumeVendidoMensal)}/mês. ${m>15?'Margem alta com volume relativamente baixo — pode ser interessante avaliar ações comerciais.':'Margem mais apertada com volume relativamente alto — vale avaliar espaço para revisão de preço ou custo.'}</div>`;
       }).join('')}
     </div>` : ''}

@@ -491,3 +491,39 @@ No SQL Editor do seu Supabase, rode `sql/014_etapa7_movimentacoes_lojas.sql`. De
 ### 14.5 Próximos passos
 
 Com sua validação, sigo para o próximo bloco combinado: a precificação por markup (custos fixos automáticos, custos adicionais editáveis direto na Precificação, posicionamento configurável por empresa) e as Caixinhas editáveis com retirada gerando Saída automática.
+
+## 15. Ajustes pós-Etapa 7.3 — Precificação sobre custo, revenda sem insumos, filtro de produtos, exportação da Lista de Compras e Caixinha gerando Saída real
+
+Você mandou uma lista com 6 ajustes de uma vez. Todos foram implementados diretamente (são refinamentos de coisas já existentes, sem decisão nova a tomar), exceto onde marcado.
+
+### 15.1 O que rodar
+
+No SQL Editor do seu Supabase, rode `sql/015_ajuste_precificacao_caixinhas.sql`. Depois suba os arquivos alterados no GitHub — o Vercel publica sozinho.
+
+### 15.2 O que mudou (um item por ponto da sua lista)
+
+1. **"Fichas Técnicas" de volta na Precificação** — voltou como atalho dentro do menu "Precificação" (é a mesma tela de "Produtos" que já existe em "Estoque" — agora tem os dois caminhos, cada um com o nome que faz sentido no contexto).
+2. **Revenda não usa insumos** — a ficha técnica de um produto de Revenda não mostra mais a seção de Insumos (nem o botão de adicionar). Em "Custos adicionais do produto", só aparecem os campos **Taxas** e **Outros** (Embalagem e Frete somem, já que o produto é comprado pronto). Produto Fabricado continua igual, com os 4 campos e a seção de insumos completa.
+3. **Filtro por tipo em Produtos** — a tela de Produtos ganhou um seletor (Todos / Fabricado / Revenda) para filtrar a lista.
+4. **Margem sobre o custo, não sobre o preço** — o campo "Margem de lucro desejada" na Precificação agora calcula o preço sugerido em cima do custo do produto (ex: custo R$10, margem 50% = preço R$15), e não mais "de trás para frente" a partir do preço final. Isso muda o preço sugerido de todo produto que já tinha margem cadastrada — vale conferir os preços depois de publicar. Essa mudança de fórmula está isolada em `Calc.calcularPrecoSugerido` (js/calculos.js) e todo o app (Precificação, Análise Gerencial, Dashboard, exportação em Excel) passou a usar o mesmo número de margem, calculado num único lugar.
+5. **Exportar a Lista de Compras** — a tela ganhou dois botões, "Exportar PDF" e "Exportar Excel", com a mesma lista que aparece na tela (produto, estoque atual/máximo, quanto comprar, valor estimado).
+6. **Retirada de caixinha gera Saída real** — até aqui, os lançamentos das 4 Caixinhas eram só um controle interno (nunca tocavam nas Entradas/Saídas reais, por decisão explícita da Etapa 5). Agora, toda vez que você registra uma **retirada** (saída) em qualquer caixinha, uma **Saída real** também é criada automaticamente em "Saídas" (com uma tag "🧰 caixinha" que leva de volta para "4 Caixinhas"). A **divisão da semana** (entrada) continua sem duplicar nada — senão o dinheiro contaria em dobro. Se você excluir o lançamento da caixinha depois, a Saída real **não é apagada** — só perde o vínculo com a caixinha (mesmo princípio já usado com vendas e contratos: dinheiro que já saiu não some do seu controle de caixa sem você decidir isso direto em Saídas).
+
+### 15.3 Testes realizados
+
+- **Automatizado, em Node** (`tests/test-ajuste8-precificacao-caixinhas-store.js`, 18 checks): a nova fórmula de preço/margem com e sem percentuais embutidos, inclusive o caso de erro (percentuais ≥ 100%); uma retirada de caixinha gerando a Saída real vinculada com o valor e a descrição certos; a divisão da semana (entrada) confirmando que NÃO gera nada; e excluir o lançamento de caixinha desvinculando (sem apagar) a Saída real.
+- **Automatizado, num navegador real** (`tests/test-ajuste8-precificacao-caixinhas-render.js`, 18 checks): o atalho duplicado de Fichas Técnicas no menu (sem duplicar o contador de alerta); a ficha de revenda escondendo insumos e mostrando só Taxas/Outros, com a ficha fabricada continuando normal; o filtro por tipo na lista de Produtos; o preço sugerido com a nova fórmula na tela de Precificação; e os botões de exportar na Lista de Compras.
+- **Regressão completa**: todos os arquivos de teste anteriores rodados de novo — todos passando. Uma checagem em teste antigo (`test-etapa5-ajuste6-render.js`) foi atualizada porque testava explicitamente que a retirada de caixinha NÃO afetava Saídas reais — exatamente o comportamento que você pediu para mudar agora (documentado inline no teste).
+
+### 15.4 Checklist para você validar na plataforma
+
+1. Confira se "Fichas Técnicas" aparece no menu dentro de "Precificação" (além de "Produtos" em "Estoque").
+2. Abra um produto de Revenda e confira se não tem mais a seção de Insumos, e se "Custos adicionais" mostra só Taxas e Outros.
+3. Na lista de Produtos, teste o filtro por tipo.
+4. Na Precificação de um produto, confira se o preço sugerido bate com "custo × (1 + margem%)" — os preços sugeridos vão mudar em relação ao que você via antes.
+5. Na Lista de Compras, teste os botões de exportar PDF e Excel.
+6. Registre uma retirada em qualquer caixinha e confira se ela aparece também em "Saídas" com a tag "🧰 caixinha".
+
+### 15.5 Próximos passos
+
+Com sua validação, sigo para o restante do bloco combinado que ainda falta: custos fixos automáticos e posicionamento configurável (Econômico/Padrão/Premium) na Precificação, e o restante das Caixinhas editáveis.

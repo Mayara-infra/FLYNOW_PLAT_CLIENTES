@@ -243,7 +243,10 @@ const Store = {
     estado.saidas = (saidasRes.data || []).map(s=>({
       id: s.id, data: s.data, valor: Number(s.valor), categoriaId: s.categoria_id,
       descricao: s.descricao || '', formaPagamento: s.forma_pagamento || '',
-      fornecedor: s.fornecedor || '', criadoPor: s.criado_por || null, criadoEm: s.criado_em
+      fornecedor: s.fornecedor || '', criadoPor: s.criado_por || null, criadoEm: s.criado_em,
+      // Ajuste pós-7.3, ponto 6 — preenchido quando esta saída foi gerada
+      // automaticamente por uma retirada de caixinha.
+      caixinhaLancamentoId: s.caixinha_lancamento_id || null
     }));
 
     estado.planejado = (planejadoRes.data || []).map(p=>({
@@ -803,12 +806,16 @@ const Store = {
     const item = {
       id, data: dados.data, valor: dados.valor, categoriaId: dados.categoriaId || null,
       descricao: dados.descricao || '', formaPagamento: dados.formaPagamento || '',
-      fornecedor: dados.fornecedor || '', criadoEm: new Date().toISOString()
+      fornecedor: dados.fornecedor || '', criadoEm: new Date().toISOString(),
+      // Ajuste pós-7.3, ponto 6 — preenchido só quando esta saída é gerada
+      // automaticamente por uma retirada de caixinha (ver addLancamentoCaixinha).
+      caixinhaLancamentoId: dados.caixinhaLancamentoId || null
     };
     this._state.saidas.unshift(item);
     _persistir(_sb().from('saidas').insert({
       id, company_id: this._companyId, data: item.data, valor: item.valor, categoria_id: item.categoriaId,
-      descricao: item.descricao, forma_pagamento: item.formaPagamento, fornecedor: item.fornecedor
+      descricao: item.descricao, forma_pagamento: item.formaPagamento, fornecedor: item.fornecedor,
+      caixinha_lancamento_id: item.caixinhaLancamentoId
     }), 'saída');
     return item;
   },
@@ -1253,7 +1260,21 @@ const Store = {
     );
     return this._state.caixinhas;
   },
-  /** Registra um lançamento (entrada ou saída) numa caixinha. `semanaOrigem` (opcional) marca lançamentos criados por uma divisão automática de semana. */
+  /**
+   * Registra um lançamento (entrada ou saída) numa caixinha. `semanaOrigem`
+   * (opcional) marca lançamentos criados por uma divisão automática de
+   * semana. `caixinhaNome` (opcional) é só o rótulo (ex: "Operacional")
+   * usado na descrição da Saída real gerada abaixo — a tela é quem sabe
+   * esse nome (CAIXINHAS_DEF), o Store não precisa conhecê-lo.
+   *
+   * Ajuste pós-7.3, ponto 6 — pedido direto da usuária: "quando eu
+   * registrar qualquer saída nas minhas caixinhas eu quero que
+   * automaticamente registre uma saída". Antes (Etapa 5, Ajuste 6), os
+   * lançamentos de caixinha eram só um controle interno de alocação e
+   * NUNCA tocavam nas Entradas/Saídas reais — isso muda agora, mas só
+   * para SAÍDA (retirada): a "entrada" da divisão semanal continua sendo
+   * só alocação do dinheiro que já entrou (senão contaria em dobro).
+   */
   addLancamentoCaixinha(dados){
     const item = {
       id: uuidv4(),
@@ -1271,6 +1292,15 @@ const Store = {
       tipo: item.tipo, valor: item.valor, data: item.data, descricao: item.descricao,
       semana_origem: item.semanaOrigem
     }), 'lançamento de caixinha');
+
+    if(item.tipo==='saida'){
+      const nomeCaixinha = dados.caixinhaNome || item.caixinhaTipo;
+      this.addSaida({
+        data: item.data, valor: item.valor,
+        descricao: `Retirada da caixinha ${nomeCaixinha}${item.descricao?' — '+item.descricao:''}`,
+        caixinhaLancamentoId: item.id
+      });
+    }
     return item;
   },
   removeLancamentoCaixinha(id){
@@ -1278,6 +1308,11 @@ const Store = {
     if(!item) return null;
     this._state.caixinhasLancamentos = this._state.caixinhasLancamentos.filter(l=>l.id!==id);
     _persistir(_sb().from('caixinhas_lancamentos').delete().eq('id', id), 'remoção de lançamento de caixinha');
+    // A Saída real gerada (se houver) fica órfã (caixinha_lancamento_id vira nulo
+    // via "on delete set null") — não é apagada automaticamente, mesmo princípio
+    // já usado em vendas/contratos: dinheiro que já saiu não some do controle de
+    // caixa sem o usuário decidir isso explicitamente.
+    this._state.saidas.forEach(s=>{ if(s.caixinhaLancamentoId===id) s.caixinhaLancamentoId = null; });
     return item;
   },
   /** Já existe alguma divisão registrada para esta semana (em qualquer caixinha)? Usado para avisar antes de dividir de novo. */
