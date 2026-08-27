@@ -45,6 +45,28 @@ const Alertas = {
       margensValidas.push({ ficha, margemPct: resultado.margemPct, volume: ficha.volumeVendidoMensal });
     });
 
+    // ALERTA DE CUSTO FIXO PRÓXIMO DO VENCIMENTO — Ajuste pós-7.3
+    // ("adicione um campo de data ao cadastrar um custo fixo para ter um
+    // lembrete quando estiver perto do pagamento"). Avisa a partir de 7
+    // dias antes do vencimento e continua avisando (como "atrasado") se
+    // já passou e ninguém atualizou a data.
+    (state.custosFixos || []).forEach(c=>{
+      if(!c.dataVencimento) return;
+      const hoje = new Date(); hoje.setHours(0,0,0,0);
+      const venc = new Date(c.dataVencimento+'T00:00:00');
+      const diffDias = Math.round((venc - hoje) / 86400000);
+      if(diffDias <= 7){
+        const atrasado = diffDias < 0;
+        const quando = atrasado ? `atrasado há ${Math.abs(diffDias)} dia(s)` : (diffDias===0 ? 'vence hoje' : `vence em ${diffDias} dia(s)`);
+        alertas.push({
+          tipo: 'custo_fixo_vencimento', nivel: atrasado ? 'critico' : 'atencao',
+          titulo: atrasado ? 'Custo fixo atrasado' : 'Custo fixo perto do vencimento',
+          mensagem: `"${c.categoria}"${c.descricao?` (${c.descricao})`:''} — ${fmtBRL(c.valorMensal)} — ${quando}.`,
+          custoFixoId: c.id
+        });
+      }
+    });
+
     // ALERTA DE OPORTUNIDADE — margem alta e volume baixo (só se houver volume informado em pelo menos 2 produtos)
     const comVolume = margensValidas.filter(m=>m.volume!=null && m.volume>=0);
     if(comVolume.length>=2){

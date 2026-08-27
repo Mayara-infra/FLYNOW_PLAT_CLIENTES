@@ -172,6 +172,20 @@ const AdminStore = {
   usuariosDaEmpresa(companyId){
     return this._state.users.filter(u=>u.companyId===companyId);
   },
+  /**
+   * Ajuste pós-7.3 — Admin FLYNOW exclui um usuário de qualquer empresa
+   * (pedido: "gerente e admin tenha a opção de excluir usuarios"). Passa
+   * pela mesma função de servidor api/excluir-usuario.js usada pelo
+   * Gerente (ver js/render-usuarios.js) — lá a permissão de flynow_admin
+   * já é mais ampla (qualquer papel, qualquer empresa, exceto si mesmo).
+   */
+  async excluirUsuarioEmpresa(userId){
+    const usuario = this._state.users.find(u=>u.id===userId);
+    await chamarApiExcluirUsuario({ userId });
+    this._state.users = this._state.users.filter(u=>u.id!==userId);
+    this._registrarAuditoria('excluir_usuario', usuario ? usuario.companyId : null, {userId, nome: usuario ? usuario.nome : ''});
+    return {ok:true};
+  },
   /** Atribui/troca o plano de uma empresa. Sempre uma ação explícita do Admin Flynow — nunca automática nesta etapa. */
   atribuirPlanoEmpresa(companyId, planId){
     const empresa = this.getEmpresa(companyId);

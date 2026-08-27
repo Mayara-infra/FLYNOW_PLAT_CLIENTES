@@ -16,7 +16,7 @@ function renderFichas(root){
             <option value="revenda" ${window._filtroTipoProduto==='revenda'?'selected':''}>Revenda</option>
           </select>
         </div>
-        <button class="btn btn-primary" onclick="abrirFormNovaFicha()">+ Nova ficha técnica</button>
+        <button class="btn btn-primary" onclick="abrirFormNovaFicha()">+ Cadastre seu produto</button>
       </div>
     </div>
     <div class="card" id="cardListaFichas"></div>
@@ -34,7 +34,7 @@ function renderListaFichas(){
   const card = document.getElementById('cardListaFichas');
   if(!card) return;
   if(state.fichas.length===0){
-    card.innerHTML = `<div class="empty-state"><div class="ic">📋</div><h3>Nenhuma ficha técnica ainda</h3><p class="small-muted">${state.insumos.length===0 ? 'Cadastre primeiro alguns insumos, depois monte sua ficha técnica.' : 'Crie sua primeira ficha técnica e adicione os insumos já cadastrados.'}</p><button class="btn btn-primary" onclick="abrirFormNovaFicha()">+ Nova ficha técnica</button></div>`;
+    card.innerHTML = `<div class="empty-state"><div class="ic">📋</div><h3>Nenhuma ficha técnica ainda</h3><p class="small-muted">${state.insumos.length===0 ? 'Cadastre primeiro alguns insumos, depois monte sua ficha técnica.' : 'Crie sua primeira ficha técnica e adicione os insumos já cadastrados.'}</p><button class="btn btn-primary" onclick="abrirFormNovaFicha()">+ Cadastre seu produto</button></div>`;
     return;
   }
   const filtro = window._filtroTipoProduto || 'todos';
@@ -74,10 +74,30 @@ function renderListaFichas(){
   `;
 }
 
+/**
+ * Ajuste pós-7.3 — "a categoria do produto na hora do cadastro seja uma
+ * lista suspensa de acordo com os cadastros (que precisa adicionar
+ * também)": a Categoria deixou de ser texto livre e passou a ser um
+ * select alimentado por state.categoriasProduto (cadastradas na tela de
+ * Categorias). Se o produto já tinha uma categoria (edição) que não bate
+ * com nenhuma cadastrada, ela ainda aparece como opção — para nunca
+ * trocar silenciosamente a categoria de um produto já existente.
+ */
+function _opcoesCategoriaProdutoHtml(valorAtual){
+  const state = Store.get();
+  const categorias = state.categoriasProduto;
+  const valorNaoCadastrado = valorAtual && !categorias.some(c=>c.nome===valorAtual);
+  return `
+    ${categorias.map(c=>`<option value="${escapeHtml(c.nome)}" ${valorAtual===c.nome?'selected':''}>${escapeHtml(c.nome)}</option>`).join('')}
+    ${valorNaoCadastrado ? `<option value="${escapeHtml(valorAtual)}" selected>${escapeHtml(valorAtual)} (não cadastrada)</option>` : ''}
+  `;
+}
+
 function abrirFormNovaFicha(){
+  const state = Store.get();
   const html = `
     <button class="modal-close" onclick="Modal.closeCustom()">×</button>
-    <h3>Nova ficha técnica</h3>
+    <h3>Cadastre seu produto</h3>
     <div class="form-grid single">
       <div class="field">
         <label>Nome do produto ou serviço <span class="req">*</span></label>
@@ -86,7 +106,11 @@ function abrirFormNovaFicha(){
       </div>
       <div class="field">
         <label>Categoria</label>
-        <input type="text" id="nf_categoria" placeholder="Ex: Salgados" value="Outros">
+        ${state.categoriasProduto.length===0 ? `<div class="note-box info" style="margin-bottom:8px;"><span class="icon">ℹ️</span><span>Você ainda não tem categorias de produto cadastradas. <a href="#" onclick="Modal.closeCustom();App.navigate('categorias');return false;">Cadastre em Categorias</a> antes, ou deixe como "Outros" por enquanto.</span></div>` : ''}
+        <select id="nf_categoria">
+          ${_opcoesCategoriaProdutoHtml(state.categoriasProduto.length? state.categoriasProduto[0].nome : 'Outros')}
+          ${(state.categoriasProduto.length>0 && !state.categoriasProduto.some(c=>c.nome==='Outros')) ? '<option value="Outros">Outros</option>' : ''}
+        </select>
       </div>
       <div class="field">
         <label>Unidade de venda</label>
@@ -259,7 +283,10 @@ function abrirEditarFicha(id){
     <h3>Editar produto</h3>
     <div class="form-grid single">
       <div class="field"><label>Nome do produto ou serviço <span class="req">*</span></label><input type="text" id="ef_nome" value="${escapeHtml(ficha.nome)}"></div>
-      <div class="field"><label>Categoria</label><input type="text" id="ef_categoria" value="${escapeHtml(ficha.categoria)}"></div>
+      <div class="field">
+        <label>Categoria</label>
+        <select id="ef_categoria">${_opcoesCategoriaProdutoHtml(ficha.categoria)}</select>
+      </div>
       <div class="field"><label>Unidade de venda</label><input type="text" id="ef_unidade" value="${escapeHtml(ficha.unidadeVenda)}"></div>
       <div class="field">
         <label>Volume vendido por mês <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>

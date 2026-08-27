@@ -8,30 +8,44 @@
    ===================================================================== */
 
 /**
- * Menu lateral agrupado (Etapa 5). Estrutura escolhida pelo usuário entre
- * 3 opções apresentadas: agrupar "por área do negócio" (Precificação /
- * Fluxo de Caixa / Cadastre seus custos), mantendo Dashboard e
- * Configurações soltos (sem grupo) no topo/rodapé.
+ * Menu lateral agrupado (Etapa 5, reorganizado por completo no Ajuste
+ * pós-7.3 — ponto 6 da lista: a usuária mandou a estrutura exata dos 6
+ * grupos que queria, numerada. Reproduzida aqui item por item:
+ *   1. Painel Gerencial: Dashboard, 4 Caixinhas, Contratos, Análise
+ *      Gerencial de Produtos (a tela "análise" já existente, só com
+ *      rótulo mais descritivo).
+ *   2. Fluxo de Caixa: só Entradas e Saídas agora (Contratos e Clientes
+ *      saíram daqui — Contratos foi para o Painel Gerencial acima;
+ *      Clientes foi para Cadastros, por ser um cadastro/registro).
+ *   3. Estoque: sem mudança (Produtos, Insumos, Movimentações, Controle
+ *      de Estoque, Lista de Compras).
+ *   4. Precificação: Taxas e Despesas, Fichas Técnicas, Precificação,
+ *      Simulador — "Serviços" saiu daqui (foi para Cadastros, no lugar
+ *      que a própria usuária indicou).
+ *   5. Cadastros: Categorias, Custos Fixos, Planejado x Realizado,
+ *      Serviços — mais Clientes (não citado na lista dela, mas é um
+ *      cadastro/registro como os outros desta seção, então ficou aqui;
+ *      fácil de mover se ela preferir outro lugar).
+ *   6. Configurações: Configurações Gerais + Usuários (Usuários, que
+ *      antes vivia num grupo à parte só do Gerente, ver ITEM_USUARIOS
+ *      abaixo, passou a ser injetado DENTRO deste mesmo grupo/rótulo em
+ *      App.montarMenu() — não é mais um grupo próprio).
  *
- * Nota importante preservada aqui de propósito: o item "Custos Fixos"
- * deste grupo é o custo fixo mensal usado SÓ na Precificação (ponto de
- * equilíbrio) — é uma tabela (`custos_fixos`) totalmente separada do
- * campo "grupo" (fixo/variável) que existe dentro de Categorias, usado
- * no Dashboard para separar Gastos Fixos x Variáveis das Saídas. São
- * dois sistemas diferentes que só coincidem no nome — por isso o rótulo
- * no menu foi ajustado para "Custos Fixos (Precificação)", pra não dar
- * a impressão de que é a mesma coisa que a classificação de Categorias.
+ * "Relatórios" também não foi citado na lista dela — ficou no Painel
+ * Gerencial, logo depois de Análise Gerencial de Produtos, por ser outra
+ * tela de visão gerencial/relatório do negócio como um todo.
  */
 const NAV_GROUPS = [
-  { label: null, items: [
-    {rota:'dashboard', label:'Dashboard', ic:'🏠'}
+  { label: 'Painel Gerencial', items: [
+    {rota:'dashboard', label:'Dashboard', ic:'🏠'},
+    {rota:'caixinhas', label:'4 Caixinhas', ic:'🧰'},
+    {rota:'contratos', label:'Contratos', ic:'📄'},
+    {rota:'analise', label:'Análise Gerencial de Produtos', ic:'📊'},
+    {rota:'relatorios', label:'Relatórios', ic:'📄'}
   ]},
   { label: 'Fluxo de Caixa', items: [
     {rota:'entradas', label:'Entradas', ic:'💵'},
-    {rota:'saidas', label:'Saídas', ic:'💸'},
-    {rota:'contratos', label:'Contratos', ic:'📄'},
-    {rota:'clientes', label:'Clientes', ic:'🧑‍🤝‍🧑'},
-    {rota:'caixinhas', label:'4 Caixinhas', ic:'🧰'}
+    {rota:'saidas', label:'Saídas', ic:'💸'}
   ]},
   // Etapa 7.3 — grupo próprio de Estoque (antes "Insumos"/"Fichas Técnicas"
   // estavam escondidos dentro de "Precificação", o que a usuária apontou
@@ -50,28 +64,32 @@ const NAV_GROUPS = [
     {rota:'controle-estoque', label:'Controle de Estoque', ic:'📋'},
     {rota:'lista-compras', label:'Lista de Compras', ic:'🛒', badge:true}
   ]},
-  { label: 'Cadastre seus custos', items: [
-    {rota:'categorias', label:'Categorias', ic:'🏷️'},
-    {rota:'custos-fixos', label:'Custos Fixos (Precificação)', ic:'🏢'},
-    {rota:'planejado', label:'Planejado x Realizado', ic:'📈'}
-  ]},
-  // Ajuste pós-7.3 (ponto 1 da lista) — a usuária pediu de volta o atalho
-  // de "Fichas Técnicas" dentro do grupo de Precificação (é a mesma tela/
+  // Ajuste pós-7.3 (ponto 1 da lista, mantido aqui) — o atalho de "Fichas
+  // Técnicas" dentro do grupo de Precificação continua (é a mesma tela/
   // rota "fichas" que já existe em Estoque como "Produtos" — só um segundo
   // atalho, aqui com o nome que faz sentido no contexto de precificação).
   { label: 'Precificação', items: [
-    {rota:'servicos', label:'Serviços', ic:'🛠️'},
     {rota:'taxas', label:'Taxas e Despesas', ic:'٪'},
     {rota:'fichas', label:'Fichas Técnicas', ic:'📋'},
     {rota:'precificacao', label:'Precificação', ic:'💰'},
     {rota:'simulador', label:'Simulador', ic:'🎛️'}
   ]},
-  { label: 'Análise & Relatórios', items: [
-    {rota:'analise', label:'Análise Gerencial', ic:'📊'},
-    {rota:'relatorios', label:'Relatórios', ic:'📄'}
+  // Nota preservada de etapas anteriores: "Custos Fixos" aqui é o custo
+  // fixo mensal usado SÓ na Precificação (ponto de equilíbrio) — uma
+  // tabela (`custos_fixos`) totalmente separada do campo "grupo" (fixo/
+  // variável) que existe dentro de Categorias, usado no Dashboard para
+  // separar Gastos Fixos x Variáveis das Saídas. São dois sistemas
+  // diferentes que só coincidem no nome (o rótulo perdeu o sufixo
+  // "(Precificação)" ao mudar de grupo, mas a distinção continua valendo).
+  { label: 'Cadastros', items: [
+    {rota:'categorias', label:'Categorias', ic:'🏷️'},
+    {rota:'custos-fixos', label:'Custos Fixos', ic:'🏢'},
+    {rota:'planejado', label:'Planejado x Realizado', ic:'📈'},
+    {rota:'servicos', label:'Serviços', ic:'🛠️'},
+    {rota:'clientes', label:'Clientes', ic:'🧑‍🤝‍🧑'}
   ]},
-  { label: null, items: [
-    {rota:'config', label:'Configurações', ic:'⚙️'}
+  { label: 'Configurações', items: [
+    {rota:'config', label:'Configurações Gerais', ic:'⚙️'}
   ]}
 ];
 /** Lista plana derivada dos grupos — mantida por compatibilidade com qualquer código/teste que precise iterar todas as rotas do menu sem se importar com o agrupamento. */
@@ -97,13 +115,14 @@ const ADMIN_NAV_GROUP = { label: 'Admin Flynow', items: [
 ]};
 
 /**
- * Grupo do menu exclusivo do Gerente (company_admin) — Etapa 6.2. Mesmo
- * princípio do ADMIN_NAV_GROUP acima: fica fora de NAV_GROUPS/NAV_ITEMS
- * de propósito, e é anexado condicionalmente em App.montarMenu().
+ * Item de menu exclusivo do Gerente/Admin (Etapa 6.2) — "Usuários". Fica
+ * fora de NAV_GROUPS de propósito (só é injetado condicionalmente em
+ * App.montarMenu(), conforme o papel). Ajuste pós-7.3 (ponto 6 da lista,
+ * "CONFIGURAÇÕES: Configurações gerais, Usuarios"): deixou de ser um
+ * grupo à parte no menu e passou a entrar DENTRO do mesmo grupo/rótulo
+ * "Configurações" que já tem "Configurações Gerais" — ver montarMenu().
  */
-const GERENTE_NAV_GROUP = { label: null, items: [
-  {rota:'usuarios', label:'Usuários', ic:'👥'}
-]};
+const ITEM_USUARIOS = {rota:'usuarios', label:'Usuários', ic:'👥'};
 
 /**
  * Menu do Atendente de caixa (company_user) — Etapa 6.2. Papel restrito:
@@ -148,7 +167,7 @@ const TITULOS = {
   'taxas':['Taxas e Despesas','Impostos, taxas de cartão, delivery, comissões e marketplace'],
   'precificacao':['Precificação','Custo, margem e preço sugerido de cada produto'],
   'simulador':['Simulador','Simule cenários de preço, margem e quantidade'],
-  'analise':['Análise Gerencial','Comparação entre produtos e alertas inteligentes'],
+  'analise':['Análise Gerencial de Produtos','Comparação entre produtos e alertas inteligentes'],
   'relatorios':['Relatórios','Relatório profissional pronto para exportar'],
   'config':['Configurações','Dados da empresa e opções do sistema'],
   // Etapa 6.1 — Admin Flynow (área exclusiva da equipe FLYNOW)
@@ -237,9 +256,19 @@ const App = {
     // ou que ninguém vê empresa de outro tenant, é o RLS no banco
     // (sql/008_..., sql/009_...), nunca este "if" no front.
     const papel = Auth.state && Auth.state.papel;
+    // Ajuste pós-7.3 — "Usuários" (Gerente/Admin) entra DENTRO do grupo
+    // "Configurações" (mesmo rótulo de "Configurações Gerais"), em vez de
+    // formar um grupo próprio — por isso clonamos NAV_GROUPS e injetamos
+    // o item no grupo certo, ao invés de simplesmente concatenar um novo
+    // grupo (que criaria um segundo cabeçalho ou nenhum, dependendo do rótulo).
+    const comUsuarios = papel==='flynow_admin' || papel==='company_admin';
+    let baseGroups = NAV_GROUPS;
+    if(comUsuarios){
+      baseGroups = NAV_GROUPS.map(g=>g.label==='Configurações' ? { ...g, items: [...g.items, ITEM_USUARIOS] } : g);
+    }
     let grupos;
-    if(papel==='flynow_admin') grupos = [...NAV_GROUPS, GERENTE_NAV_GROUP, ADMIN_NAV_GROUP];
-    else if(papel==='company_admin') grupos = [...NAV_GROUPS, GERENTE_NAV_GROUP];
+    if(papel==='flynow_admin') grupos = [...baseGroups, ADMIN_NAV_GROUP];
+    else if(papel==='company_admin') grupos = baseGroups;
     else if(papel==='company_user') grupos = ATENDENTE_NAV_GROUPS;
     else grupos = NAV_GROUPS;
     nav.innerHTML = grupos.map(grupo=>`

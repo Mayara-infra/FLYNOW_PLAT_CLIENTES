@@ -91,14 +91,15 @@ function renderAdminEmpresaDetalhe(root, id){
       <div class="card-header"><h2>Usuários (${usuarios.length})</h2></div>
       ${usuarios.length===0 ? `<p class="small-muted">Nenhum usuário cadastrado nesta empresa.</p>` : `
         <table class="data-table">
-          <thead><tr><th>Nome</th><th>E-mail</th><th>Papel</th><th>Último acesso</th></tr></thead>
+          <thead><tr><th>Nome</th><th>E-mail</th><th>Papel</th><th>Último acesso</th><th></th></tr></thead>
           <tbody>
             ${usuarios.map(u=>`
               <tr>
-                <td data-label="Nome">${escapeHtml(u.nome)}</td>
+                <td data-label="Nome">${escapeHtml(u.nome)}${u.id===Auth.state.userId ? ' <span class="small-muted">(você)</span>' : ''}</td>
                 <td data-label="E-mail">${escapeHtml(u.email)}</td>
                 <td data-label="Papel">${papelLabel[u.papel] || escapeHtml(u.papel)}</td>
                 <td data-label="Último acesso">${u.ultimoAcesso ? fmtData(u.ultimoAcesso) : '—'}</td>
+                <td data-label="" style="text-align:right;">${u.id===Auth.state.userId ? '' : `<button class="btn-icon" title="Excluir usuário" onclick="excluirUsuarioEmpresaAdmin('${u.id}','${escapeHtml(u.nome)}')">🗑️</button>`}</td>
               </tr>
             `).join('')}
           </tbody>
@@ -108,6 +109,21 @@ function renderAdminEmpresaDetalhe(root, id){
 
     <div class="note-box info"><span class="icon">ℹ️</span><span>Histórico de assinatura, pagamento e trial ainda não existe nesta versão — entra nas próximas sub-etapas (6.2/6.3).</span></div>
   `;
+}
+
+/**
+ * Ajuste pós-7.3 — Admin FLYNOW exclui um usuário de qualquer empresa
+ * (pedido: "gerente e admin tenha a opção de excluir usuarios").
+ */
+async function excluirUsuarioEmpresaAdmin(userId, nome){
+  if(!confirmar(`Excluir o acesso de "${nome}"? A pessoa deixa de conseguir entrar no sistema. Os lançamentos que ela já fez continuam existindo normalmente, só deixam de mostrar o nome dela como responsável.`)) return;
+  try{
+    await AdminStore.excluirUsuarioEmpresa(userId);
+    App.rerender();
+    showToast(`Acesso de "${nome}" excluído.`);
+  }catch(e){
+    showToast(e.message || 'Não foi possível excluir este usuário agora.', 'erro');
+  }
 }
 
 function salvarPlanoEmpresaAdmin(empresaId){

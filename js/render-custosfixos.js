@@ -23,15 +23,26 @@ function renderListaCustosFixos(){
     card.innerHTML = `<div class="empty-state"><div class="ic">🏢</div><h3>Nenhum custo fixo cadastrado</h3><button class="btn btn-primary" onclick="abrirFormCustoFixo()">+ Novo custo fixo</button></div>`;
     return;
   }
+  const hoje = new Date(); hoje.setHours(0,0,0,0);
+  const infoVencimento = (c)=>{
+    if(!c.dataVencimento) return '<span class="small-muted">—</span>';
+    const venc = new Date(c.dataVencimento+'T00:00:00');
+    const diffDias = Math.round((venc - hoje) / 86400000);
+    const perto = diffDias <= 7;
+    const atrasado = diffDias < 0;
+    const texto = atrasado ? `atrasado há ${Math.abs(diffDias)}d` : (diffDias===0 ? 'vence hoje' : `em ${diffDias}d`);
+    return `${fmtData(c.dataVencimento+'T00:00:00')}${perto ? ` <span class="badge ${atrasado?'badge-erro':'badge-alerta'}" title="Lembrete de pagamento">${texto}</span>` : ''}`;
+  };
   card.innerHTML = `
     <table class="data-table">
-      <thead><tr><th>Categoria</th><th>Descrição</th><th class="num">Valor mensal</th><th></th></tr></thead>
+      <thead><tr><th>Categoria</th><th>Descrição</th><th class="num">Valor mensal</th><th>Vencimento</th><th></th></tr></thead>
       <tbody>
         ${state.custosFixos.map(c=>`
           <tr>
             <td data-label="Categoria"><span class="badge badge-neutro">${escapeHtml(c.categoria)}</span></td>
             <td data-label="Descrição">${escapeHtml(c.descricao)||'—'}</td>
             <td data-label="Valor mensal" class="num"><b>${fmtBRL(c.valorMensal)}</b></td>
+            <td data-label="Vencimento">${infoVencimento(c)}</td>
             <td data-label="" style="text-align:right;">
               <button class="btn-icon" onclick="abrirFormCustoFixo('${c.id}')">✏️</button>
               <button class="btn-icon" onclick="excluirCustoFixo('${c.id}')">🗑️</button>
@@ -61,6 +72,11 @@ function abrirFormCustoFixo(id){
         <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="cf_valor" value="${item?item.valorMensal:''}" placeholder="0,00"></div>
         <span class="error-msg">Informe um valor válido (maior ou igual a zero).</span>
       </div>
+      <div class="field">
+        <label>Data de vencimento <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+        <input type="date" id="cf_dataVencimento" value="${item&&item.dataVencimento?item.dataVencimento:''}">
+        <span class="help">Você recebe um lembrete quando faltar 7 dias ou menos para esta data (em Análise Gerencial e no Dashboard). Depois de pagar, atualize aqui para o próximo vencimento.</span>
+      </div>
     </div>
     <div class="modal-actions">
       <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
@@ -72,7 +88,8 @@ function abrirFormCustoFixo(id){
 function salvarCustoFixo(id){
   const valor = numInput('cf_valor');
   if(valor<0 || document.getElementById('cf_valor').value===''){ setErro('cf_valor', true); showToast('Informe um valor válido.', 'erro'); return; }
-  const dados = { categoria: txtInput('cf_categoria')||'Outros', descricao: txtInput('cf_descricao'), valorMensal: valor };
+  const dataVencimento = document.getElementById('cf_dataVencimento').value || null;
+  const dados = { categoria: txtInput('cf_categoria')||'Outros', descricao: txtInput('cf_descricao'), valorMensal: valor, dataVencimento };
   if(id) Store.updateCustoFixo(id, dados); else Store.addCustoFixo(dados);
   Modal.closeCustom();
   App.rerender();

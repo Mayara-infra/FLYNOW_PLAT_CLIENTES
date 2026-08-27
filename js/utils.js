@@ -124,3 +124,33 @@ async function chamarApiCriarUsuario(payload){
   }
   return json;
 }
+
+/**
+ * Chama a função de servidor api/excluir-usuario.js — irmã de
+ * chamarApiCriarUsuario, usada por render-usuarios.js quando o Gerente
+ * ou o Admin FLYNOW exclui um usuário (ver comentários em
+ * api/excluir-usuario.js para as regras de permissão).
+ * payload: { userId }
+ */
+async function chamarApiExcluirUsuario(payload){
+  const sessao = (await supabaseClient.auth.getSession()).data.session;
+  if(!sessao){
+    throw new Error('Sua sessão expirou. Recarregue a página e faça login novamente.');
+  }
+  let resp;
+  try{
+    resp = await fetch('/api/excluir-usuario', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessao.access_token}` },
+      body: JSON.stringify(payload)
+    });
+  }catch(e){
+    throw new Error('Não foi possível conectar ao servidor agora. Verifique sua internet e tente novamente.');
+  }
+  let json = {};
+  try{ json = await resp.json(); }catch(e){ /* resposta sem corpo — segue com json vazio */ }
+  if(!resp.ok){
+    throw new Error(json.error || 'Não foi possível excluir o usuário. Tente novamente.');
+  }
+  return json;
+}

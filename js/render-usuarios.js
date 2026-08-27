@@ -51,7 +51,7 @@ function renderUsuarios(root){
                 <td data-label="Função">${escapeHtml(u.funcao)||'<span class="small-muted">—</span>'}</td>
                 <td data-label="Cadastrado em">${fmtData(u.criadoEm)}</td>
                 <td data-label="Último acesso">${u.ultimoAcesso ? fmtData(u.ultimoAcesso) : '—'}</td>
-                <td data-label="" style="text-align:right;">${u.papel==='company_user' ? `<button class="btn-icon" title="Editar função" onclick="abrirEditarFuncaoColaborador('${u.id}')">✏️</button>` : ''}</td>
+                <td data-label="" style="text-align:right;">${u.papel==='company_user' ? `<button class="btn-icon" title="Editar função" onclick="abrirEditarFuncaoColaborador('${u.id}')">✏️</button><button class="btn-icon" title="Excluir usuário" onclick="excluirUsuarioEmpresa('${u.id}','${escapeHtml(u.nome)}')">🗑️</button>` : ''}</td>
               </tr>
             `).join('')}
           </tbody>
@@ -129,4 +129,21 @@ async function salvarFuncaoColaborador(userId){
   Modal.closeCustom();
   App.rerender();
   showToast('Função atualizada.');
+}
+
+/**
+ * Ajuste pós-7.3 — exclui um Colaborador da empresa (pedido: "gerente e
+ * admin tenha a opção de excluir usuarios"). Só aparece para Colaborador
+ * (company_user) nesta tela — o servidor (api/excluir-usuario.js) confere
+ * de novo essa mesma regra, então nem uma chamada manual burlaria isso.
+ */
+async function excluirUsuarioEmpresa(userId, nome){
+  if(!confirmar(`Excluir o acesso de "${nome}"? A pessoa deixa de conseguir entrar no sistema. Os lançamentos que ela já fez (entradas, saídas, produtos cadastrados) continuam existindo normalmente, só deixam de mostrar o nome dela como responsável.`)) return;
+  try{
+    await Store.excluirUsuarioEmpresa(userId);
+    App.rerender();
+    showToast(`Acesso de "${nome}" excluído.`);
+  }catch(e){
+    showToast(e.message || 'Não foi possível excluir este usuário agora.', 'erro');
+  }
 }

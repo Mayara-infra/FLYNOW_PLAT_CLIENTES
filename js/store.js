@@ -34,6 +34,9 @@ function estadoPadrao(){
     notificacoes: [],
     // Etapa 2
     categorias: [],
+    // Ajuste pós-7.3 — categorias de PRODUTO (separadas das financeiras acima),
+    // usadas como lista suspensa ao cadastrar uma ficha técnica.
+    categoriasProduto: [],
     entradas: [],
     saidas: [],
     planejado: [],
@@ -100,6 +103,7 @@ const Store = {
     // uma tela, em vez de exigir que todo mock/teste antigo seja atualizado.
     if(!this._state.lojas) this._state.lojas = [];
     if(!this._state.movimentosEstoque) this._state.movimentosEstoque = [];
+    if(!this._state.categoriasProduto) this._state.categoriasProduto = [];
     return this._state;
   },
 
@@ -108,7 +112,7 @@ const Store = {
     const sb = _sb();
     const estado = estadoPadrao();
 
-    const [empresaRes, insumosRes, histRes, fichasRes, itensRes, custosRes, taxasRes, notifRes, categoriasRes, entradasRes, saidasRes, planejadoRes, clientesRes, vendasRes, vendasItensRes, servicosRes, metasRes, reservasRes, contratosRes, contratosParcelasRes, caixinhasRes, caixinhasLancamentosRes, usuariosEmpresaRes, lojasRes, movimentosEstoqueRes] = await Promise.all([
+    const [empresaRes, insumosRes, histRes, fichasRes, itensRes, custosRes, taxasRes, notifRes, categoriasRes, categoriasProdutoRes, entradasRes, saidasRes, planejadoRes, clientesRes, vendasRes, vendasItensRes, servicosRes, metasRes, reservasRes, contratosRes, contratosParcelasRes, caixinhasRes, caixinhasLancamentosRes, usuariosEmpresaRes, lojasRes, movimentosEstoqueRes] = await Promise.all([
       sb.from('companies').select('nome, faturamento_medio_mensal, segmento_negocio').eq('id', companyId).single(),
       sb.from('insumos').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
       sb.from('insumos_historico_precos').select('*').eq('company_id', companyId).order('data', {ascending:true}),
@@ -118,6 +122,7 @@ const Store = {
       sb.from('taxas').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
       sb.from('notificacoes').select('*').eq('company_id', companyId).order('criado_em', {ascending:false}).limit(50),
       sb.from('categorias').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
+      sb.from('categorias_produto').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
       sb.from('entradas').select('*').eq('company_id', companyId).order('data', {ascending:false}),
       sb.from('saidas').select('*').eq('company_id', companyId).order('data', {ascending:false}),
       sb.from('planejado').select('*').eq('company_id', companyId),
@@ -214,7 +219,8 @@ const Store = {
     }));
 
     estado.custosFixos = (custosRes.data || []).map(c=>({
-      id: c.id, categoria: c.categoria, descricao: c.descricao || '', valorMensal: Number(c.valor_mensal)
+      id: c.id, categoria: c.categoria, descricao: c.descricao || '', valorMensal: Number(c.valor_mensal),
+      dataVencimento: c.data_vencimento || null
     }));
 
     estado.taxas = (taxasRes.data || []).map(t=>({
@@ -229,6 +235,11 @@ const Store = {
     // ---------------- Etapa 2 ----------------
     estado.categorias = (categoriasRes.data || []).map(c=>({
       id: c.id, nome: c.nome, tipo: c.tipo, grupo: c.grupo || null, criadoEm: c.criado_em
+    }));
+
+    // Ajuste pós-7.3 — categorias de produto (separadas das financeiras acima).
+    estado.categoriasProduto = (categoriasProdutoRes.data || []).map(c=>({
+      id: c.id, nome: c.nome, criadoEm: c.criado_em
     }));
 
     estado.entradas = (entradasRes.data || []).map(e=>({
@@ -651,10 +662,10 @@ const Store = {
   /* ---------------- CUSTOS FIXOS ---------------- */
   addCustoFixo(dados){
     const id = uuidv4();
-    const item = { id, categoria: dados.categoria, descricao: dados.descricao||'', valorMensal: dados.valorMensal };
+    const item = { id, categoria: dados.categoria, descricao: dados.descricao||'', valorMensal: dados.valorMensal, dataVencimento: dados.dataVencimento || null };
     this._state.custosFixos.push(item);
     _persistir(_sb().from('custos_fixos').insert({
-      id, company_id: this._companyId, categoria: item.categoria, descricao: item.descricao, valor_mensal: item.valorMensal
+      id, company_id: this._companyId, categoria: item.categoria, descricao: item.descricao, valor_mensal: item.valorMensal, data_vencimento: item.dataVencimento
     }), `custo fixo "${item.categoria}"`);
     return item;
   },
@@ -663,7 +674,7 @@ const Store = {
     if(!item) return null;
     Object.assign(item, dados);
     _persistir(_sb().from('custos_fixos').update({
-      categoria: item.categoria, descricao: item.descricao, valor_mensal: item.valorMensal
+      categoria: item.categoria, descricao: item.descricao, valor_mensal: item.valorMensal, data_vencimento: item.dataVencimento || null
     }).eq('id', id), `custo fixo "${item.categoria}"`);
     return item;
   },
@@ -756,6 +767,66 @@ const Store = {
     const item = this.getCategoria(id);
     this._state.categorias = this._state.categorias.filter(c=>c.id!==id);
     _persistir(_sb().from('categorias').delete().eq('id', id), `remoção da categoria "${item ? item.nome : ''}"`);
+    return {ok:true};
+  },
+
+  /**
+   * Ajuste pós-7.3 — "preciso que você puxe a categoria de entrada de
+   * acordo com o cadastro": quando um produto é escolhido em "Nova
+   * entrada", a categoria financeira do lançamento passa a seguir
+   * automaticamente a categoria já cadastrada NO PRODUTO (ficha.categoria)
+   * — em vez de depender de uma lista de categorias financeiras mantida
+   * à parte, sem relação com o que a usuária já organiza em Produtos.
+   * Procura uma categoria de entrada com o mesmo nome (sem diferenciar
+   * maiúsculas/acentos de caixa) e, se não existir ainda, cria na hora —
+   * assim a lista de Categorias vai crescendo sozinha, espelhando as
+   * categorias de produto que a usuária já cadastra.
+   */
+  obterOuCriarCategoriaEntradaPorNome(nome){
+    const alvo = (nome||'').trim();
+    if(!alvo) return null;
+    const existente = this._state.categorias.find(c=>c.tipo==='entrada' && c.nome.trim().toLowerCase()===alvo.toLowerCase());
+    if(existente) return existente;
+    return this.addCategoria({ nome: alvo, tipo:'entrada' });
+  },
+
+  /* ---------------- AJUSTE PÓS-7.3 — CATEGORIAS DE PRODUTO ---------------- */
+  /**
+   * Cadastro próprio de categorias de PRODUTO (ex: "Espetinhos", "Bebidas"),
+   * separado das categorias financeiras acima — pedido: "a categoria do
+   * produto na hora do cadastro seja uma lista suspensa de acordo com os
+   * cadastros (que precisa adicionar também)". Usado como lista suspensa
+   * em Fichas Técnicas (js/render-fichas.js) e gerenciado na tela de
+   * Categorias (js/render-categorias.js).
+   */
+  addCategoriaProduto(nome){
+    const alvo = (nome||'').trim();
+    if(!alvo) return null;
+    const id = uuidv4();
+    const item = { id, nome: alvo, criadoEm: new Date().toISOString() };
+    this._state.categoriasProduto.push(item);
+    _persistir(_sb().from('categorias_produto').insert({
+      id, company_id: this._companyId, nome: item.nome
+    }), `categoria de produto "${item.nome}"`);
+    return item;
+  },
+  /** Encontra por nome (sem diferenciar caixa) ou cria na hora — usado quando o nome vem digitado livremente. */
+  obterOuCriarCategoriaProdutoPorNome(nome){
+    const alvo = (nome||'').trim();
+    if(!alvo) return null;
+    const existente = this._state.categoriasProduto.find(c=>c.nome.trim().toLowerCase()===alvo.toLowerCase());
+    if(existente) return existente;
+    return this.addCategoriaProduto(alvo);
+  },
+  removeCategoriaProduto(id){
+    const emUso = this._state.fichas.some(f=>{
+      const cat = this._state.categoriasProduto.find(c=>c.id===id);
+      return cat && f.categoria === cat.nome;
+    });
+    if(emUso) return {erro:'Esta categoria está sendo usada em um ou mais produtos e não pode ser removida. Troque a categoria desses produtos primeiro.'};
+    const item = this._state.categoriasProduto.find(c=>c.id===id);
+    this._state.categoriasProduto = this._state.categoriasProduto.filter(c=>c.id!==id);
+    _persistir(_sb().from('categorias_produto').delete().eq('id', id), `remoção da categoria de produto "${item ? item.nome : ''}"`);
     return {ok:true};
   },
 
@@ -1368,6 +1439,21 @@ const Store = {
       if(r.error) console.error('[Store.atualizarFuncaoColaborador]', r.error);
       return r;
     });
+  },
+
+  /**
+   * Ajuste pós-7.3 — exclui um usuário da empresa (pedido: "gerente e
+   * admin tenha a opção de excluir usuarios"). Passa pela função de
+   * servidor api/excluir-usuario.js (mesmo motivo de criarAtendente:
+   * excluir um login de verdade em auth.users exige a service role key,
+   * que só existe no servidor) — ela também confere a permissão de novo
+   * (Gerente só exclui Colaborador da própria empresa; Admin FLYNOW
+   * exclui qualquer um). Assíncrona de propósito, como criarAtendente.
+   */
+  async excluirUsuarioEmpresa(userId){
+    await chamarApiExcluirUsuario({ userId });
+    this._state.usuariosEmpresa = this._state.usuariosEmpresa.filter(u=>u.id!==userId);
+    return {ok:true};
   },
 
   /* =====================================================================

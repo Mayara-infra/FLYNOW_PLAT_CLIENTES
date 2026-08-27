@@ -284,7 +284,7 @@ function abrirFormLancamento(){
       <div class="field"><label>Semana</label><input type="text" id="lc_semana" value="${Calc.semanaDoAno(hoje) ?? ''}" disabled></div>
       <div class="field">
         <label>Categoria</label>
-        <select id="lc_categoria">
+        <select id="lc_categoria" onchange="_lanc_categoriaEscolhidaManualmente()">
           <option value="">Sem categoria</option>
           ${categorias.map(c=>`<option value="${c.id}">${escapeHtml(c.nome)}</option>`).join('')}
         </select>
@@ -342,7 +342,37 @@ function _lanc_mudarItem(){
   const wrapStatus = document.getElementById('lc_statusWrap');
   if(wrapQtd) wrapQtd.style.display = fichaId ? '' : 'none';
   if(wrapStatus) wrapStatus.style.display = fichaId ? '' : 'none';
+  _lanc_puxarCategoriaDoProduto(fichaId);
   _lanc_recalcularValor();
+}
+/**
+ * Ajuste pós-7.3 — "puxa a categoria de entrada de acordo com o cadastro":
+ * ao escolher um produto, a categoria financeira do lançamento passa a
+ * seguir automaticamente a categoria já cadastrada nesse produto (ficha.
+ * categoria — ex: "Espetinho", "Bebidas"), criando a categoria financeira
+ * correspondente na hora se ainda não existir. NUNCA sobrescreve uma
+ * categoria que a própria usuária já escolheu manualmente no select (só
+ * substitui um valor deixado pelo preenchimento automático de um produto
+ * anterior) — ver _lanc_categoriaEscolhidaManualmente().
+ */
+function _lanc_categoriaEscolhidaManualmente(){
+  const select = document.getElementById('lc_categoria');
+  if(select) select.dataset.manual = '1';
+}
+function _lanc_puxarCategoriaDoProduto(fichaId){
+  const selectCategoria = document.getElementById('lc_categoria');
+  if(!fichaId || !selectCategoria) return;
+  if(selectCategoria.value && selectCategoria.dataset.manual==='1') return;
+  const state = Store.get();
+  const ficha = state.fichas.find(f=>f.id===fichaId);
+  if(!ficha || !ficha.categoria) return;
+  const categoria = Store.obterOuCriarCategoriaEntradaPorNome(ficha.categoria);
+  if(!categoria) return;
+  const jaExisteOption = [...selectCategoria.options].some(op=>op.value===categoria.id);
+  if(!jaExisteOption){
+    selectCategoria.insertAdjacentHTML('beforeend', `<option value="${categoria.id}">${escapeHtml(categoria.nome)}</option>`);
+  }
+  selectCategoria.value = categoria.id;
 }
 /** Valor sugerido = preço de venda do item x quantidade, menos o desconto informado — sempre editável depois. */
 function _lanc_recalcularValor(){

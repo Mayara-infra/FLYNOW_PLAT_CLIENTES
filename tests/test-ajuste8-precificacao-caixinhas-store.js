@@ -82,7 +82,7 @@ function testarFormulaPrecificacao(){
 async function testarCaixinhaGeraSaida(){
   const db = {
     companies:{}, insumos:[], insumos_historico_precos:[], fichas_tecnicas:[], fichas_tecnicas_itens:[],
-    custos_fixos:[], taxas:[], notificacoes:[], categorias:[], entradas:[], saidas:[], planejado:[],
+    custos_fixos:[], taxas:[], notificacoes:[], categorias:[], categorias_produto:[], entradas:[], saidas:[], planejado:[],
     clientes:[], vendas:[], vendas_itens:[], servicos:[], metas:[], reservas:[], contratos:[],
     contratos_parcelas:[], caixinhas:[], caixinhas_lancamentos:[], users:[], lojas:[], movimentos_estoque:[]
   };

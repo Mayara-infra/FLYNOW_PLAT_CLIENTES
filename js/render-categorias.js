@@ -25,7 +25,60 @@ function renderCategorias(root){
       <div class="card-header"><h2>Categorias de saída</h2><p>Classifique cada uma como Fixo ou Variável para aparecer separado no Dashboard.</p></div>
       ${renderListaCategoriasHtml(saidas, 'badge-erro', true)}
     </div>
+
+    <div class="card">
+      <div class="card-header"><h2>Categorias de produto</h2><p>Usadas na lista suspensa "Categoria" ao cadastrar um produto em Fichas Técnicas (ex: "Espetinhos", "Bebidas").</p><div class="actions"><button class="btn btn-secondary btn-sm" onclick="abrirFormCategoriaProduto()">+ Nova categoria de produto</button></div></div>
+      ${renderListaCategoriasProdutoHtml(state.categoriasProduto)}
+    </div>
   `;
+}
+
+function renderListaCategoriasProdutoHtml(lista){
+  if(lista.length===0){
+    return `<p class="small-muted">Nenhuma categoria de produto cadastrada ainda.</p>`;
+  }
+  return `
+    <table class="data-table">
+      <thead><tr><th>Nome</th><th></th></tr></thead>
+      <tbody>
+        ${lista.map(c=>`
+          <tr>
+            <td data-label="Nome"><span class="badge badge-neutro">${escapeHtml(c.nome)}</span></td>
+            <td data-label="" style="text-align:right;"><button class="btn-icon" onclick="excluirCategoriaProduto('${c.id}')">🗑️</button></td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+  `;
+}
+
+function abrirFormCategoriaProduto(){
+  const html = `
+    <button class="modal-close" onclick="Modal.closeCustom()">×</button>
+    <h3>Nova categoria de produto</h3>
+    <div class="form-grid single">
+      <div class="field"><label>Nome <span class="req">*</span></label><input type="text" id="catp_nome" placeholder="Ex: Espetinhos, Bebidas, Sobremesas"></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarCategoriaProduto()">Salvar</button>
+    </div>
+  `;
+  Modal.openCustom(html);
+}
+function salvarCategoriaProduto(){
+  const nome = txtInput('catp_nome');
+  if(!nome){ setErro('catp_nome', true); showToast('Informe o nome da categoria.', 'erro'); return; }
+  Store.addCategoriaProduto(nome);
+  Modal.closeCustom();
+  App.rerender();
+  showToast('Categoria de produto salva.');
+}
+function excluirCategoriaProduto(id){
+  if(!confirmar('Excluir esta categoria de produto?')) return;
+  const r = Store.removeCategoriaProduto(id);
+  if(r && r.erro){ showToast(r.erro, 'erro'); return; }
+  App.rerender();
 }
 
 const GRUPOS_CUSTO = { fixo: 'Fixo', variavel: 'Variável' };

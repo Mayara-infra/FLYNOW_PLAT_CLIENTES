@@ -94,6 +94,7 @@ function renderAnalise(root){
           <div class="alert-titulo">${a.titulo}</div>
           <div class="alert-msg">${escapeHtml(a.mensagem)}</div>
           ${a.fichaId ? `<button class="btn btn-secondary btn-sm" style="margin-top:8px;" onclick="App.navigate('precificacao','${a.fichaId}')">Ver produto</button>` : ''}
+          ${a.custoFixoId ? `<button class="btn btn-secondary btn-sm" style="margin-top:8px;" onclick="App.navigate('custos-fixos')">Ver custos fixos</button>` : ''}
         </div>
       `).join('')}
     </div>

@@ -527,3 +527,39 @@ No SQL Editor do seu Supabase, rode `sql/015_ajuste_precificacao_caixinhas.sql`.
 ### 15.5 Próximos passos
 
 Com sua validação, sigo para o restante do bloco combinado que ainda falta: custos fixos automáticos e posicionamento configurável (Econômico/Padrão/Premium) na Precificação, e o restante das Caixinhas editáveis.
+
+## 16. Ajustes pós-Ajuste 8 — Categoria automática, exclusão de usuários, categoria de produto cadastrável, "Cadastre seu produto", lembrete de custo fixo e menu reorganizado
+
+Nova lista de 6 ajustes, recebida logo depois da entrega do bloco anterior (item 15). Implementados diretamente, com uma ressalva sobre o menu (ver 16.2, ponto 6).
+
+### 16.1 O que rodar
+
+No SQL Editor do seu Supabase, rode `sql/016_ajuste_categorias_produto_custofixo_data.sql` (cria a tabela de categorias de produto e o campo de data de vencimento em Custos Fixos). Depois suba os arquivos alterados no GitHub — o Vercel publica sozinho.
+
+### 16.2 O que mudou (um item por ponto da sua lista)
+
+1. **Categoria da entrada "puxada" do cadastro do produto** — em "Nova entrada", ao escolher um produto, a Categoria é preenchida sozinha com a categoria já cadastrada nesse produto (ex: escolheu um produto de categoria "Bebidas" → a entrada já entra classificada em "Bebidas"). Se essa categoria financeira ainda não existir na sua lista de Categorias, ela é criada na hora. Continua editável: se você trocar a categoria manualmente, essa escolha não é sobrescrita depois.
+2. **Gerente e Admin podem excluir usuários** — na tela de Usuários, Colaboradores agora têm um botão 🗑️ ao lado do de editar função. O Gerente só pode excluir Colaboradores (nunca outro Gerente); o Admin FLYNOW (na área administrativa, "Empresas → usuários") pode excluir qualquer usuário de qualquer empresa, menos a si mesmo. Excluir remove o acesso da pessoa ao sistema, mas **nunca apaga** os lançamentos que ela já fez (entradas, saídas, produtos cadastrados) — eles continuam existindo, só deixam de mostrar o nome dela como responsável, mesmo princípio já usado em todo o resto do sistema.
+3. **Categoria de produto virou cadastro + lista suspensa** — a tela de Categorias ganhou uma terceira seção, "Categorias de produto" (ex: "Espetinhos", "Bebidas"), com o mesmo cadastrar/excluir das outras. Ao criar ou editar um produto em Fichas Técnicas, o campo Categoria deixou de ser texto livre e virou uma lista suspensa alimentada por esse cadastro. Um produto que já tinha uma categoria antiga (texto livre, sem estar cadastrada) continua mostrando essa categoria como opção selecionada — nada foi trocado por baixo dos panos.
+4. **"Cadastre seu produto"** — o botão e o título do formulário que antes diziam "Nova ficha técnica" agora dizem "Cadastre seu produto" (a tela e a rota continuam as mesmas, chamadas de "Produtos"/"Fichas Técnicas" no menu).
+5. **Lembrete de vencimento em Custos Fixos** — o cadastro de custo fixo ganhou um campo opcional "Data de vencimento". Quando faltar 7 dias ou menos para essa data (ou se ela já passou), um alerta aparece em "Análise Gerencial de Produtos" e no Dashboard, e a própria listagem de Custos Fixos mostra uma tag (ex: "em 3d" ou "atrasado há 2d") ao lado da data. Depois de pagar, é só atualizar a data para o próximo vencimento.
+6. **Menu lateral reorganizado nos 6 grupos pedidos** — Painel Gerencial (Dashboard, 4 Caixinhas, Contratos, Análise Gerencial de Produtos, Relatórios), Fluxo de Caixa (só Entradas e Saídas agora), Estoque (sem mudança), Precificação (Taxas e Despesas, Fichas Técnicas, Precificação, Simulador), Cadastros (Categorias, Custos Fixos, Planejado x Realizado, Serviços) e Configurações (Configurações Gerais + Usuários, agora no mesmo grupo). **Duas telas não estavam na sua lista — Clientes e Relatórios** — e precisei decidir onde colocá-las: Clientes foi para "Cadastros" (por ser um cadastro/registro, como os outros itens desse grupo) e Relatórios ficou em "Painel Gerencial", logo depois de Análise Gerencial de Produtos (por ser outra visão gerencial do negócio). São fáceis de mover se você preferir outro lugar — é só avisar.
+
+### 16.3 Testes realizados
+
+- **Automatizado, em Node** (`tests/test-ajuste9-lista6-store.js`, 34 checks): categoria de entrada encontrada/criada a partir do nome do produto (sem duplicar por causa de maiúscula/minúscula); cadastro de categorias de produto (criar, encontrar por nome, bloqueio de exclusão quando em uso por um produto); exclusão de usuário chamando a função de servidor certa e atualizando a lista local, inclusive o caso de erro de permissão não sendo escondido; custo fixo persistindo a data de vencimento; e os alertas de vencimento próximo/atrasado sendo gerados corretamente (e não gerados quando não há data).
+- **Automatizado, num navegador real** (`tests/test-ajuste9-lista6-render.js`, 23 checks): os 6 grupos do menu na ordem e com os itens certos; a categoria da entrada sendo preenchida sozinha ao escolher um produto (e não sobrescrevendo uma escolha manual); o select de categoria de produto no cadastro e na edição; o botão/título "Cadastre seu produto"; a seção de Categorias de produto na tela de Categorias; o botão de excluir usuário (e sua ausência para o próprio usuário logado); o campo de data em Custos Fixos e o aviso de vencimento na listagem e em Análise Gerencial.
+- **Regressão completa**: todos os 27 arquivos de teste (25 anteriores + os 2 novos) rodados de novo, todos passando. Dois ajustes mecânicos foram feitos nos testes existentes para acomodar a tabela nova (`categorias_produto`): os bancos falsos usados pelos testes de Store (6 arquivos) ganharam essa tabela na lista, e `Store.get()` passou a inicializar `categoriasProduto` como lista vazia quando ausente (mesmo padrão já usado para `lojas`/`movimentosEstoque`), para nenhum teste ou tela antiga quebrar por não conhecer o campo novo.
+
+### 16.4 Checklist para você validar na plataforma
+
+1. Registre uma "Nova entrada" escolhendo um produto e confira se a Categoria já vem preenchida sozinha.
+2. Na tela de Usuários, exclua um Colaborador de teste e confira que os lançamentos dele continuam existindo.
+3. Cadastre uma categoria de produto nova em Categorias, depois confira se ela aparece na lista suspensa ao cadastrar/editar um produto.
+4. Confira se o botão agora diz "Cadastre seu produto".
+5. Cadastre um custo fixo com data de vencimento próxima (poucos dias) e confira o aviso em Custos Fixos e em Análise Gerencial de Produtos.
+6. Percorra o menu lateral e confira se os 6 grupos e a posição de cada item batem com o que você pediu — em especial onde ficaram Clientes e Relatórios (ver 16.2, ponto 6).
+
+### 16.5 Próximos passos
+
+Seguindo para o restante do bloco combinado (custos fixos automáticos e posicionamento configurável na Precificação, e o restante das Caixinhas editáveis), assim que você validar este lote.
