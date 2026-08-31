@@ -578,15 +578,36 @@ Na tela de Produtos (Fichas Técnicas), apareceu um botão **"⬆️ Importar pr
 
 1. **Upload** — você escolhe um arquivo `.xlsx`, `.xls` ou `.csv`.
 2. **Conferência do mapeamento** — o sistema lê os cabeçalhos da planilha e tenta adivinhar sozinho qual coluna é qual (Nome, Categoria, Tipo, Preço de venda, Preço de compra, Estoque atual/mínimo/máximo, Fornecedor, Código, Unidade de venda). Você vê essa sugestão numa tela de conferência, com uma prévia das primeiras linhas, e pode corrigir qualquer coluna antes de confirmar — nada é importado sem você conferir.
-3. **Importação** — ao confirmar, cada linha da planilha vira um produto novo, do mesmo jeito que se você tivesse cadastrado manualmente. Preços em formato brasileiro (`"12,50"`, `"R$ 12,50"`, `"1.234,56"`) são reconhecidos automaticamente, assim como "Fabricado"/"Revenda" no campo Tipo. Linhas sem nome de produto são ignoradas (e contadas no resultado). Ao final, aparece um resumo: quantos produtos foram importados, quantos ignorados, e um aviso para qualquer nome que já existia no seu cadastro.
+3. **Importação** — ao confirmar, cada linha da planilha vira um produto, do mesmo jeito que se você tivesse cadastrado manualmente. Preços em formato brasileiro (`"12,50"`, `"R$ 12,50"`, `"1.234,56"`) são reconhecidos automaticamente, assim como "Fabricado"/"Revenda" no campo Tipo. Linhas sem nome de produto são ignoradas (e contadas no resultado). Ao final, aparece um resumo: quantos produtos novos entraram, quantos já cadastrados foram atualizados e quantas linhas foram ignoradas.
 
-**Nomes repetidos nunca são mesclados automaticamente.** Se a planilha tiver um produto com o mesmo nome de um que você já cadastrou (ou repetido dentro da própria planilha), ele é importado como um produto novo e separado — o sistema apenas avisa no resumo, para você revisar e decidir se quer excluir algum manualmente depois. Isso segue o mesmo princípio usado no resto do sistema: o sistema nunca decide por conta própria mesclar ou sobrescrever um cadastro seu.
+**Nome repetido agora sobrepõe o cadastro (a seu pedido).** Se a planilha tiver um produto com o mesmo nome de um que você já cadastrou, o produto existente é **atualizado** com os dados da planilha, em vez de virar um segundo produto duplicado. Duas linhas com o mesmo nome dentro do próprio arquivo também se sobrepõem entre si (a última linha do arquivo é quem vale no final). Um cuidado que mantive: só as colunas que você de fato mapeou são sobrescritas — se, por exemplo, sua planilha não tiver uma coluna de "Estoque máximo", esse dado do produto existente não é apagado só porque a planilha não trouxe essa informação.
 
 ### 17.3 Testes realizados
 
-- **Automatizado, num navegador real** (`tests/test-importar-produtos-render.js`, 21 checks): botão de importar presente na tela de Produtos; upload de um `.xlsx` real gerando a tela de mapeamento com auto-mapeamento correto (inclusive não confundindo Preço de venda com Preço de compra); confirmação da importação criando as fichas certas, com conversão correta de "Revenda"/"Fabricado" e de preço em formato BR ("12,50" → 12.5); linha sem nome sendo ignorada; produto com nome já cadastrado gerando aviso de duplicado sem nunca mesclar (virou um segundo produto, o existente não foi tocado); upload de `.csv` funcionando pelo mesmo motor.
-- **Regressão completa**: os 28 arquivos de teste (27 anteriores + este novo) rodados de novo, todos passando.
+- **Automatizado, num navegador real** (`tests/test-importar-produtos-render.js`, 24 checks): botão de importar presente na tela de Produtos; upload de um `.xlsx` real gerando a tela de mapeamento com auto-mapeamento correto (inclusive não confundindo Preço de venda com Preço de compra) e o aviso de que nome repetido sobrepõe; confirmação da importação criando/atualizando as fichas certas, com conversão correta de "Revenda"/"Fabricado" e de preço em formato BR ("12,50" → 12.5); linha sem nome sendo ignorada; produto com nome já cadastrado sendo **sobreposto** (nunca duplicado), com os dados da última linha da planilha, e sem apagar uma coluna (estoque máximo) que a planilha não trouxe; upload de `.csv` funcionando pelo mesmo motor.
+- **Regressão completa**: todos os arquivos de teste do projeto rodados de novo a cada mudança, sempre passando (ver seção 18 para a contagem atual).
 
 ### 17.4 Sobre importar de PDF
 
 PDF ficou de fora desta entrega. O motivo: um PDF pode ser uma planilha exportada (com linhas e colunas bem definidas) ou pode ser um cardápio/texto livre (sem estrutura de tabela) — o jeito de "ler" cada um é bem diferente, e sem um arquivo real seu para testar eu corria o risco de o sistema extrair um preço ou custo errado sem avisar, o que fere um princípio que sigo à risca aqui: nunca inventar ou arriscar dado financeiro sem ter certeza. Se você ainda quiser essa opção, me manda um PDF de exemplo (pode estar com dados fictícios) que eu avalio se dá para fazer com segurança e volto com uma proposta.
+
+## 18. Tabela de Produtos com mais colunas/cores + exclusão de vários produtos de uma vez
+
+Pedido logo em seguida: "quero que nessa planilha eu consiga ver o preço de custo, preço de venda, lucro, estoque atual, estoque mínimo e estoque máximo de cada item. e que a coluna de estoque mínimo fique em um corzinha vermelho claro, e o máximo verde claro, e que cada categoria fique em uma cor dieferente (tons claros)", junto com "quero... que tenha a opção de excluir vários de uma vez só".
+
+### 18.1 O que rodar
+
+Nenhum SQL novo. Basta subir os arquivos alterados no GitHub.
+
+### 18.2 O que mudou
+
+Na tela de Produtos, a tabela agora mostra, para cada produto: Preço de custo, Preço de venda, Lucro, Estoque atual, Estoque mínimo e Estoque máximo (antes só aparecia "Custo total" e "Estoque"). Para produtos de Revenda, Preço de custo é o preço de compra; para produtos Fabricados, é o custo calculado a partir da ficha técnica (insumos + custos adicionais) — o Lucro é sempre venda menos custo, dos dois jeitos.
+
+A coluna "Estoque mínimo" ganhou um fundo vermelho clarinho e a "Estoque máximo" um fundo verde clarinho, fixos (a cor da coluna não depende do valor — é só para você localizar essas duas colunas mais rápido no meio de tantos números). Cada categoria de produto agora tem uma cor de fundo diferente na etiqueta (tons claros, dentro de uma paleta de 10 cores) — a cor de cada categoria é sempre a mesma em qualquer tela, escolhida automaticamente pelo nome dela.
+
+Também apareceu uma caixa de seleção (checkbox) em cada linha da tabela, mais uma no cabeçalho para marcar/desmarcar todas de uma vez. Ao marcar pelo menos um produto, surge uma barra com a contagem de selecionados e um botão **"🗑️ Excluir selecionados"**, que apaga todos de uma vez (com uma confirmação mostrando os nomes antes). A mesma trava de sempre continua valendo: um produto que já foi vendido não pode ser excluído (nem sozinho, nem numa exclusão em massa) — se algum dos selecionados estiver nessa situação, o sistema exclui os que pode e avisa quais não puderam ser excluídos, sem travar a operação inteira.
+
+### 18.3 Testes realizados
+
+- **Automatizado, num navegador real** (`tests/test-fichas-tabela-e-exclusao-multipla-render.js`, 21 checks): as 6 colunas novas aparecem na tabela; os valores de custo/venda/lucro batem tanto para um produto de Revenda quanto para um Fabricado sem insumos (custo zero); a coluna de Estoque mínimo tem o fundo vermelho clarinho certo e a de Estoque máximo o verde clarinho certo; dois produtos da mesma categoria têm exatamente a mesma cor de etiqueta e um produto de categoria diferente tem uma cor diferente; selecionar 2 produtos mostra a barra de seleção com a contagem certa; excluir selecionados remove os que podem ser excluídos e mantém intacto um produto que já foi vendido; o checkbox "selecionar todos" marca todas as fichas visíveis.
+- **Regressão completa**: todos os 29 arquivos de teste do projeto (28 anteriores + este novo) rodados de novo, todos passando.

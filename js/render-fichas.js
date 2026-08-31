@@ -2,9 +2,15 @@
    PRECIFICAÇÃO FLYNOW — Tela: Fichas Técnicas
    ===================================================================== */
 window._filtroTipoProduto = window._filtroTipoProduto || 'todos';
+// Conjunto de ids selecionados para exclusão em massa (pedido da usuária:
+// "opção de excluir vários de uma vez só"). Reiniciado sempre que a tela é
+// aberta de novo ou o filtro muda, para nunca excluir por engano um
+// produto que ficou selecionado de uma visita anterior à tela.
+window._fichasSelecionadas = window._fichasSelecionadas || new Set();
 
 function renderFichas(root){
   const state = Store.get();
+  window._fichasSelecionadas = new Set();
   root.innerHTML = `
     <div class="toolbar-row">
       <p class="small-muted" style="margin:0;">Cada ficha técnica é um produto ou serviço. Adicione os insumos já cadastrados e o custo é calculado automaticamente.</p>
@@ -27,6 +33,7 @@ function renderFichas(root){
 
 function mudarFiltroTipoProduto(){
   window._filtroTipoProduto = document.getElementById('fi_filtroTipo').value;
+  window._fichasSelecionadas = new Set();
   renderListaFichas();
 }
 
@@ -42,37 +49,122 @@ function renderListaFichas(){
   const fichasFiltradas = filtro==='todos' ? state.fichas : state.fichas.filter(f=>f.tipoProduto===filtro);
   const insumosPorId = Object.fromEntries(state.insumos.map(i=>[i.id,i]));
   const baixoEstoque = Calc.produtosComEstoqueBaixo(state.fichas);
+  const selecionados = window._fichasSelecionadas;
   const badgeTipoProduto = (tipo)=> tipo==='revenda'
     ? '<span class="badge badge-neutro" title="Comprado pronto, sem receita">Revenda</span>'
     : '<span class="badge badge-neutro" title="Tem receita, usa insumos">Fabricado</span>';
   card.innerHTML = `
     ${baixoEstoque.length>0 ? `<div class="note-box warn"><span class="icon">⚠️</span><span>${baixoEstoque.length} produto(s) no estoque mínimo ou abaixo dele: ${baixoEstoque.map(f=>escapeHtml(f.nome)).join(', ')}.</span></div>` : ''}
+    <div class="toolbar-row" id="fi_barraSelecao" style="display:${selecionados.size>0?'flex':'none'};align-items:center;justify-content:space-between;background:var(--info-bg);border-radius:10px;padding:8px 14px;margin-bottom:10px;">
+      <span id="fi_contagemSelecao" class="small-muted">${selecionados.size} selecionado(s)</span>
+      <div class="actions">
+        <button class="btn btn-secondary btn-sm" onclick="_fi_limparSelecao()">Cancelar seleção</button>
+        <button class="btn btn-ghost btn-sm" onclick="excluirFichasSelecionadas()">🗑️ Excluir selecionados</button>
+      </div>
+    </div>
     ${fichasFiltradas.length===0 ? `<p class="small-muted">Nenhum produto deste tipo encontrado.</p>` : `
+    <div style="overflow-x:auto;">
     <table class="data-table">
-      <thead><tr><th>Produto</th><th>Tipo</th><th>Código</th><th>Categoria</th><th class="num">Custo total</th><th class="num">Lucro</th><th class="num">Estoque</th><th></th><th></th></tr></thead>
+      <thead><tr>
+        <th style="width:36px;"><input type="checkbox" id="fi_checkTodas" onchange="_fi_toggleSelecaoTodas(this)" title="Selecionar todos"></th>
+        <th>Produto</th><th>Tipo</th><th>Código</th><th>Categoria</th>
+        <th class="num">Preço de custo</th><th class="num">Preço de venda</th><th class="num">Lucro</th>
+        <th class="num">Estoque atual</th><th class="num">Estoque mínimo</th><th class="num">Estoque máximo</th>
+        <th></th><th></th>
+      </tr></thead>
       <tbody>
         ${fichasFiltradas.map(f=>{
           const c = Calc.calcularCustoFicha(f, insumosPorId);
           const minimo = f.estoqueMinimo ?? f.estoqueReporEm;
           const estoqueBaixo = f.estoqueQtd!=null && minimo!=null && f.estoqueQtd<=minimo;
-          const lucro = f.tipoProduto==='revenda' ? Calc.lucroRevenda({precoCompra:f.precoCompra, precoVenda:f.precoAtual}) : null;
+          const custoUnitario = f.tipoProduto==='revenda' ? f.precoCompra : c.custoVariavelUnitario;
+          const lucro = Calc.lucroRevenda({precoCompra:custoUnitario, precoVenda:f.precoAtual});
+          const cor = corCategoria(f.categoria);
           return `
           <tr style="cursor:pointer;" onclick="App.navigate('fichas','${f.id}')">
+            <td data-label="Selecionar" onclick="event.stopPropagation();"><input type="checkbox" class="fi-check-item" value="${f.id}" ${selecionados.has(f.id)?'checked':''} onchange="_fi_toggleSelecaoFicha('${f.id}', this.checked)"></td>
             <td data-label="Produto"><b>${escapeHtml(f.nome)}</b> ${f.avisoCustoAlterado?'<span class="badge badge-alerta">custo alterado</span>':''}${f.criadoPor?`<div class="small-muted" style="font-size:11.5px;">Cadastrado por: ${escapeHtml(Store.nomeUsuario(f.criadoPor))}</div>`:''}</td>
             <td data-label="Tipo">${badgeTipoProduto(f.tipoProduto)}</td>
             <td data-label="Código">${escapeHtml(f.codigo)||'<span class="small-muted">—</span>'}</td>
-            <td data-label="Categoria"><span class="badge badge-neutro">${escapeHtml(f.categoria)}</span></td>
-            <td data-label="Custo total" class="num"><b>${f.tipoProduto==='revenda' ? (f.precoCompra!=null?fmtBRL(f.precoCompra):'—') : fmtBRL(c.custoVariavelUnitario)}</b></td>
-            <td data-label="Lucro" class="num">${lucro==null ? '<span class="small-muted">—</span>' : (lucro.lucroRS==null ? '<span class="small-muted">informe compra e venda</span>' : `${fmtBRL(lucro.lucroRS)}${lucro.lucroPctSobreCusto!=null?` <span class="small-muted">(${fmtPct(lucro.lucroPctSobreCusto)})</span>`:''}`)}</td>
-            <td data-label="Estoque" class="num">${f.estoqueQtd!=null ? `${fmtNum(f.estoqueQtd,f.estoqueQtd%1?2:0)} ${estoqueBaixo?'<span class=\"badge badge-alerta\" title=\"No estoque mínimo ou abaixo\">baixo</span>':''}` : '<span class="small-muted">não controlado</span>'}</td>
+            <td data-label="Categoria"><span class="badge" style="background:${cor.bg};color:${cor.tx};">${escapeHtml(f.categoria)}</span></td>
+            <td data-label="Preço de custo" class="num">${custoUnitario!=null ? fmtBRL(custoUnitario) : '<span class="small-muted">—</span>'}</td>
+            <td data-label="Preço de venda" class="num">${f.precoAtual!=null ? fmtBRL(f.precoAtual) : '<span class="small-muted">—</span>'}</td>
+            <td data-label="Lucro" class="num">${lucro.lucroRS==null ? '<span class="small-muted">—</span>' : `${fmtBRL(lucro.lucroRS)}${lucro.lucroPctSobreCusto!=null?` <span class="small-muted">(${fmtPct(lucro.lucroPctSobreCusto)})</span>`:''}`}</td>
+            <td data-label="Estoque atual" class="num">${f.estoqueQtd!=null ? `${fmtNum(f.estoqueQtd,f.estoqueQtd%1?2:0)} ${estoqueBaixo?'<span class=\"badge badge-alerta\" title=\"No estoque mínimo ou abaixo\">baixo</span>':''}` : '<span class="small-muted">não controlado</span>'}</td>
+            <td data-label="Estoque mínimo" class="num" style="background:var(--erro-bg);">${minimo!=null ? fmtNum(minimo, minimo%1?2:0) : '<span class="small-muted">—</span>'}</td>
+            <td data-label="Estoque máximo" class="num" style="background:var(--ok-bg);">${f.estoqueMaximo!=null ? fmtNum(f.estoqueMaximo, f.estoqueMaximo%1?2:0) : '<span class="small-muted">—</span>'}</td>
             <td data-label="" style="text-align:right;" onclick="event.stopPropagation();"><button class="btn btn-secondary btn-sm" onclick="App.navigate('fichas','${f.id}')">Abrir</button></td>
             <td data-label="" style="text-align:right;" onclick="event.stopPropagation();"><button class="btn-icon" title="Excluir" onclick="excluirFicha('${f.id}')">🗑️</button></td>
           </tr>
         `;}).join('')}
       </tbody>
     </table>
+    </div>
     `}
   `;
+}
+
+/** Marca/desmarca uma ficha para exclusão em massa. */
+function _fi_toggleSelecaoFicha(id, checked){
+  if(checked) window._fichasSelecionadas.add(id); else window._fichasSelecionadas.delete(id);
+  if(!checked){ const checkTodas = document.getElementById('fi_checkTodas'); if(checkTodas) checkTodas.checked = false; }
+  _fi_atualizarBarraSelecao();
+}
+
+/** Marca/desmarca todas as fichas atualmente visíveis (respeitando o filtro de tipo aplicado). */
+function _fi_toggleSelecaoTodas(checkboxTodas){
+  const marcado = checkboxTodas.checked;
+  document.querySelectorAll('.fi-check-item').forEach(el=>{
+    el.checked = marcado;
+    if(marcado) window._fichasSelecionadas.add(el.value); else window._fichasSelecionadas.delete(el.value);
+  });
+  _fi_atualizarBarraSelecao();
+}
+
+function _fi_limparSelecao(){
+  window._fichasSelecionadas.clear();
+  document.querySelectorAll('.fi-check-item').forEach(el=>{ el.checked = false; });
+  const checkTodas = document.getElementById('fi_checkTodas');
+  if(checkTodas) checkTodas.checked = false;
+  _fi_atualizarBarraSelecao();
+}
+
+function _fi_atualizarBarraSelecao(){
+  const n = window._fichasSelecionadas.size;
+  const barra = document.getElementById('fi_barraSelecao');
+  if(barra) barra.style.display = n>0 ? 'flex' : 'none';
+  const contagem = document.getElementById('fi_contagemSelecao');
+  if(contagem) contagem.textContent = `${n} selecionado(s)`;
+}
+
+/**
+ * Exclui de uma vez todas as fichas marcadas (pedido da usuária: "opção de
+ * excluir vários de uma vez só"). Mesma regra de segurança do excluirFicha
+ * individual: um produto já vendido não pode ser excluído (a exclusão em
+ * massa nunca ignora essa regra) — os que forem bloqueados são listados
+ * no aviso final, e os demais são excluídos normalmente.
+ */
+function excluirFichasSelecionadas(){
+  const ids = Array.from(window._fichasSelecionadas);
+  if(ids.length===0) return;
+  const nomes = ids.map(id=>{ const f=Store.getFicha(id); return f?f.nome:id; });
+  const resumoNomes = nomes.slice(0,5).join(', ') + (nomes.length>5?` e mais ${nomes.length-5}`:'');
+  if(!confirmar(`Excluir ${ids.length} produto(s) selecionado(s)? ${resumoNomes}. Esta ação não pode ser desfeita.`)) return;
+  let excluidos = 0;
+  const bloqueados = [];
+  ids.forEach(id=>{
+    const ficha = Store.getFicha(id);
+    const r = Store.removeFicha(id);
+    if(r && r.erro) bloqueados.push(ficha ? ficha.nome : id);
+    else excluidos++;
+  });
+  window._fichasSelecionadas.clear();
+  let msg = excluidos>0 ? `${excluidos} produto(s) excluído(s).` : '';
+  if(bloqueados.length>0){
+    msg += `${msg?' ':''}${bloqueados.length} não puderam ser excluídos porque já foram vendidos: ${bloqueados.slice(0,5).join(', ')}${bloqueados.length>5?` e mais ${bloqueados.length-5}`:''}.`;
+  }
+  showToast(msg || 'Nenhum produto foi excluído.', bloqueados.length>0 ? 'erro' : undefined);
+  App.rerender();
 }
 
 /**

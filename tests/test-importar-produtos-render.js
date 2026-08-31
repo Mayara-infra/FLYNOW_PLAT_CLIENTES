@@ -135,13 +135,15 @@ const XLSX = require(path.join(__dirname, '..', 'vendor', 'xlsx.mini.min.js'));
   const textoPreview = await page.locator('#modalGeralBox').innerText();
   check('Tela de mapeamento mostra a prévia com o nome do arquivo', /produtos-teste\.xlsx/.test(textoPreview));
   check('Tela de mapeamento oferece importar as 4 linhas de dados (incluindo a sem nome)', /Importar 4 produto/.test(textoPreview));
+  check('Tela de mapeamento avisa que nome repetido vai sobrepor o cadastro existente', /atualizado/i.test(textoPreview));
 
   await page.click('button:has-text("Importar 4 produto")');
   await page.waitForTimeout(150);
 
   const textoResultado = await page.locator('#modalGeralBox').innerText();
-  check('Resultado informa 3 produtos importados (1 linha sem nome foi ignorada)', /3.*importado/.test(textoResultado) && /1.*ignorad/i.test(textoResultado));
-  check('Resultado avisa sobre o nome duplicado (Coca-Cola 350ml)', /duplicad|já existia/i.test(textoResultado) && /Coca-Cola 350ml/.test(textoResultado));
+  check('Resultado informa 1 produto novo importado (Espetinho)', /1\s*produto\(s\) novo/i.test(textoResultado));
+  check('Resultado informa 2 produtos já cadastrados atualizados (as 2 linhas de Coca-Cola sobrepuseram o cadastro)', /2\s*produto\(s\) já cadastrado\(s\) foram atualizados/i.test(textoResultado));
+  check('Resultado informa 1 linha ignorada (sem nome)', /1\s*linha\(s\) foram ignoradas/i.test(textoResultado));
 
   await page.click('button:has-text("Concluir")');
   await page.waitForTimeout(200);
@@ -149,19 +151,22 @@ const XLSX = require(path.join(__dirname, '..', 'vendor', 'xlsx.mini.min.js'));
   const dadosImportados = await page.evaluate(() => {
     const fichas = Store.get().fichas;
     const espetinho = fichas.find(f=>f.nome==='Espetinho de frango');
-    const cocasImportadas = fichas.filter(f=>f.nome==='Coca-Cola 350ml' && f.id!=='ficha-existente');
+    const cocas = fichas.filter(f=>f.nome==='Coca-Cola 350ml');
     return {
       totalFichas: fichas.length,
       espetinho: espetinho ? { categoria: espetinho.categoria, tipoProduto: espetinho.tipoProduto, precoAtual: espetinho.precoAtual, estoqueQtd: espetinho.estoqueQtd, estoqueMinimo: espetinho.estoqueMinimo } : null,
-      qtdCocas: cocasImportadas.length
+      qtdCocas: cocas.length,
+      coca: cocas[0] ? { id: cocas[0].id, precoAtual: cocas[0].precoAtual, precoCompra: cocas[0].precoCompra, estoqueQtd: cocas[0].estoqueQtd, estoqueMinimo: cocas[0].estoqueMinimo, estoqueMaximo: cocas[0].estoqueMaximo } : null
     };
   });
-  check('Total de fichas bate (1 pré-existente + 3 importadas)', dadosImportados.totalFichas===4);
+  check('Total de fichas bate (1 pré-existente sobreposta + 1 nova)', dadosImportados.totalFichas===2);
   check('Espetinho importado com a categoria certa', dadosImportados.espetinho && dadosImportados.espetinho.categoria==='Espetinhos');
   check('Espetinho importado como Fabricado', dadosImportados.espetinho && dadosImportados.espetinho.tipoProduto==='fabricado');
   check('Preço "12,50" (formato BR) foi convertido corretamente para 12.5', dadosImportados.espetinho && Math.abs(dadosImportados.espetinho.precoAtual-12.5)<0.001);
   check('Estoque atual/mínimo do Espetinho importados corretamente (30/5)', dadosImportados.espetinho && dadosImportados.espetinho.estoqueQtd===30 && dadosImportados.espetinho.estoqueMinimo===5);
-  check('As 2 linhas "Coca-Cola 350ml" do arquivo viraram 2 produtos novos (nunca mesclou com o existente)', dadosImportados.qtdCocas===2);
+  check('Continua existindo só 1 "Coca-Cola 350ml" (as 2 linhas do arquivo sobrepuseram o cadastro existente, nunca duplicaram)', dadosImportados.qtdCocas===1 && dadosImportados.coca && dadosImportados.coca.id==='ficha-existente');
+  check('Coca-Cola foi sobreposta com os dados da ÚLTIMA linha da planilha (venda 6,50 / estoque 20 / mínimo 5)', dadosImportados.coca && Math.abs(dadosImportados.coca.precoAtual-6.5)<0.001 && dadosImportados.coca.estoqueQtd===20 && dadosImportados.coca.estoqueMinimo===5);
+  check('Estoque máximo da Coca-Cola não foi mexido (a planilha não trouxe essa coluna) — continua 20', dadosImportados.coca && dadosImportados.coca.estoqueMaximo===20);
 
   /* ============ (6) Upload de .csv também funciona ============ */
   await page.evaluate(() => abrirImportarProdutos());

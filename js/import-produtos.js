@@ -25,13 +25,25 @@
         Unidade de venda); o sistema tenta ADIVINHAR o mapeamento pelo
         nome das colunas, mas a usuária pode trocar cada um antes de
         confirmar. Mostra uma prévia das primeiras linhas.
-     3. Resultado — quantos produtos entraram, quantos foram ignorados
-        (sem nome) e quais nomes já existiam no cadastro (aviso, nunca
-        bloqueio — ela decide depois se quer excluir algum duplicado).
+     3. Resultado — quantos produtos novos entraram, quantos já existiam
+        no cadastro e foram ATUALIZADOS (sobrepostos com os dados da
+        planilha, a pedido direto da usuária) e quantas linhas foram
+        ignoradas (sem nome).
 
-   Cada produto importado passa por Store.addFicha, exatamente a mesma
-   função usada pelo cadastro manual — então nenhuma regra de negócio
-   (persistência, RLS, formato dos campos) é duplicada aqui.
+   Cada produto novo passa por Store.addFicha e cada produto já existente
+   por Store.updateFicha — exatamente as mesmas funções usadas pelo
+   cadastro/edição manual — então nenhuma regra de negócio (persistência,
+   RLS, formato dos campos) é duplicada aqui.
+
+   Regra de sobreposição por nome (pedido da usuária: "se tiver o mesmo
+   nome, ele sobreponha"): quando o nome do produto da planilha já existe
+   no cadastro (comparação sem diferenciar maiúsculas/acentos), o produto
+   existente é ATUALIZADO em vez de criar um segundo produto. Só os campos
+   que a planilha realmente traz (colunas mapeadas) são sobrescritos —
+   uma coluna deixada como "— Não importar —" nunca apaga um dado que já
+   existia no produto, mesmo estando numa linha que sobrepõe outro campo.
+   Duas linhas com o mesmo nome dentro do próprio arquivo também se
+   sobrepõem entre si (a última linha do arquivo é quem prevalece).
    ===================================================================== */
 
 /** Campos que sabemos preencher a partir de uma planilha, em ordem de
@@ -172,6 +184,10 @@ function _htmlImportarMapeamento(){
   const linhasPreview = st.linhas.slice(0,5);
   return `
     <p class="small-muted">Arquivo: <b>${escapeHtml(st.nomeArquivo)}</b> — ${st.linhas.length} linha(s) de produto encontrada(s). Confira se cada campo abaixo está apontando para a coluna certa (o sistema já tenta adivinhar).</p>
+    <div class="note-box warn">
+      <span class="icon">⚠️</span>
+      <span>Produto com nome igual a um que você já cadastrou será <b>atualizado</b> (os dados da planilha sobrescrevem os do cadastro) em vez de virar um produto novo.</span>
+    </div>
     <div class="form-grid">
       ${CAMPOS_IMPORTACAO_PRODUTOS.map(({campo,label,obrigatorio})=>`
         <div class="field">
@@ -212,56 +228,81 @@ function _importarProdutos_confirmar(){
     const idx = st.mapeamento[campo];
     return (idx==null || idx===-1) ? null : linha[idx];
   };
-  const nomesExistentes = new Set(Store.get().fichas.map(f=>_normalizarTextoImportacao(f.nome)));
-  const nomesNesteLote = new Set();
-  const duplicados = [];
+  const mapeado = (campo) => { const idx = st.mapeamento[campo]; return idx!=null && idx!==-1; };
+
+  // Nome (normalizado) -> id da ficha, para decidir "criar" vs. "sobrepor".
+  // Atualizado a cada linha, para que duas linhas com o mesmo nome DENTRO
+  // do próprio arquivo também se sobreponham entre si (a última vence).
+  const idsPorNome = new Map();
+  Store.get().fichas.forEach(f => idsPorNome.set(_normalizarTextoImportacao(f.nome), f.id));
+
   let importados = 0;
+  let atualizados = 0;
   let ignorados = 0;
 
   st.linhas.forEach(linha=>{
     const nome = String(valorDaColuna(linha,'nome') ?? '').trim();
     if(!nome){ ignorados++; return; }
 
-    const chave = _normalizarTextoImportacao(nome);
-    if(nomesExistentes.has(chave) || nomesNesteLote.has(chave)) duplicados.push(nome);
-    nomesNesteLote.add(chave);
+    // Só entram no objeto os campos cuja coluna foi de fato mapeada —
+    // assim, ao SOBREPOR um produto existente, uma coluna deixada em
+    // "— Não importar —" nunca apaga um dado que já estava cadastrado.
+    const dadosCampos = {};
+    if(mapeado('categoria')){ const v = valorDaColuna(linha,'categoria'); dadosCampos.categoria = v ? String(v).trim() : 'Outros'; }
+    if(mapeado('unidadeVenda')){ const v = valorDaColuna(linha,'unidadeVenda'); dadosCampos.unidadeVenda = v ? String(v).trim() : '1 unidade'; }
+    if(mapeado('tipoProduto')) dadosCampos.tipoProduto = _parseTipoProdutoImportado(valorDaColuna(linha,'tipoProduto'));
+    if(mapeado('precoAtual')) dadosCampos.precoAtual = _parseNumeroImportado(valorDaColuna(linha,'precoAtual'));
+    if(mapeado('precoCompra')) dadosCampos.precoCompra = _parseNumeroImportado(valorDaColuna(linha,'precoCompra'));
+    if(mapeado('estoqueQtd')) dadosCampos.estoqueQtd = _parseNumeroImportado(valorDaColuna(linha,'estoqueQtd'));
+    if(mapeado('estoqueMinimo')) dadosCampos.estoqueMinimo = _parseNumeroImportado(valorDaColuna(linha,'estoqueMinimo'));
+    if(mapeado('estoqueMaximo')) dadosCampos.estoqueMaximo = _parseNumeroImportado(valorDaColuna(linha,'estoqueMaximo'));
+    if(mapeado('codigo')){ const v = valorDaColuna(linha,'codigo'); dadosCampos.codigo = v ? String(v).trim() : ''; }
+    if(mapeado('fornecedor')){ const v = valorDaColuna(linha,'fornecedor'); dadosCampos.fornecedor = v ? String(v).trim() : ''; }
 
-    const categoriaBruta = valorDaColuna(linha,'categoria');
-    const unidadeBruta = valorDaColuna(linha,'unidadeVenda');
-    Store.addFicha({
-      nome,
-      categoria: categoriaBruta ? String(categoriaBruta).trim() : 'Outros',
-      unidadeVenda: unidadeBruta ? String(unidadeBruta).trim() : '1 unidade',
-      tipoProduto: _parseTipoProdutoImportado(valorDaColuna(linha,'tipoProduto')),
-      precoAtual: _parseNumeroImportado(valorDaColuna(linha,'precoAtual')),
-      precoCompra: _parseNumeroImportado(valorDaColuna(linha,'precoCompra')),
-      estoqueQtd: _parseNumeroImportado(valorDaColuna(linha,'estoqueQtd')),
-      estoqueMinimo: _parseNumeroImportado(valorDaColuna(linha,'estoqueMinimo')),
-      estoqueMaximo: _parseNumeroImportado(valorDaColuna(linha,'estoqueMaximo')),
-      codigo: (()=>{ const v = valorDaColuna(linha,'codigo'); return v ? String(v).trim() : ''; })(),
-      fornecedor: (()=>{ const v = valorDaColuna(linha,'fornecedor'); return v ? String(v).trim() : ''; })()
-    });
-    importados++;
+    const chave = _normalizarTextoImportacao(nome);
+    const idExistente = idsPorNome.get(chave);
+
+    if(idExistente){
+      Store.updateFicha(idExistente, { nome, ...dadosCampos });
+      atualizados++;
+    }else{
+      const nova = Store.addFicha({
+        nome,
+        categoria: dadosCampos.categoria || 'Outros',
+        unidadeVenda: dadosCampos.unidadeVenda || '1 unidade',
+        tipoProduto: dadosCampos.tipoProduto || 'fabricado',
+        precoAtual: dadosCampos.precoAtual ?? null,
+        precoCompra: dadosCampos.precoCompra ?? null,
+        estoqueQtd: dadosCampos.estoqueQtd ?? null,
+        estoqueMinimo: dadosCampos.estoqueMinimo ?? null,
+        estoqueMaximo: dadosCampos.estoqueMaximo ?? null,
+        codigo: dadosCampos.codigo || '',
+        fornecedor: dadosCampos.fornecedor || ''
+      });
+      idsPorNome.set(chave, nova.id);
+      importados++;
+    }
   });
 
-  st.resultado = { importados, ignorados, duplicados };
+  st.resultado = { importados, atualizados, ignorados };
   st.etapa = 'resultado';
   _renderModalImportarProdutos();
   App.rerender();
 }
 
 function _htmlImportarResultado(resultado){
-  const { importados, ignorados, duplicados } = resultado;
+  const { importados, atualizados, ignorados } = resultado;
+  const totalOk = importados + atualizados;
   return `
-    <div class="note-box ${importados>0?'info':'error'}">
-      <span class="icon">${importados>0?'✅':'⚠️'}</span>
-      <span><b>${importados}</b> produto(s) importado(s) com sucesso.${ignorados>0?` <b>${ignorados}</b> linha(s) foram ignoradas por não terem nome preenchido.`:''}</span>
+    <div class="note-box ${totalOk>0?'info':'error'}">
+      <span class="icon">${totalOk>0?'✅':'⚠️'}</span>
+      <span>
+        ${importados>0?`<b>${importados}</b> produto(s) novo(s) importado(s). `:''}
+        ${atualizados>0?`<b>${atualizados}</b> produto(s) já cadastrado(s) foram atualizados (sobrescritos com os dados da planilha). `:''}
+        ${ignorados>0?`<b>${ignorados}</b> linha(s) foram ignoradas por não terem nome preenchido.`:''}
+        ${totalOk===0 && ignorados===0 ? 'Nenhum produto foi encontrado no arquivo.' : ''}
+      </span>
     </div>
-    ${duplicados.length>0 ? `
-    <div class="note-box warn">
-      <span class="icon">⚠️</span>
-      <span>${duplicados.length} produto(s) importado(s) com um nome que já existia no seu cadastro (foram importados normalmente, como produtos novos — nada foi sobrescrito). Revise se são duplicados de verdade: ${duplicados.slice(0,15).map(n=>escapeHtml(n)).join(', ')}${duplicados.length>15?` e mais ${duplicados.length-15}`:''}.</span>
-    </div>` : ''}
     <div class="modal-actions">
       <button class="btn btn-primary" onclick="Modal.closeCustom();App.navigate('fichas');">Concluir</button>
     </div>

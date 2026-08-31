@@ -22,6 +22,31 @@ function escapeHtml(str){
   if(str==null) return '';
   return String(str).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
+/**
+ * Paleta de cores clarinhas para diferenciar categorias visualmente (pedido
+ * da usuária: "cada categoria fique em uma cor diferente, tons claros").
+ * A cor é escolhida por um hash determinístico do nome da categoria — a
+ * mesma categoria sempre cai na mesma cor, em qualquer tela, sem precisar
+ * guardar/cadastrar cor nenhuma.
+ */
+const _PALETA_CORES_CATEGORIA = [
+  {bg:'#FDEDED', tx:'#8A2323'},
+  {bg:'#E9F2FD', tx:'#1D5FA8'},
+  {bg:'#E9F9EF', tx:'#1B7A43'},
+  {bg:'#FDF3E3', tx:'#8A5A0E'},
+  {bg:'#F3EAFB', tx:'#6B3FA0'},
+  {bg:'#FFF6E0', tx:'#8A6D00'},
+  {bg:'#E4F7F7', tx:'#0F6E6E'},
+  {bg:'#FDEAF3', tx:'#9C2A63'},
+  {bg:'#EFF3E0', tx:'#5A6B0E'},
+  {bg:'#EAEFFB', tx:'#37448A'}
+];
+function corCategoria(nome){
+  const s = String(nome==null?'':nome);
+  let hash = 0;
+  for(let i=0;i<s.length;i++){ hash = (hash*31 + s.charCodeAt(i)) >>> 0; }
+  return _PALETA_CORES_CATEGORIA[hash % _PALETA_CORES_CATEGORIA.length];
+}
 function showToast(msg, tipo){
   const t = document.getElementById('toast');
   if(!t) return;
