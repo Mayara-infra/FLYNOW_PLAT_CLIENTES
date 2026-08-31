@@ -16,6 +16,7 @@ function renderFichas(root){
             <option value="revenda" ${window._filtroTipoProduto==='revenda'?'selected':''}>Revenda</option>
           </select>
         </div>
+        <button class="btn btn-secondary" onclick="abrirImportarProdutos()">⬆️ Importar produtos</button>
         <button class="btn btn-primary" onclick="abrirFormNovaFicha()">+ Cadastre seu produto</button>
       </div>
     </div>
@@ -34,7 +35,7 @@ function renderListaFichas(){
   const card = document.getElementById('cardListaFichas');
   if(!card) return;
   if(state.fichas.length===0){
-    card.innerHTML = `<div class="empty-state"><div class="ic">📋</div><h3>Nenhuma ficha técnica ainda</h3><p class="small-muted">${state.insumos.length===0 ? 'Cadastre primeiro alguns insumos, depois monte sua ficha técnica.' : 'Crie sua primeira ficha técnica e adicione os insumos já cadastrados.'}</p><button class="btn btn-primary" onclick="abrirFormNovaFicha()">+ Cadastre seu produto</button></div>`;
+    card.innerHTML = `<div class="empty-state"><div class="ic">📋</div><h3>Nenhuma ficha técnica ainda</h3><p class="small-muted">${state.insumos.length===0 ? 'Cadastre primeiro alguns insumos, depois monte sua ficha técnica.' : 'Crie sua primeira ficha técnica e adicione os insumos já cadastrados.'}</p><div class="actions" style="justify-content:center;"><button class="btn btn-secondary" onclick="abrirImportarProdutos()">⬆️ Importar produtos</button><button class="btn btn-primary" onclick="abrirFormNovaFicha()">+ Cadastre seu produto</button></div></div>`;
     return;
   }
   const filtro = window._filtroTipoProduto || 'todos';

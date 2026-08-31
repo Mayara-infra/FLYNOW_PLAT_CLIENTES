@@ -563,3 +563,30 @@ No SQL Editor do seu Supabase, rode `sql/016_ajuste_categorias_produto_custofixo
 ### 16.5 Próximos passos
 
 Seguindo para o restante do bloco combinado (custos fixos automáticos e posicionamento configurável na Precificação, e o restante das Caixinhas editáveis), assim que você validar este lote.
+
+## 17. Importação de produtos por planilha (Excel/CSV)
+
+Pedido: "preciso que tenha um botão de upload onde eu possa puxar os produtos de um excel ou PDF". Você confirmou (quando eu perguntei qual formato bate com seus arquivos reais) que o formato de verdade é **Excel/CSV com colunas** — então foi isso que entrou nesta entrega. Ficou de fora **importação de PDF**, explicado no ponto 17.4.
+
+### 17.1 O que rodar
+
+Nenhum SQL novo — esta funcionalidade só cria produtos usando o mesmo caminho que o cadastro manual já usa (tabela `fichas_tecnicas`). Basta subir os arquivos alterados no GitHub, o Vercel publica sozinho.
+
+### 17.2 O que mudou
+
+Na tela de Produtos (Fichas Técnicas), apareceu um botão **"⬆️ Importar produtos"** ao lado de "Cadastre seu produto" (e também aparece quando a lista de produtos está vazia). Ao clicar:
+
+1. **Upload** — você escolhe um arquivo `.xlsx`, `.xls` ou `.csv`.
+2. **Conferência do mapeamento** — o sistema lê os cabeçalhos da planilha e tenta adivinhar sozinho qual coluna é qual (Nome, Categoria, Tipo, Preço de venda, Preço de compra, Estoque atual/mínimo/máximo, Fornecedor, Código, Unidade de venda). Você vê essa sugestão numa tela de conferência, com uma prévia das primeiras linhas, e pode corrigir qualquer coluna antes de confirmar — nada é importado sem você conferir.
+3. **Importação** — ao confirmar, cada linha da planilha vira um produto novo, do mesmo jeito que se você tivesse cadastrado manualmente. Preços em formato brasileiro (`"12,50"`, `"R$ 12,50"`, `"1.234,56"`) são reconhecidos automaticamente, assim como "Fabricado"/"Revenda" no campo Tipo. Linhas sem nome de produto são ignoradas (e contadas no resultado). Ao final, aparece um resumo: quantos produtos foram importados, quantos ignorados, e um aviso para qualquer nome que já existia no seu cadastro.
+
+**Nomes repetidos nunca são mesclados automaticamente.** Se a planilha tiver um produto com o mesmo nome de um que você já cadastrou (ou repetido dentro da própria planilha), ele é importado como um produto novo e separado — o sistema apenas avisa no resumo, para você revisar e decidir se quer excluir algum manualmente depois. Isso segue o mesmo princípio usado no resto do sistema: o sistema nunca decide por conta própria mesclar ou sobrescrever um cadastro seu.
+
+### 17.3 Testes realizados
+
+- **Automatizado, num navegador real** (`tests/test-importar-produtos-render.js`, 21 checks): botão de importar presente na tela de Produtos; upload de um `.xlsx` real gerando a tela de mapeamento com auto-mapeamento correto (inclusive não confundindo Preço de venda com Preço de compra); confirmação da importação criando as fichas certas, com conversão correta de "Revenda"/"Fabricado" e de preço em formato BR ("12,50" → 12.5); linha sem nome sendo ignorada; produto com nome já cadastrado gerando aviso de duplicado sem nunca mesclar (virou um segundo produto, o existente não foi tocado); upload de `.csv` funcionando pelo mesmo motor.
+- **Regressão completa**: os 28 arquivos de teste (27 anteriores + este novo) rodados de novo, todos passando.
+
+### 17.4 Sobre importar de PDF
+
+PDF ficou de fora desta entrega. O motivo: um PDF pode ser uma planilha exportada (com linhas e colunas bem definidas) ou pode ser um cardápio/texto livre (sem estrutura de tabela) — o jeito de "ler" cada um é bem diferente, e sem um arquivo real seu para testar eu corria o risco de o sistema extrair um preço ou custo errado sem avisar, o que fere um princípio que sigo à risca aqui: nunca inventar ou arriscar dado financeiro sem ter certeza. Se você ainda quiser essa opção, me manda um PDF de exemplo (pode estar com dados fictícios) que eu avalio se dá para fazer com segurança e volto com uma proposta.
