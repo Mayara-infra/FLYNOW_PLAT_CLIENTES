@@ -364,9 +364,68 @@ function renderFichaDetalhe(root, id){
       `;})()}
 
       <hr class="divider">
-      <button class="btn btn-ghost" onclick="excluirFicha('${ficha.id}')">Excluir esta ficha técnica</button>
+      <div class="actions" style="flex-wrap:wrap;">
+        <button class="btn btn-secondary btn-sm" onclick="abrirTransformarEmPreparado('${ficha.id}')">🔁 Transformar em insumo preparado</button>
+        <button class="btn btn-ghost" onclick="excluirFicha('${ficha.id}')">Excluir esta ficha técnica</button>
+      </div>
     </div>
   `;
+}
+
+/**
+ * Modal de confirmação para transformar uma ficha técnica (produto) num
+ * insumo PREPARADO — caso de um item que na verdade é um preparo interno
+ * (ex: "Massa pronta de salgado") cadastrado por engano como se fosse um
+ * produto vendável. Só pede o rendimento (o que uma ficha técnica não tem);
+ * a receita (insumos e quantidades) é copiada automaticamente.
+ */
+function abrirTransformarEmPreparado(fichaId){
+  const ficha = Store.getFicha(fichaId);
+  if(!ficha) return;
+  const custosAdicionaisSoma = Object.values(ficha.custosAdicionais||{}).reduce((s,v)=>s+(Number(v)||0),0);
+  const html = `
+    <button class="modal-close" onclick="Modal.closeCustom()">×</button>
+    <h3>Transformar "${escapeHtml(ficha.nome)}" em insumo preparado</h3>
+    <p class="small-muted">Use isto quando este "produto" na verdade é um preparo interno feito para render várias porções ou ser usado como ingrediente de outras receitas (ex: uma massa, um molho, uma carne desfiada) — não algo vendido direto ao cliente. A receita atual (${ficha.itens.length} insumo(s)) é copiada automaticamente; só falta informar o rendimento total.</p>
+    ${ficha.itens.length===0 ? `<div class="note-box warn"><span class="icon">⚠️</span><span>Esta ficha não tem nenhum insumo cadastrado ainda — o preparo será criado vazio, você pode adicionar os ingredientes depois.</span></div>` : ''}
+    ${custosAdicionaisSoma>0 ? `<div class="note-box warn"><span class="icon">⚠️</span><span>Esta ficha tem ${fmtBRL(custosAdicionaisSoma)} em custos adicionais (embalagem/frete/taxas/outros) — um insumo preparado não tem esse conceito, então esse valor NÃO será levado para o novo insumo. Anote se precisar considerá-lo em outro lugar.</span></div>` : ''}
+    <div class="form-grid">
+      <div class="field">
+        <label>Rendimento total da receita <span class="req">*</span></label>
+        <input type="number" min="0" step="0.001" id="tp_qtdRendimento" placeholder="Ex: 8">
+        <span class="error-msg">Informe quanto a receita rende.</span>
+      </div>
+      <div class="field">
+        <label>Unidade do rendimento</label>
+        <select id="tp_unidadeRendimento">${Calc.UNIDADES_DISPONIVEIS.map(u=>`<option value="${u.valor}">${u.label}</option>`).join('')}</select>
+        <span class="help">Ex: "rende 8 unidades" (porções) ou "rende 1.600 g" (peso) — escolha o que fizer mais sentido para este preparo.</span>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
+      <button class="btn btn-primary" onclick="confirmarTransformarEmPreparado('${fichaId}')">Transformar</button>
+    </div>
+  `;
+  Modal.openCustom(html);
+}
+
+function confirmarTransformarEmPreparado(fichaId){
+  const qtdRendimento = numInput('tp_qtdRendimento');
+  if(qtdRendimento<=0){
+    setErro('tp_qtdRendimento', true);
+    showToast('Informe quanto a receita rende.', 'erro');
+    return;
+  }
+  const unidadeRendimento = document.getElementById('tp_unidadeRendimento').value;
+  const r = Store.converterFichaEmInsumoPreparado(fichaId, { qtdRendimento, unidadeRendimento });
+  if(r.erro){ showToast(r.erro, 'erro'); return; }
+  Modal.closeCustom();
+  App.navigate('insumos');
+  if(r.custosAdicionaisIgnorados>0){
+    showToast(`Transformado em insumo preparado. Atenção: ${fmtBRL(r.custosAdicionaisIgnorados)} de custos adicionais NÃO foram levados (insumo preparado não tem esse conceito).`, 'erro');
+  } else {
+    showToast('Produto transformado em insumo preparado com sucesso.');
+  }
 }
 
 function abrirEditarFicha(id){

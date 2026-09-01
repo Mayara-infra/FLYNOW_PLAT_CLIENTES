@@ -112,10 +112,11 @@ const Store = {
     const sb = _sb();
     const estado = estadoPadrao();
 
-    const [empresaRes, insumosRes, histRes, fichasRes, itensRes, custosRes, taxasRes, notifRes, categoriasRes, categoriasProdutoRes, entradasRes, saidasRes, planejadoRes, clientesRes, vendasRes, vendasItensRes, servicosRes, metasRes, reservasRes, contratosRes, contratosParcelasRes, caixinhasRes, caixinhasLancamentosRes, usuariosEmpresaRes, lojasRes, movimentosEstoqueRes] = await Promise.all([
+    const [empresaRes, insumosRes, histRes, itensPreparoRes, fichasRes, itensRes, custosRes, taxasRes, notifRes, categoriasRes, categoriasProdutoRes, entradasRes, saidasRes, planejadoRes, clientesRes, vendasRes, vendasItensRes, servicosRes, metasRes, reservasRes, contratosRes, contratosParcelasRes, caixinhasRes, caixinhasLancamentosRes, usuariosEmpresaRes, lojasRes, movimentosEstoqueRes] = await Promise.all([
       sb.from('companies').select('nome, faturamento_medio_mensal, segmento_negocio').eq('id', companyId).single(),
       sb.from('insumos').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
       sb.from('insumos_historico_precos').select('*').eq('company_id', companyId).order('data', {ascending:true}),
+      sb.from('insumos_itens_preparo').select('*').eq('company_id', companyId),
       sb.from('fichas_tecnicas').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
       sb.from('fichas_tecnicas_itens').select('*').eq('company_id', companyId),
       sb.from('custos_fixos').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
@@ -161,10 +162,22 @@ const Store = {
       });
     });
 
+    const itensPreparoPorInsumo = {};
+    (itensPreparoRes.data || []).forEach(it=>{
+      (itensPreparoPorInsumo[it.insumo_id] ||= []).push({
+        id: it.id, insumoBaseId: it.insumo_base_id, qtdUtilizada: Number(it.quantidade), unidadeUso: it.unidade_uso
+      });
+    });
+
     estado.insumos = (insumosRes.data || []).map(i=>({
       id: i.id,
       nome: i.nome,
       categoria: i.categoria || 'Outros',
+      // Insumo preparado (sub-receita/preparo interno) — ver sql/017.
+      // Insumos criados antes dessa migration não têm a coluna preenchida
+      // (ou o banco ainda não rodou a migration); tratados como 'comprado',
+      // o comportamento de sempre.
+      tipoOrigem: i.tipo_origem==='preparado' ? 'preparado' : 'comprado',
       unidadeCompra: i.unidade_compra,
       qtdComprada: Number(i.quantidade_compra),
       valorPago: Number(i.valor_compra),
@@ -173,6 +186,7 @@ const Store = {
       observacoes: i.observacoes || '',
       criadoEm: i.criado_em,
       historico: historicoPorInsumo[i.id] || [],
+      itensPreparo: itensPreparoPorInsumo[i.id] || [],
       // Etapa 7.1/7.2 — saldo de estoque real do insumo (antes só existia
       // o retrato da última compra, quantidade_compra/valor_compra acima).
       // null = estoque deste insumo ainda não está sendo controlado.
@@ -398,31 +412,55 @@ const Store = {
   },
 
   /* ---------------- INSUMOS ---------------- */
+  /**
+   * Cadastra um insumo. Aceita dois tipos de origem (dados.tipoOrigem):
+   *   'comprado'  (padrão) — comportamento de sempre: quantidade comprada
+   *               + valor pago, custo por unidade calculado.
+   *   'preparado' — NOVO: sub-receita/preparo interno (ex: "Massa pronta
+   *               de salgado"). unidadeCompra/qtdComprada passam a
+   *               representar a UNIDADE e QUANTIDADE DE RENDIMENTO da
+   *               receita (ex: "rende 1.600 g"), e valorPago começa
+   *               zerado — ele é calculado sozinho a partir dos
+   *               ingredientes, adicionados depois via addItemPreparo (o
+   *               preparo é criado primeiro, vazio, e os ingredientes
+   *               entram um a um — mesmo fluxo já usado em fichas
+   *               técnicas). fornecedor/dataCompra não se aplicam a um
+   *               preparo interno (não é uma compra) e são ignorados.
+   */
   addInsumo(dados){
     const id = uuidv4();
     const agora = new Date().toISOString();
+    const tipoOrigem = dados.tipoOrigem==='preparado' ? 'preparado' : 'comprado';
+    const valorPago = tipoOrigem==='preparado' ? 0 : dados.valorPago;
+    const fornecedor = tipoOrigem==='preparado' ? '' : (dados.fornecedor || '');
+    const dataCompra = tipoOrigem==='preparado' ? null : (dados.dataCompra || null);
     const insumo = {
       id,
       nome: dados.nome,
       categoria: dados.categoria || 'Outros',
+      tipoOrigem,
       unidadeCompra: dados.unidadeCompra,
       qtdComprada: dados.qtdComprada,
-      valorPago: dados.valorPago,
-      fornecedor: dados.fornecedor || '',
-      dataCompra: dados.dataCompra || null,
+      valorPago,
+      fornecedor,
+      dataCompra,
       observacoes: dados.observacoes || '',
       estoqueQtd: dados.estoqueQtd ?? null,
       estoqueMinimo: dados.estoqueMinimo ?? null,
       estoqueMaximo: dados.estoqueMaximo ?? null,
       fatorConversaoUso: dados.fatorConversaoUso ?? null,
+      // Receita do preparo (só relevante quando tipoOrigem==='preparado') —
+      // sempre inicializada como array, mesmo para um insumo comprado,
+      // para nenhuma tela precisar checar undefined antes de iterar.
+      itensPreparo: [],
       criadoEm: agora,
       historico: [{
         data: agora,
         qtdComprada: dados.qtdComprada,
-        valorPago: dados.valorPago,
+        valorPago,
         unidadeCompra: dados.unidadeCompra,
-        fornecedor: dados.fornecedor || '',
-        custoPorUnidadeCompra: Calc.custoPorUnidadeCompra(dados),
+        fornecedor,
+        custoPorUnidadeCompra: Calc.custoPorUnidadeCompra({qtdComprada: dados.qtdComprada, valorPago}),
         variacaoPct: null,
         motivo: 'Cadastro inicial'
       }]
@@ -433,6 +471,7 @@ const Store = {
     _persistir(
       _sb().from('insumos').insert({
         id, company_id: companyId, nome: insumo.nome, categoria: insumo.categoria,
+        tipo_origem: insumo.tipoOrigem,
         unidade_compra: insumo.unidadeCompra, quantidade_compra: insumo.qtdComprada,
         valor_compra: insumo.valorPago, fornecedor: insumo.fornecedor,
         data_compra: insumo.dataCompra, observacoes: insumo.observacoes,
@@ -457,11 +496,15 @@ const Store = {
   },
 
   /**
-   * Atualiza um insumo. Se o custo por unidade de compra mudar,
-   * registra no histórico (sem apagar o anterior) e gera uma notificação
-   * listando as fichas técnicas afetadas — é a "REGRA DE OURO": o
-   * insumo é cadastrado uma vez e usado em várias fichas; quando o
-   * preço muda, tudo que usa esse insumo deve ser avisado.
+   * Atualiza um insumo (dados de cadastro — nome, categoria, quantidade,
+   * valor, estoque etc; nunca o tipoOrigem, que não é editável depois de
+   * criado, e nunca itensPreparo, que tem suas próprias funções abaixo).
+   * Se o custo por unidade mudar, registra no histórico (sem apagar o
+   * anterior) e propaga a mudança — é a "REGRA DE OURO": o insumo é
+   * cadastrado uma vez e usado em várias fichas (e agora também em
+   * outros insumos preparados); quando o custo muda, tudo que depende
+   * dele deve ser avisado ou recalculado, em cadeia (ver
+   * _propagarMudancaCustoInsumo).
    */
   updateInsumo(id, dados){
     const insumo = this.getInsumo(id);
@@ -481,8 +524,9 @@ const Store = {
     let escrita = _sb().from('insumos').update(patch).eq('id', id);
 
     const mudouPreco = custoAnterior>0 && isFinite(custoNovo) && Math.abs(custoNovo-custoAnterior) > 0.0001;
+    let variacaoPct = null;
     if(mudouPreco){
-      const variacaoPct = ((custoNovo-custoAnterior)/custoAnterior)*100;
+      variacaoPct = ((custoNovo-custoAnterior)/custoAnterior)*100;
       const entradaHistorico = {
         data: new Date().toISOString(),
         qtdComprada: insumo.qtdComprada,
@@ -495,8 +539,6 @@ const Store = {
       };
       insumo.historico.push(entradaHistorico);
 
-      const fichasAfetadas = this._state.fichas.filter(f => f.itens.some(it=>it.insumoId===id));
-
       escrita = escrita.then(async r=>{
         if(r.error) return r;
         return _sb().from('insumos_historico_precos').insert({
@@ -506,32 +548,171 @@ const Store = {
           unidade_compra: insumo.unidadeCompra, fornecedor: insumo.fornecedor, motivo: 'Atualização de preço'
         });
       });
-
-      if(fichasAfetadas.length){
-        this.addNotificacao({
-          tipo: 'insumo',
-          mensagem: `O insumo "${insumo.nome}" teve variação de ${variacaoPct>=0?'+':''}${variacaoPct.toFixed(1)}%. ${fichasAfetadas.length} produto(s) utilizam este insumo. Revise os custos e preços de venda.`,
-          relacionadoInsumoId: id,
-          relacionadoFichaIds: fichasAfetadas.map(f=>f.id)
-        });
-        fichasAfetadas.forEach(f=>{
-          f.avisoCustoAlterado = true;
-          _persistir(_sb().from('fichas_tecnicas').update({aviso_custo_alterado:true}).eq('id', f.id), `aviso na ficha "${f.nome}"`);
-        });
-      }
     }
 
     _persistir(escrita, `insumo "${insumo.nome}"`);
+    if(mudouPreco) this._propagarMudancaCustoInsumo(id, variacaoPct);
     return insumo;
   },
 
   removeInsumo(id){
-    const emUso = this._state.fichas.some(f=>f.itens.some(it=>it.insumoId===id));
-    if(emUso) return {erro:'Este insumo está sendo usado em uma ou mais fichas técnicas e não pode ser removido. Remova-o das fichas primeiro.'};
+    const emUsoFicha = this._state.fichas.some(f=>f.itens.some(it=>it.insumoId===id));
+    if(emUsoFicha) return {erro:'Este insumo está sendo usado em uma ou mais fichas técnicas e não pode ser removido. Remova-o das fichas primeiro.'};
+    const emUsoPreparo = this._state.insumos.some(i=>i.id!==id && (i.itensPreparo||[]).some(it=>it.insumoBaseId===id));
+    if(emUsoPreparo) return {erro:'Este insumo está sendo usado como ingrediente de um ou mais insumos preparados e não pode ser removido. Remova-o dessas receitas primeiro.'};
     const insumo = this.getInsumo(id);
     this._state.insumos = this._state.insumos.filter(i=>i.id!==id);
     _persistir(_sb().from('insumos').delete().eq('id', id), `remoção do insumo "${insumo ? insumo.nome : ''}"`);
     return {ok:true};
+  },
+
+  /**
+   * Adiciona um ingrediente à receita de um insumo PREPARADO (ex:
+   * adicionar "Farinha de trigo" na receita de "Massa pronta de
+   * salgado"). Recalcula o custo do preparo na hora, a partir da soma
+   * dos ingredientes — mesmo fluxo de addItemFicha, só que o "dono" da
+   * receita aqui é outro insumo, não uma ficha técnica.
+   */
+  addItemPreparo(insumoId, item){
+    const insumo = this.getInsumo(insumoId);
+    if(!insumo || insumo.tipoOrigem!=='preparado') return null;
+    const id = uuidv4();
+    insumo.itensPreparo.push({ id, insumoBaseId: item.insumoBaseId, qtdUtilizada: item.qtdUtilizada, unidadeUso: item.unidadeUso });
+    _persistir(_sb().from('insumos_itens_preparo').insert({
+      id, company_id: this._companyId, insumo_id: insumoId, insumo_base_id: item.insumoBaseId,
+      quantidade: item.qtdUtilizada, unidade_uso: item.unidadeUso
+    }), `ingrediente do preparo "${insumo.nome}"`);
+    this._recalcularCustoPreparo(insumoId);
+    return insumo;
+  },
+
+  removeItemPreparo(insumoId, itemId){
+    const insumo = this.getInsumo(insumoId);
+    if(!insumo) return null;
+    insumo.itensPreparo = (insumo.itensPreparo||[]).filter(it=>it.id!==itemId);
+    _persistir(_sb().from('insumos_itens_preparo').delete().eq('id', itemId), `remoção de ingrediente do preparo "${insumo.nome}"`);
+    this._recalcularCustoPreparo(insumoId);
+    return insumo;
+  },
+
+  /**
+   * Recalcula o custo total (valorPago) de um insumo PREPARADO a partir
+   * da receita atual (soma dos ingredientes), registra a variação no
+   * histórico de preço se o custo por unidade mudou, e propaga essa
+   * mudança para quem usa esse preparo (outra ficha técnica, ou outro
+   * insumo preparado que o usa como ingrediente).
+   */
+  _recalcularCustoPreparo(insumoId, visitados){
+    const insumo = this.getInsumo(insumoId);
+    if(!insumo || insumo.tipoOrigem!=='preparado') return;
+    const custoAnterior = Calc.custoPorUnidadeCompra(insumo);
+    const insumosPorId = Object.fromEntries(this._state.insumos.map(i=>[i.id,i]));
+    const { custoTotal } = Calc.calcularCustoPreparo(insumo.itensPreparo, insumosPorId);
+    insumo.valorPago = custoTotal;
+    const custoNovo = Calc.custoPorUnidadeCompra(insumo);
+    const companyId = this._companyId;
+    let escrita = _sb().from('insumos').update({ valor_compra: custoTotal }).eq('id', insumoId);
+
+    const mudou = Math.abs(custoNovo-custoAnterior) > 0.0001;
+    let variacaoPct = null;
+    if(mudou){
+      variacaoPct = custoAnterior>0 ? ((custoNovo-custoAnterior)/custoAnterior)*100 : null;
+      insumo.historico.push({
+        data: new Date().toISOString(), qtdComprada: insumo.qtdComprada, valorPago: custoTotal,
+        unidadeCompra: insumo.unidadeCompra, fornecedor: '', custoPorUnidadeCompra: custoNovo,
+        variacaoPct, motivo: 'Receita do preparo alterada'
+      });
+      escrita = escrita.then(async r=>{
+        if(r.error) return r;
+        return _sb().from('insumos_historico_precos').insert({
+          id: uuidv4(), company_id: companyId, insumo_id: insumoId,
+          custo_por_unidade_compra: custoNovo, variacao_pct: variacaoPct,
+          quantidade_compra: insumo.qtdComprada, valor_compra: custoTotal,
+          unidade_compra: insumo.unidadeCompra, fornecedor: '', motivo: 'Receita do preparo alterada'
+        });
+      });
+    }
+    _persistir(escrita, `custo do preparo "${insumo.nome}"`);
+    if(mudou) this._propagarMudancaCustoInsumo(insumoId, variacaoPct, visitados);
+  },
+
+  /**
+   * Propaga uma mudança de custo de um insumo para tudo que depende dele:
+   * (a) fichas técnicas (produtos) que o usam diretamente — marca aviso
+   * de custo alterado, como já acontecia; (b) outros insumos PREPARADOS
+   * que o usam como ingrediente da própria receita — recalcula o custo
+   * deles automaticamente e, se o custo deles também mudar, propaga de
+   * novo (em cadeia: insumo → preparo A → preparo B → produto).
+   * `variacaoPct` (quando conhecida) entra na mensagem da notificação,
+   * mesmo texto de sempre. `visitados` evita loop infinito numa
+   * referência circular (a tela já impede escolher um preparo como
+   * ingrediente dele mesmo, ou de outro preparo que já o usa, mas isto é
+   * uma proteção a mais).
+   */
+  _propagarMudancaCustoInsumo(insumoId, variacaoPct, visitados){
+    visitados = visitados || new Set();
+    if(visitados.has(insumoId)) return;
+    visitados.add(insumoId);
+
+    const insumo = this.getInsumo(insumoId);
+    if(!insumo) return;
+
+    const fichasAfetadas = this._state.fichas.filter(f => f.itens.some(it=>it.insumoId===insumoId));
+    if(fichasAfetadas.length){
+      const descricaoVariacao = variacaoPct==null
+        ? `O custo do insumo "${insumo.nome}" mudou.`
+        : `O insumo "${insumo.nome}" teve variação de ${variacaoPct>=0?'+':''}${variacaoPct.toFixed(1)}%.`;
+      this.addNotificacao({
+        tipo: 'insumo',
+        mensagem: `${descricaoVariacao} ${fichasAfetadas.length} produto(s) utilizam este insumo. Revise os custos e preços de venda.`,
+        relacionadoInsumoId: insumoId,
+        relacionadoFichaIds: fichasAfetadas.map(f=>f.id)
+      });
+      fichasAfetadas.forEach(f=>{
+        f.avisoCustoAlterado = true;
+        _persistir(_sb().from('fichas_tecnicas').update({aviso_custo_alterado:true}).eq('id', f.id), `aviso na ficha "${f.nome}"`);
+      });
+    }
+
+    const preparosAfetados = this._state.insumos.filter(i =>
+      i.tipoOrigem==='preparado' && i.id!==insumoId && (i.itensPreparo||[]).some(it=>it.insumoBaseId===insumoId)
+    );
+    preparosAfetados.forEach(preparo => this._recalcularCustoPreparo(preparo.id, visitados));
+  },
+
+  /**
+   * Transforma uma ficha técnica (produto) já cadastrada num insumo
+   * PREPARADO — para o caso (pedido da usuária) de um preparo interno
+   * (ex: "Massa pronta de salgado", que rende várias porções e não é
+   * vendido direto) ter sido cadastrado por engano como se fosse um
+   * produto. Mantém a mesma receita (mesmos insumos e quantidades);
+   * pede o rendimento total, que uma ficha técnica não tem. Bloqueada
+   * nas mesmas condições de excluirFicha (produto já vendido não pode
+   * "desaparecer" da lista de Produtos) — converter é, no fim das
+   * contas, uma forma de remover a ficha técnica.
+   */
+  converterFichaEmInsumoPreparado(fichaId, dados){
+    const ficha = this.getFicha(fichaId);
+    if(!ficha) return { erro: 'Produto não encontrado.' };
+    const emUso = this._state.vendas.some(v=>v.itens.some(it=>it.fichaId===fichaId));
+    if(emUso) return { erro: 'Este produto já foi vendido (existe em uma ou mais vendas registradas) e não pode ser convertido, para não perder o histórico.' };
+    if(!dados || !dados.qtdRendimento || dados.qtdRendimento<=0) return { erro: 'Informe o rendimento total da receita (quanto ela produz).' };
+
+    const custosAdicionaisSoma = Object.values(ficha.custosAdicionais||{}).reduce((s,v)=>s+(Number(v)||0),0);
+
+    const novoInsumo = this.addInsumo({
+      nome: ficha.nome,
+      categoria: ficha.categoria,
+      tipoOrigem: 'preparado',
+      unidadeCompra: dados.unidadeRendimento,
+      qtdComprada: dados.qtdRendimento
+    });
+    (ficha.itens||[]).forEach(item=>{
+      this.addItemPreparo(novoInsumo.id, { insumoBaseId: item.insumoId, qtdUtilizada: item.qtdUtilizada, unidadeUso: item.unidadeUso });
+    });
+    this.removeFicha(fichaId);
+
+    return { ok:true, insumo: novoInsumo, custosAdicionaisIgnorados: custosAdicionaisSoma>0 ? custosAdicionaisSoma : 0 };
   },
 
   /* ---------------- FICHAS TÉCNICAS ---------------- */

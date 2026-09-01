@@ -59,7 +59,9 @@ const path = require('path');
     document.getElementById('appShell').style.display = 'flex';
     App.wireStaticUI();
     App.montarMenu();
-    window._filtroVendas = { mes:8, ano:2026 };
+    // Nota: a tela de Vendas foi fundida em Entradas (Ajuste 7) — o filtro de
+    // mês/ano usado por ela hoje é "_filtroEntradas", não "_filtroVendas".
+    window._filtroEntradas = { mes:8, ano:2026 };
   });
 
   const checks = [];

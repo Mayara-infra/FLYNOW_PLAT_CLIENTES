@@ -88,6 +88,27 @@ const Calc = {
   },
 
   /**
+   * Calcula o custo total de um insumo PREPARADO (sub-receita/preparo
+   * interno, ex: "Massa pronta de salgado", "Frango cozido desfiado"),
+   * somando o custo de cada ingrediente da receita — mesma lógica de
+   * calcularCustoFicha, reaproveitando calcularItemFicha item a item.
+   * Diferente de uma ficha técnica, um preparo não tem "custos
+   * adicionais" próprios (embalagem/frete/taxas) — esses custos, se
+   * existirem, entram no produto final que usa o preparo, não aqui.
+   * Também recalcula "ao vivo": se o preço de um ingrediente mudar, o
+   * custo do preparo muda junto, sem precisar salvar nada de novo.
+   */
+  calcularCustoPreparo(itensPreparo, insumosPorId){
+    const itens = (itensPreparo||[]).map(item=>{
+      const insumo = insumosPorId[item.insumoBaseId];
+      const r = this.calcularItemFicha({qtdUtilizada:item.qtdUtilizada, unidadeUso:item.unidadeUso}, insumo);
+      return { item, insumo, custo: r.custo, erro: r.erro, compativel: r.compativel };
+    });
+    const custoTotal = itens.reduce((soma,i)=>soma + (i.custo||0), 0);
+    return { itens, custoTotal };
+  },
+
+  /**
    * Calcula o custo total de uma ficha técnica (produto), somando todos os
    * insumos + custos adicionais. Sempre recalcula "ao vivo" a partir do
    * preço ATUAL de cada insumo na base — é assim que a atualização de

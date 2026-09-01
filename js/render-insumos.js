@@ -40,14 +40,15 @@ function renderListaInsumos(){
           const custo = Calc.custoPorUnidadeCompra(i);
           const emUso = state.fichas.some(f=>f.itens.some(it=>it.insumoId===i.id));
           const estoqueBaixo = i.estoqueQtd!=null && i.estoqueMinimo!=null && i.estoqueQtd<=i.estoqueMinimo;
+          const ehPreparado = i.tipoOrigem==='preparado';
           return `
           <tr>
-            <td data-label="Nome"><b>${escapeHtml(i.nome)}</b></td>
+            <td data-label="Nome"><b>${escapeHtml(i.nome)}</b> ${ehPreparado?'<span class="badge badge-neutro" title="Preparo interno — receita própria feita por vocês, não é comprado pronto">🔁 Preparado</span>':''}</td>
             <td data-label="Categoria"><span class="badge badge-neutro">${escapeHtml(i.categoria)}</span></td>
-            <td data-label="Compra">${fmtNum(i.qtdComprada,3)} ${i.unidadeCompra} por ${fmtBRL(i.valorPago)}</td>
+            <td data-label="Compra">${ehPreparado ? `rende ${fmtNum(i.qtdComprada,3)} ${i.unidadeCompra}` : `${fmtNum(i.qtdComprada,3)} ${i.unidadeCompra} por ${fmtBRL(i.valorPago)}`}</td>
             <td data-label="Custo unitário" class="num"><b>${fmtBRL(custo)}</b> /${i.unidadeCompra}</td>
             <td data-label="Estoque" class="num">${i.estoqueQtd!=null ? `${fmtNum(i.estoqueQtd,i.estoqueQtd%1?2:0)} ${estoqueBaixo?'<span class=\"badge badge-alerta\" title=\"No estoque mínimo ou abaixo\">baixo</span>':''}` : '<span class="small-muted">não controlado</span>'}</td>
-            <td data-label="Fornecedor">${escapeHtml(i.fornecedor)||'—'}</td>
+            <td data-label="Fornecedor">${ehPreparado ? '<span class="small-muted">—</span>' : (escapeHtml(i.fornecedor)||'—')}</td>
             <td data-label="Ações" style="text-align:right;white-space:nowrap;">
               <button class="btn-icon" title="Histórico de preços" onclick="abrirHistoricoInsumo('${i.id}')">📈</button>
               <button class="btn-icon" title="Editar" onclick="abrirFormInsumo('${i.id}')">✏️</button>
@@ -64,11 +65,38 @@ function renderListaInsumos(){
 
 function abrirFormInsumo(id){
   const insumo = id ? Store.getInsumo(id) : null;
+  const ehPreparado = insumo ? insumo.tipoOrigem==='preparado' : null; // null = ainda não escolhido (novo insumo)
+  const state = Store.get();
+  // Ingredientes que NÃO podem ser escolhidos na receita deste preparo: o
+  // próprio insumo (não pode se referenciar) e qualquer outro preparado que
+  // já usa este insumo como ingrediente direto (evita criar um ciclo de 1
+  // nível na hora — o Store também protege contra ciclos mais profundos).
+  const idsExcluidosPreparo = insumo ? new Set([
+    insumo.id,
+    ...state.insumos.filter(i=>i.tipoOrigem==='preparado' && (i.itensPreparo||[]).some(it=>it.insumoBaseId===insumo.id)).map(i=>i.id)
+  ]) : new Set();
+  const ingredientesDisponiveis = state.insumos.filter(i=>!idsExcluidosPreparo.has(i.id));
+
   const html = `
     <button class="modal-close" onclick="Modal.closeCustom()">×</button>
     <h3>${insumo ? 'Editar insumo' : 'Novo insumo'}</h3>
     <p class="small-muted">Informe quanto você comprou e quanto pagou. O sistema calcula o custo por unidade automaticamente.</p>
     <div class="form-grid">
+      ${insumo ? `
+      <div class="field" style="grid-column:1/-1;">
+        <label>Tipo de origem</label>
+        <p style="margin:4px 0;">${ehPreparado ? '<span class="badge badge-neutro">🔁 Preparo interno (receita própria)</span>' : '<span class="badge badge-neutro">🛒 Comprado pronto</span>'}</p>
+      </div>
+      ` : `
+      <div class="field" style="grid-column:1/-1;">
+        <label>Tipo de origem</label>
+        <select id="fi_tipoOrigem" onchange="_fiToggleTipoOrigem()">
+          <option value="comprado">🛒 Comprado pronto (você compra de um fornecedor)</option>
+          <option value="preparado">🔁 Preparo interno (uma receita/sub-receita feita por vocês — ex: massa, molho, frango desfiado)</option>
+        </select>
+        <span class="help">Depois de criado, o tipo não pode ser alterado.</span>
+      </div>
+      `}
       <div class="field" style="grid-column:1/-1;">
         <label>Nome do insumo <span class="req">*</span></label>
         <input type="text" id="fi_nome" value="${insumo?escapeHtml(insumo.nome):''}" placeholder="Ex: Farinha de trigo">
@@ -79,25 +107,25 @@ function abrirFormInsumo(id){
         <input type="text" id="fi_categoria" list="listaCategorias" value="${insumo?escapeHtml(insumo.categoria):'Alimentos'}">
         <datalist id="listaCategorias">${CATEGORIAS_INSUMO.map(c=>`<option value="${c}">`).join('')}</datalist>
       </div>
-      <div class="field">
+      <div class="field" id="fi_campo_fornecedor" style="${ehPreparado?'display:none;':''}">
         <label>Fornecedor</label>
         <input type="text" id="fi_fornecedor" value="${insumo?escapeHtml(insumo.fornecedor):''}" placeholder="Opcional">
       </div>
       <div class="field">
-        <label>Quantidade comprada <span class="req">*</span></label>
+        <label id="fi_lbl_qtd">${ehPreparado ? 'Quantidade que a receita rende' : 'Quantidade comprada'} <span class="req">*</span></label>
         <input type="number" min="0" step="0.001" id="fi_qtd" value="${insumo?insumo.qtdComprada:''}" placeholder="Ex: 1">
         <span class="error-msg">Informe uma quantidade maior que zero.</span>
       </div>
       <div class="field">
-        <label>Unidade de compra</label>
+        <label id="fi_lbl_unidade">${ehPreparado ? 'Unidade de rendimento' : 'Unidade de compra'}</label>
         <select id="fi_unidade">${Calc.UNIDADES_DISPONIVEIS.map(u=>`<option value="${u.valor}" ${insumo&&insumo.unidadeCompra===u.valor?'selected':''}>${u.label}</option>`).join('')}</select>
       </div>
-      <div class="field">
+      <div class="field" id="fi_campo_valor" style="${ehPreparado?'display:none;':''}">
         <label>Valor total pago <span class="req">*</span></label>
         <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="fi_valor" value="${insumo?insumo.valorPago:''}" placeholder="0,00"></div>
         <span class="error-msg">Informe um valor pago maior que zero.</span>
       </div>
-      <div class="field">
+      <div class="field" id="fi_campo_data" style="${ehPreparado?'display:none;':''}">
         <label>Data da compra</label>
         <input type="date" id="fi_data" value="${insumo&&insumo.dataCompra?insumo.dataCompra.substring(0,10):''}">
       </div>
@@ -122,15 +150,55 @@ function abrirFormInsumo(id){
       </div>
     </div>
     <div class="note-box" id="fi_preview" style="margin-top:6px;">Preencha quantidade e valor para ver o custo calculado.</div>
+    ${insumo && ehPreparado ? `
+    <div class="card-header" style="margin-top:14px;"><h2 style="font-size:14px;">Receita deste preparo</h2></div>
+    <p class="small-muted" style="margin-top:-6px;">Receita que rende ${fmtNum(insumo.qtdComprada,3)} ${escapeHtml(insumo.unidadeCompra)}. O custo deste insumo é a soma dos ingredientes abaixo dividida pelo rendimento — recalculado sozinho sempre que um ingrediente mudar de preço.</p>
+    <div id="fi_listaPreparo">${_htmlListaItensPreparo(insumo)}</div>
+    ${ingredientesDisponiveis.length===0 ? `
+    <p class="small-muted" style="margin-top:8px;">Cadastre outros insumos primeiro para poder usá-los como ingredientes aqui.</p>
+    ` : `
+    <div class="card-header" style="margin-top:10px;"><h2 style="font-size:13px;">Adicionar ingrediente</h2></div>
+    <div class="form-grid single">
+      <div class="field">
+        <label>Ingrediente</label>
+        <input type="text" id="pi_busca" placeholder="Buscar insumo..." oninput="_piFiltrarSelect()">
+        <select id="pi_insumo" size="5" onchange="_piAtualizarUnidades('${insumo.id}')">
+          ${ingredientesDisponiveis.map(i=>`<option value="${i.id}" data-nome="${escapeHtml(i.nome.toLowerCase())}">${escapeHtml(i.nome)} — ${fmtBRL(Calc.custoPorUnidadeCompra(i))}/${i.unidadeCompra}</option>`).join('')}
+        </select>
+      </div>
+      <div class="field">
+        <label>Quantidade usada</label>
+        <div style="display:flex;gap:8px;">
+          <input type="number" min="0" step="0.001" id="pi_qtd" placeholder="Ex: 500" style="flex:1;">
+          <select id="pi_unidade" style="width:110px;"></select>
+        </div>
+        <span class="help" id="pi_help">Selecione um ingrediente para ver as unidades disponíveis.</span>
+      </div>
+    </div>
+    <div class="note-box" id="pi_preview">Selecione um ingrediente e informe a quantidade.</div>
+    <div class="actions" style="margin-top:8px;"><button class="btn btn-secondary btn-sm" onclick="_piConfirmarAdicionar('${insumo.id}')">+ Adicionar ingrediente</button></div>
+    `}
+    ` : ''}
+    ${!insumo ? `<div class="note-box info" id="fi_novoPreparadoNota" style="margin-top:6px;display:none;">Depois de salvar, esta mesma tela reabre para você adicionar os ingredientes da receita.</div>` : ''}
     <div class="modal-actions">
       <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
       <button class="btn btn-primary" onclick="salvarInsumo(${insumo?`'${insumo.id}'`:'null'})">Salvar insumo</button>
     </div>
   `;
   Modal.openCustom(html);
+
   const atualizarPreview = ()=>{
-    const qtd = numInput('fi_qtd'), valor = numInput('fi_valor'), un = document.getElementById('fi_unidade').value;
+    const tipoAtual = insumo ? insumo.tipoOrigem : (document.getElementById('fi_tipoOrigem') ? document.getElementById('fi_tipoOrigem').value : 'comprado');
+    const un = document.getElementById('fi_unidade').value;
     const box = document.getElementById('fi_preview');
+    if(tipoAtual==='preparado'){
+      box.className = 'note-box';
+      box.textContent = insumo
+        ? `Custo por ${un}: ${fmtBRL(Calc.custoPorUnidadeCompra(insumo))} (calculado automaticamente pela soma dos ingredientes da receita, veja abaixo).`
+        : 'Depois de criar, adicione os ingredientes da receita — o custo é calculado automaticamente.';
+      return;
+    }
+    const qtd = numInput('fi_qtd'), valor = numInput('fi_valor');
     if(qtd>0){
       box.className = 'note-box';
       box.textContent = `Custo por unidade: ${fmtBRL(valor/qtd)} / ${un}`;
@@ -139,19 +207,131 @@ function abrirFormInsumo(id){
       box.textContent = 'Preencha quantidade e valor para ver o custo calculado.';
     }
   };
-  ['fi_qtd','fi_valor','fi_unidade'].forEach(id=>document.getElementById(id).addEventListener('input', atualizarPreview));
+  ['fi_qtd','fi_valor','fi_unidade'].forEach(elId=>{
+    const el = document.getElementById(elId);
+    if(el) el.addEventListener('input', atualizarPreview);
+  });
   document.getElementById('fi_unidade').addEventListener('change', atualizarPreview);
   atualizarPreview();
+
+  if(insumo && ehPreparado && ingredientesDisponiveis.length>0){
+    _piAtualizarUnidades(insumo.id);
+    document.getElementById('pi_qtd').addEventListener('input', _piAtualizarPreview);
+    document.getElementById('pi_unidade').addEventListener('change', _piAtualizarPreview);
+  }
+}
+
+/** Mostra/esconde os campos de compra (fornecedor/valor/data) e troca os
+ * rótulos de quantidade/unidade conforme o tipo de origem escolhido — só
+ * roda no formulário de um insumo NOVO (o tipo não é editável depois). */
+function _fiToggleTipoOrigem(){
+  const tipo = document.getElementById('fi_tipoOrigem').value;
+  const preparado = tipo === 'preparado';
+  document.getElementById('fi_campo_fornecedor').style.display = preparado ? 'none' : '';
+  document.getElementById('fi_campo_valor').style.display = preparado ? 'none' : '';
+  document.getElementById('fi_campo_data').style.display = preparado ? 'none' : '';
+  document.getElementById('fi_lbl_qtd').innerHTML = (preparado ? 'Quantidade que a receita rende' : 'Quantidade comprada') + ' <span class="req">*</span>';
+  document.getElementById('fi_lbl_unidade').textContent = preparado ? 'Unidade de rendimento' : 'Unidade de compra';
+  const nota = document.getElementById('fi_novoPreparadoNota');
+  if(nota) nota.style.display = preparado ? '' : 'none';
+  const box = document.getElementById('fi_preview');
+  if(preparado){
+    box.className = 'note-box';
+    box.textContent = 'Depois de criar, adicione os ingredientes da receita — o custo é calculado automaticamente.';
+  } else {
+    const qtd = numInput('fi_qtd'), valor = numInput('fi_valor'), un = document.getElementById('fi_unidade').value;
+    box.className = 'note-box';
+    box.textContent = qtd>0 ? `Custo por unidade: ${fmtBRL(valor/qtd)} / ${un}` : 'Preencha quantidade e valor para ver o custo calculado.';
+  }
+}
+
+/** HTML da lista de ingredientes já adicionados à receita de um insumo preparado. */
+function _htmlListaItensPreparo(insumo){
+  const state = Store.get();
+  const insumosPorId = Object.fromEntries(state.insumos.map(i=>[i.id,i]));
+  const { itens } = Calc.calcularCustoPreparo(insumo.itensPreparo, insumosPorId);
+  if(itens.length===0) return '<p class="small-muted">Nenhum ingrediente adicionado ainda.</p>';
+  return `
+    <div class="item-row header"><div>Ingrediente</div><div>Quantidade</div><div class="num">Custo</div><div></div><div></div></div>
+    ${itens.map(({item, insumo:ing, custo, erro, compativel})=>`
+      <div class="item-row">
+        <div>${ing?escapeHtml(ing.nome):'<span style="color:var(--erro)">Insumo removido</span>'}</div>
+        <div>${fmtNum(item.qtdUtilizada,3)} ${item.unidadeUso}</div>
+        <div class="num">${erro?'—':fmtBRL(custo)}</div>
+        <div>${!compativel?'<span class="badge badge-alerta" title="Unidades incompatíveis, verifique">⚠ unidade</span>':''}</div>
+        <div style="text-align:right;"><button class="btn-icon" onclick="_piRemoverItem('${insumo.id}','${item.id}')">🗑️</button></div>
+      </div>
+    `).join('')}
+  `;
+}
+
+function _piFiltrarSelect(){
+  const termo = txtInput('pi_busca').toLowerCase();
+  document.querySelectorAll('#pi_insumo option').forEach(op=>{
+    op.style.display = op.dataset.nome.includes(termo) ? '' : 'none';
+  });
+}
+
+function _piAtualizarUnidades(insumoPreparadoId){
+  const state = Store.get();
+  const select = document.getElementById('pi_insumo');
+  const ingrediente = state.insumos.find(i=>i.id===select.value);
+  if(!ingrediente) return;
+  const familia = Calc.FAMILIAS_UNIDADE[ingrediente.unidadeCompra];
+  const opcoes = familia==='fechada'
+    ? [ingrediente.unidadeCompra]
+    : Calc.UNIDADES_DISPONIVEIS.map(u=>u.valor).filter(u=>Calc.FAMILIAS_UNIDADE[u]===familia);
+  const selUnidade = document.getElementById('pi_unidade');
+  selUnidade.innerHTML = opcoes.map(u=>`<option value="${u}">${u}</option>`).join('');
+  document.getElementById('pi_help').textContent = familia==='fechada'
+    ? `Este ingrediente foi comprado em "${ingrediente.unidadeCompra}" — use a mesma unidade aqui.`
+    : `Você pode usar qualquer unidade de ${familia==='peso'?'peso':familia==='volume'?'volume':'contagem'} — a conversão é automática.`;
+  _piAtualizarPreview();
+}
+
+function _piAtualizarPreview(){
+  const state = Store.get();
+  const ingrediente = state.insumos.find(i=>i.id===document.getElementById('pi_insumo').value);
+  const qtd = numInput('pi_qtd');
+  const unidadeUso = document.getElementById('pi_unidade').value;
+  const box = document.getElementById('pi_preview');
+  if(!ingrediente || qtd<=0){ box.textContent = 'Selecione um ingrediente e informe a quantidade.'; return; }
+  const r = Calc.calcularItemFicha({qtdUtilizada:qtd, unidadeUso}, ingrediente);
+  box.textContent = `Custo calculado: ${fmtBRL(r.custo)}`;
+}
+
+function _piConfirmarAdicionar(insumoPreparadoId){
+  const insumoBaseId = document.getElementById('pi_insumo').value;
+  const qtd = numInput('pi_qtd');
+  const unidadeUso = document.getElementById('pi_unidade').value;
+  if(!insumoBaseId || qtd<=0){ showToast('Selecione um ingrediente e informe uma quantidade maior que zero.', 'erro'); return; }
+  Store.addItemPreparo(insumoPreparadoId, { insumoBaseId, qtdUtilizada: qtd, unidadeUso });
+  showToast('Ingrediente adicionado à receita.');
+  // Reabre o mesmo modal (já atualizado) em vez de fechar — mesmo padrão de
+  // "sempre propagar" usado no restante do app: o usuário costuma adicionar
+  // vários ingredientes seguidos, e fechar a cada um seria mais cliques.
+  abrirFormInsumo(insumoPreparadoId);
+}
+
+function _piRemoverItem(insumoPreparadoId, itemId){
+  Store.removeItemPreparo(insumoPreparadoId, itemId);
+  abrirFormInsumo(insumoPreparadoId);
 }
 
 function salvarInsumo(id){
+  const insumoExistente = id ? Store.getInsumo(id) : null;
+  // O tipo não é editável depois de criado — para edição, vem do próprio
+  // insumo; para um insumo novo, vem do seletor "Tipo de origem".
+  const tipoOrigem = insumoExistente ? insumoExistente.tipoOrigem : (document.getElementById('fi_tipoOrigem') ? document.getElementById('fi_tipoOrigem').value : 'comprado');
+  const ehPreparado = tipoOrigem==='preparado';
+
   const nome = txtInput('fi_nome');
   const qtd = numInput('fi_qtd');
-  const valor = numInput('fi_valor');
+  const valor = ehPreparado ? null : numInput('fi_valor');
   let ok = true;
   setErro('fi_nome', !nome); if(!nome) ok=false;
   setErro('fi_qtd', qtd<=0); if(qtd<=0) ok=false;
-  setErro('fi_valor', valor<=0); if(valor<=0) ok=false;
+  if(!ehPreparado){ setErro('fi_valor', valor<=0); if(valor<=0) ok=false; }
   if(!ok){ showToast('Verifique os campos destacados.', 'erro'); return; }
 
   const estoqueQtd = document.getElementById('fi_estoqueQtd').value;
@@ -160,26 +340,44 @@ function salvarInsumo(id){
   const dados = {
     nome,
     categoria: txtInput('fi_categoria') || 'Outros',
-    fornecedor: txtInput('fi_fornecedor'),
     qtdComprada: qtd,
     unidadeCompra: document.getElementById('fi_unidade').value,
-    valorPago: valor,
-    dataCompra: document.getElementById('fi_data').value || null,
     observacoes: txtInput('fi_obs'),
     estoqueQtd: estoqueQtd==='' ? null : parseFloat(estoqueQtd),
     estoqueMinimo: estoqueMinimo==='' ? null : parseFloat(estoqueMinimo),
     estoqueMaximo: estoqueMaximo==='' ? null : parseFloat(estoqueMaximo)
   };
+  // Fornecedor/valor pago/data da compra só existem para "comprado" — num
+  // preparado eles não fazem sentido (valorPago é sempre calculado a partir
+  // dos ingredientes, nunca digitado) e, na EDIÇÃO, nem podem entrar em
+  // "dados" aqui: updateInsumo faz Object.assign direto, então incluir
+  // valorPago sobrescreveria o custo calculado automaticamente.
+  if(!ehPreparado){
+    dados.fornecedor = txtInput('fi_fornecedor');
+    dados.valorPago = valor;
+    dados.dataCompra = document.getElementById('fi_data').value || null;
+  }
 
   if(id){
     Store.updateInsumo(id, dados);
     showToast('Insumo atualizado.');
+    Modal.closeCustom();
+    App.rerender();
   } else {
-    Store.addInsumo(dados);
-    showToast('Insumo cadastrado.');
+    dados.tipoOrigem = tipoOrigem;
+    const novo = Store.addInsumo(dados);
+    App.rerender();
+    if(ehPreparado){
+      // Preparo novo: reabre o mesmo modal, já no novo insumo, para o
+      // usuário adicionar os ingredientes da receita sem precisar reabrir
+      // manualmente pela lista.
+      showToast('Insumo cadastrado. Agora adicione os ingredientes da receita.');
+      abrirFormInsumo(novo.id);
+    } else {
+      showToast('Insumo cadastrado.');
+      Modal.closeCustom();
+    }
   }
-  Modal.closeCustom();
-  App.rerender();
 }
 
 function setErro(id, hasError){

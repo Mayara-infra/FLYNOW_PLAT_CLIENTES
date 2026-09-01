@@ -86,6 +86,12 @@ const path = require('path');
     document.getElementById('appShell').style.display = 'flex';
     App.wireStaticUI();
     App.montarMenu();
+    // As entradas/saídas de teste acima são de agosto/2026 — sem isto, as
+    // telas de Entradas/Saídas usam o mês ATUAL de verdade como filtro
+    // padrão e, fora de agosto, mostrariam a lista vazia (o teste ficaria
+    // dependente da data real do dia em que rodar).
+    window._filtroEntradas = { mes:8, ano:2026 };
+    window._filtroSaidas = { mes:8, ano:2026 };
   });
 
   const checks = [];

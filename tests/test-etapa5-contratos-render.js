@@ -115,6 +115,11 @@ const path = require('path');
   check('Modal de parcelas mostra as 2 parcelas', await page.evaluate(() => document.querySelectorAll('#modalGeralBox .data-table tbody tr').length === 2));
 
   const parcela1Id = await page.evaluate((id) => Store.getContrato(id).parcelas[0].id, contratoId);
+  // O campo de data de recebimento vem preenchido com o dia de HOJE por padrão
+  // (o usuário pode trocar). Fixamos aqui num dia de agosto/2026 para a Entrada
+  // gerada cair dentro do window._filtroEntradas={mes:8,ano:2026} usado acima,
+  // independente de em que mês real este teste for executado.
+  await page.evaluate((pId) => { document.getElementById('dataRecebParcela_'+pId).value = '2026-08-15'; }, parcela1Id);
   await page.evaluate(({cId,pId}) => { confirmarRecebimentoParcela(cId, pId); }, {cId:contratoId, pId:parcela1Id});
   await page.waitForTimeout(200);
   check('Marcar parcela como recebida muda o status da parcela', await page.evaluate((id) => Store.getContrato(id).parcelas.find(p=>p.numero===1).status==='pago', contratoId));
