@@ -25,7 +25,10 @@ function renderSaidas(root){
         <label>Ano</label>
         <input type="number" id="sai_filtroAno" value="${ano}" onchange="mudarFiltroSaidas()">
       </div>
-      <div class="actions"><button class="btn btn-primary" onclick="abrirFormSaida()">+ Nova saída</button></div>
+      <div class="actions" style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-primary" onclick="abrirFormSaida()">+ Nova saída</button>
+        <button class="btn btn-secondary" onclick="abrirImportarFluxoCaixa()" title="Importar um relatório de entradas/saídas de outro sistema (PDF, Excel ou CSV)">⬆️ Importar relatório</button>
+      </div>
     </div>
 
     <div class="kpi-tile ${total>0?'warn':''}" style="max-width:320px;margin-bottom:16px;"><div class="lbl">Total de saídas no período</div><div class="val">${fmtBRL(total)}</div></div>

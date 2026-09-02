@@ -1,0 +1,493 @@
+/* =====================================================================
+   FLYNOW GESTÃO — Importação de relatório de Fluxo de Caixa (Entradas/Saídas)
+   ---------------------------------------------------------------------
+   Pedido da usuária: "eu quero que algum botão no sistema de fluxo de
+   caixa onde eu posso colocar o relatorio de entradas e saidas (que
+   pode ser de outro sistema) e cadastrar automaticamente no nosso
+   sistema, com todos os dados". Ela mandou um relatório real (PDF de
+   vendas de outro sistema/POS usado pela Donana) e confirmou, quando
+   perguntada:
+     - Formatos aceitos: PDF, Excel e CSV.
+     - Cada linha: analisar se é entrada ou saída (não assumir um tipo
+       fixo pro arquivo inteiro), e cliente não identificado vira o
+       texto "(não informado)".
+     - Duplicidade: detectar pelo ID da linha e pular os repetidos.
+     - O sistema de origem distingue Venda(entrada) e Saída.
+
+   Decisão de projeto (avisada a ela na entrega): cada linha do
+   relatório vira um lançamento financeiro simples (Entrada ou Saída),
+   não uma "Venda" com produto — porque o relatório de origem não traz
+   o detalhamento de itens/produto por linha, e inventar um produto pra
+   encaixar seria arriscar dado que a usuária não confirmou (mesmo
+   princípio de "nunca inventar/adulterar dado financeiro" já usado no
+   resto do sistema — ver README, seção 17.4).
+
+   FORMATOS SUPORTADOS:
+     - PDF: por enquanto só o layout "Relatório de Vendas" já validado
+       com um arquivo real da usuária (colunas ID, Data, Hora, Cliente,
+       Forma de pagamento, Total, Itens, Status — extraído via pdf.js
+       agrupando o texto por linha/coordenada Y). Layout diferente é
+       recusado com uma mensagem clara pedindo um exemplo, em vez de
+       tentar adivinhar e arriscar importar valor errado.
+     - Excel/CSV: qualquer planilha, com uma tela de mapeamento de
+       colunas (mesmo padrão de js/import-produtos.js) — a usuária
+       confere/ajusta qual coluna é qual antes de importar.
+
+   FLUXO (dentro do mesmo modal):
+     1. Upload — escolhe o arquivo (PDF já vai direto pra conferência;
+        Excel/CSV passa pelo mapeamento de colunas primeiro).
+     2. Mapeamento (só Excel/CSV) — confere qual coluna é Data, Valor,
+        Tipo, Forma de pagamento, Cliente/Fornecedor, Descrição, Status
+        e Referência/ID externo.
+     3. Conferência — uma linha por lançamento, com Tipo (Entrada/Saída)
+        editável, uma caixinha "Importar" (desmarcada em linhas já
+        importadas antes ou com status diferente de "Paga"/concluída) e
+        um selo comparando o total lido no arquivo (quando o PDF traz
+        essa informação) com a soma das linhas encontradas.
+     4. Resultado — quantas entradas/saídas entraram, quantas foram
+        puladas por duplicidade, quantas ficaram de fora por não
+        estarem marcadas, e quantas linhas deram erro.
+
+   Cada linha marcada passa por Store.importarLancamentosFluxoCaixa,
+   que usa addEntrada/addSaida — as mesmas funções do cadastro manual —
+   então nenhuma regra de negócio é duplicada aqui.
+   ===================================================================== */
+
+/** Campos que sabemos preencher a partir de uma planilha de fluxo de caixa. */
+const CAMPOS_IMPORTACAO_FLUXOCAIXA = [
+  { campo:'data', label:'Data', obrigatorio:true, keywords:['data'] },
+  { campo:'valor', label:'Valor', obrigatorio:true, keywords:['valor total','total','valor'] },
+  { campo:'tipo', label:'Tipo (Entrada/Saída)', keywords:['tipo de lancamento','tipo lancamento','tipo'] },
+  { campo:'formaPagamento', label:'Forma de pagamento', keywords:['forma de pagamento','forma pagamento','pagamento'] },
+  { campo:'nome', label:'Cliente / Fornecedor', keywords:['cliente','fornecedor','nome'] },
+  { campo:'descricao', label:'Descrição', keywords:['descricao','item','itens','observacao','obs'] },
+  { campo:'status', label:'Status', keywords:['status','situacao'] },
+  { campo:'referenciaExterna', label:'ID / Referência externa', keywords:['id externo','referencia','codigo','id'] }
+];
+
+/** Tenta adivinhar, pra cada campo nosso, qual coluna da planilha corresponde. */
+function _sugerirMapeamentoFluxoCaixa(headers){
+  const normalizados = headers.map(_normalizarTextoImportacao);
+  const usados = new Set();
+  const mapeamento = {};
+  CAMPOS_IMPORTACAO_FLUXOCAIXA.forEach(({campo, keywords})=>{
+    let melhorIdx = -1;
+    for(const kw of keywords){
+      const idx = normalizados.findIndex((h,i)=> !usados.has(i) && h.includes(kw));
+      if(idx!==-1){ melhorIdx = idx; break; }
+    }
+    mapeamento[campo] = melhorIdx;
+    if(melhorIdx!==-1) usados.add(melhorIdx);
+  });
+  return mapeamento;
+}
+
+/** Interpreta o texto de uma coluna "Tipo" — null quando não dá pra saber (usa o padrão escolhido). */
+function _classificarTipoFluxoCaixa(valor){
+  const s = _normalizarTextoImportacao(valor);
+  if(!s) return null;
+  if(s.includes('saida') || s.includes('despesa') || s.includes('pagamento')) return 'saida';
+  if(s.includes('venda') || s.includes('entrada') || s.includes('receb')) return 'entrada';
+  return null;
+}
+
+/** Converte data de célula de planilha (Date, "dd/mm/yyyy", "yyyy-mm-dd" ou serial do Excel) pra "yyyy-mm-dd", ou null. */
+function _parseDataFluxoCaixa(valor){
+  if(valor==null || valor==='') return null;
+  if(valor instanceof Date && !isNaN(valor)) return valor.toISOString().substring(0,10);
+  const s = String(valor).trim();
+  let m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  if(m) return `${m[3]}-${m[2]}-${m[1]}`;
+  m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if(m) return `${m[1]}-${m[2]}-${m[3]}`;
+  const n = Number(s);
+  if(!isNaN(n) && n>20000 && n<80000){
+    const d = new Date(Math.round((n-25569)*86400*1000));
+    if(!isNaN(d)) return d.toISOString().substring(0,10);
+  }
+  return null;
+}
+
+function _dataBrParaIso(s){
+  const m = String(s||'').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : null;
+}
+
+/**
+ * Extrai as linhas de um PDF no layout "Relatório de Vendas" já validado
+ * (ID, Data, Hora, Cliente, Forma de pagamento, Total, Itens, Status).
+ * Usa pdf.js pra pegar cada pedaço de texto com sua posição (x,y), agrupa
+ * por linha (mesma altura Y) e junta em ordem da esquerda pra direita —
+ * porque o PDF não guarda "linhas de tabela", só texto solto posicionado.
+ * Se nenhuma linha bater com o formato esperado, avisa que o layout não
+ * foi reconhecido em vez de arriscar importar algo errado.
+ */
+async function _extrairLinhasPdfRelatorio(arrayBuffer){
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js?v=28';
+  const doc = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+  const rowRegex = /^(\d+)\s+(\d{2}\/\d{2}\/\d{4})\s+(\d{2}:\d{2})\s+(.+?)\s+(Dinheiro|PIX|Cart[aã]o de D[eé]bito|Cart[aã]o de Cr[eé]dito|Boleto|Transfer[eê]ncia|Fiado)\s+R\$\s*([\d.,]+)\s+(\d+)\s+(\w+)\s*$/;
+
+  const linhas = [];
+  let declaredTotal = null;
+  let tituloTexto = '';
+
+  for(let p=1; p<=doc.numPages; p++){
+    const pg = await doc.getPage(p);
+    const content = await pg.getTextContent();
+    const items = content.items
+      .map(it => ({ str: it.str, x: it.transform[4], y: it.transform[5] }))
+      .filter(it => it.str.trim() !== '');
+    if(p===1) tituloTexto = items.map(i=>i.str).join(' ');
+
+    const porY = {};
+    items.forEach(it=>{
+      const chave = Math.round(it.y*2)/2; // agrupa em blocos de 0.5, tolera pequenas variações de posição
+      (porY[chave] ||= []).push(it);
+    });
+    Object.keys(porY).map(Number).sort((a,b)=>b-a).forEach(y=>{
+      const linhaItens = porY[y].sort((a,b)=>a.x-b.x);
+      const texto = linhaItens.map(i=>i.str).join(' ').replace(/\s+/g,' ').trim();
+      const m = texto.match(rowRegex);
+      if(m){
+        const clienteBruto = m[4].trim();
+        const nome = (!clienteBruto || /^n\.?i\.?$/i.test(clienteBruto)) ? '(não informado)' : clienteBruto;
+        linhas.push({
+          referenciaExterna: m[1],
+          data: _dataBrParaIso(m[2]),
+          horaDisplay: m[3],
+          nome,
+          formaPagamento: m[5],
+          valor: _parseNumeroImportado(m[6]),
+          status: m[8],
+          tipo: 'entrada', // ajustado logo abaixo, conforme o título do relatório
+          descricao: ''
+        });
+      }else{
+        const tm = texto.match(/Total em Vendas:\s*R\$\s*([\d.,]+)/);
+        if(tm) declaredTotal = _parseNumeroImportado(tm[1]);
+      }
+    });
+  }
+
+  const formatoReconhecido = linhas.length > 0;
+  let tipoPadrao = 'entrada';
+  if(/relat[oó]rio de sa[ií]das/i.test(tituloTexto) || /relat[oó]rio de despesas/i.test(tituloTexto)) tipoPadrao = 'saida';
+  linhas.forEach(l=>{ l.tipo = tipoPadrao; });
+
+  return { formatoReconhecido, linhas, declaredTotal, tipoPadrao };
+}
+
+/** Decora as linhas normalizadas com `duplicado` (já existe essa referência no cadastro?) e `incluir` (marcada por padrão?). */
+function _prepararLinhasParaConferencia(linhasBrutas){
+  const state = Store.get();
+  const refsEntrada = new Set(state.entradas.filter(e=>e.referenciaExterna).map(e=>e.referenciaExterna));
+  const refsSaida = new Set(state.saidas.filter(s=>s.referenciaExterna).map(s=>s.referenciaExterna));
+  return linhasBrutas.map((l, idx)=>{
+    const duplicado = !!l.referenciaExterna && (l.tipo==='saida' ? refsSaida.has(l.referenciaExterna) : refsEntrada.has(l.referenciaExterna));
+    const statusNorm = _normalizarTextoImportacao(l.status||'');
+    const statusOk = !l.status || /paga|conclu|finaliz/.test(statusNorm);
+    return { ...l, idx, duplicado, incluir: !duplicado && statusOk };
+  });
+}
+
+function abrirImportarFluxoCaixa(){
+  window._importarFluxoCaixa = {
+    etapa: 'upload', headers: [], linhas: [], linhasNormalizadas: [], linhasInvalidas: 0,
+    mapeamento: {}, nomeArquivo: '', declaredTotal: null, origem: null
+  };
+  _renderModalImportarFluxoCaixa();
+}
+
+function _renderModalImportarFluxoCaixa(){
+  const st = window._importarFluxoCaixa;
+  let corpo = '';
+  if(st.etapa==='upload') corpo = _htmlImportarFluxoCaixaUpload();
+  else if(st.etapa==='mapeamento') corpo = _htmlImportarFluxoCaixaMapeamento();
+  else if(st.etapa==='conferencia') corpo = _htmlImportarFluxoCaixaConferencia();
+  else corpo = _htmlImportarFluxoCaixaResultado(st.resultado);
+  Modal.openCustom(`
+    <button class="modal-close" onclick="Modal.closeCustom()">×</button>
+    <h3>Importar relatório de entradas/saídas</h3>
+    ${corpo}
+  `);
+}
+
+function _htmlImportarFluxoCaixaUpload(){
+  return `
+    <p class="small-muted">Envie o relatório de entradas/saídas de outro sistema (PDF, Excel ou CSV) e o FLYNOW GESTÃO cadastra os lançamentos automaticamente, sem duplicar.</p>
+    <div class="note-box info">
+      <span class="icon">ℹ️</span>
+      <span><b>PDF:</b> por enquanto só o layout "Relatório de Vendas" (ID, Data, Cliente, Forma de pagamento, Total, Itens, Status) já foi testado e validado com um arquivo real. Se o seu PDF tiver outro formato, o sistema avisa e não tenta adivinhar — me manda um exemplo real que eu valido antes de liberar. <b>Excel/CSV:</b> qualquer planilha funciona — no próximo passo você confere/ajusta qual coluna é qual.</span>
+    </div>
+    <div class="form-grid single">
+      <div class="field">
+        <label>Arquivo</label>
+        <input type="file" id="imp_fc_arquivo" accept=".pdf,.xlsx,.xls,.csv" onchange="_importarFluxoCaixa_lerArquivo(this)">
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
+    </div>
+  `;
+}
+
+async function _importarFluxoCaixa_lerArquivo(input){
+  const file = input.files && input.files[0];
+  if(!file) return;
+  const st = window._importarFluxoCaixa;
+  st.nomeArquivo = file.name || '';
+  const ehPdf = /\.pdf$/i.test(file.name||'');
+  const ehCsv = /\.csv$/i.test(file.name||'');
+
+  if(ehPdf){
+    try{
+      const buf = await file.arrayBuffer();
+      const extraido = await _extrairLinhasPdfRelatorio(buf);
+      if(!extraido.formatoReconhecido){
+        showToast('Não reconheci o formato deste PDF. Por enquanto só o layout "Relatório de Vendas" já testado funciona — me manda um exemplo real que eu avalio antes de liberar esse formato.', 'erro');
+        return;
+      }
+      st.linhasNormalizadas = _prepararLinhasParaConferencia(extraido.linhas);
+      st.linhasInvalidas = 0;
+      st.declaredTotal = extraido.declaredTotal;
+      st.origem = 'pdf';
+      st.etapa = 'conferencia';
+      _renderModalImportarFluxoCaixa();
+    }catch(err){
+      console.error('[importarFluxoCaixa] erro ao ler PDF', err);
+      showToast('Não consegui ler esse PDF. Confira se o arquivo não está corrompido.', 'erro');
+    }
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.onerror = () => { showToast('Não foi possível ler o arquivo. Tente novamente.', 'erro'); };
+  reader.onload = (e) => {
+    try{
+      const wb = ehCsv ? XLSX.read(e.target.result, {type:'string'}) : XLSX.read(e.target.result, {type:'array'});
+      const primeiraAba = wb.SheetNames[0];
+      if(!primeiraAba){ showToast('Não encontrei nenhuma aba/planilha nesse arquivo.', 'erro'); return; }
+      const todasLinhas = XLSX.utils.sheet_to_json(wb.Sheets[primeiraAba], {header:1, defval:''});
+      const linhasNaoVazias = todasLinhas.filter(l => Array.isArray(l) && l.some(c => String(c).trim()!==''));
+      if(linhasNaoVazias.length < 2){
+        showToast('Não encontrei dados suficientes nesse arquivo (precisa de uma linha de cabeçalho + pelo menos uma linha de lançamento).', 'erro');
+        return;
+      }
+      st.headers = linhasNaoVazias[0].map(h=>String(h==null?'':h).trim());
+      st.linhas = linhasNaoVazias.slice(1);
+      st.mapeamento = _sugerirMapeamentoFluxoCaixa(st.headers);
+      st.origem = ehCsv ? 'csv' : 'planilha';
+      st.etapa = 'mapeamento';
+      _renderModalImportarFluxoCaixa();
+    }catch(err){
+      console.error('[importarFluxoCaixa] erro ao ler arquivo', err);
+      showToast('Não consegui ler esse arquivo. Confira se é um .xlsx, .xls ou .csv válido.', 'erro');
+    }
+  };
+  if(ehCsv) reader.readAsText(file, 'utf-8'); else reader.readAsArrayBuffer(file);
+}
+
+function _htmlImportarFluxoCaixaMapeamento(){
+  const st = window._importarFluxoCaixa;
+  const opcoesHeader = (campoSelecionado)=> `
+    <option value="-1" ${campoSelecionado===-1?'selected':''}>— Não importar —</option>
+    ${st.headers.map((h,i)=>`<option value="${i}" ${campoSelecionado===i?'selected':''}>${escapeHtml(h||`(coluna ${i+1})`)}</option>`).join('')}
+  `;
+  const linhasPreview = st.linhas.slice(0,5);
+  const temColunaTipo = st.mapeamento.tipo!=null && st.mapeamento.tipo!==-1;
+  return `
+    <p class="small-muted">Arquivo: <b>${escapeHtml(st.nomeArquivo)}</b> — ${st.linhas.length} linha(s) encontrada(s). Confira se cada campo abaixo está apontando para a coluna certa (o sistema já tenta adivinhar).</p>
+    <div class="form-grid">
+      ${CAMPOS_IMPORTACAO_FLUXOCAIXA.map(({campo,label,obrigatorio})=>`
+        <div class="field">
+          <label>${label}${obrigatorio?' <span class="req">*</span>':''}</label>
+          <select id="imp_fc_map_${campo}" onchange="_importarFluxoCaixa_mudarMapeamento('${campo}', this.value)">
+            ${opcoesHeader(st.mapeamento[campo])}
+          </select>
+        </div>
+      `).join('')}
+      <div class="field" id="imp_fc_campoTipoPadrao" style="${temColunaTipo?'display:none;':''}">
+        <label>Sem coluna de Tipo: tratar as linhas como</label>
+        <select id="imp_fc_tipoPadrao">
+          <option value="entrada">Entrada (recebimento/venda)</option>
+          <option value="saida">Saída (despesa/pagamento)</option>
+        </select>
+      </div>
+    </div>
+    <div class="note-box warn">
+      <span class="icon">⚠️</span>
+      <span>No próximo passo você confere e pode corrigir o Tipo (Entrada/Saída) linha por linha antes de confirmar — nada é importado sem revisão.</span>
+    </div>
+    <div style="overflow-x:auto;">
+      <table class="data-table">
+        <thead><tr>${st.headers.map(h=>`<th>${escapeHtml(h||'—')}</th>`).join('')}</tr></thead>
+        <tbody>
+          ${linhasPreview.map(l=>`<tr>${st.headers.map((h,i)=>`<td>${escapeHtml(String(l[i]==null?'':l[i]))}</td>`).join('')}</tr>`).join('')}
+        </tbody>
+      </table>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
+      <button class="btn btn-primary" onclick="_importarFluxoCaixa_confirmarMapeamento()">Continuar</button>
+    </div>
+  `;
+}
+
+function _importarFluxoCaixa_mudarMapeamento(campo, valor){
+  window._importarFluxoCaixa.mapeamento[campo] = parseInt(valor, 10);
+  if(campo==='tipo'){
+    const div = document.getElementById('imp_fc_campoTipoPadrao');
+    if(div) div.style.display = (parseInt(valor,10)===-1) ? '' : 'none';
+  }
+}
+
+function _importarFluxoCaixa_confirmarMapeamento(){
+  const st = window._importarFluxoCaixa;
+  if(st.mapeamento.data==null || st.mapeamento.data===-1){
+    showToast('Selecione qual coluna tem a data.', 'erro');
+    return;
+  }
+  if(st.mapeamento.valor==null || st.mapeamento.valor===-1){
+    showToast('Selecione qual coluna tem o valor.', 'erro');
+    return;
+  }
+  const tipoPadraoEl = document.getElementById('imp_fc_tipoPadrao');
+  const tipoPadrao = tipoPadraoEl ? tipoPadraoEl.value : 'entrada';
+  const valorDaColuna = (linha, campo) => { const idx = st.mapeamento[campo]; return (idx==null||idx===-1) ? null : linha[idx]; };
+  const mapeado = (campo) => { const idx = st.mapeamento[campo]; return idx!=null && idx!==-1; };
+
+  const linhasNormalizadas = [];
+  st.linhas.forEach(linha=>{
+    const dataIso = _parseDataFluxoCaixa(valorDaColuna(linha,'data'));
+    const valor = _parseNumeroImportado(valorDaColuna(linha,'valor'));
+    if(!dataIso || !(valor>0)) return; // sem data ou valor válido não dá pra registrar nada — a linha simplesmente não entra na conferência
+    let tipo = tipoPadrao;
+    if(mapeado('tipo')){
+      const t = _classificarTipoFluxoCaixa(valorDaColuna(linha,'tipo'));
+      if(t) tipo = t;
+    }
+    const nomeBruto = mapeado('nome') ? String(valorDaColuna(linha,'nome')||'').trim() : '';
+    linhasNormalizadas.push({
+      referenciaExterna: mapeado('referenciaExterna') ? (String(valorDaColuna(linha,'referenciaExterna')||'').trim() || null) : null,
+      data: dataIso,
+      horaDisplay: '',
+      nome: nomeBruto || '(não informado)',
+      formaPagamento: mapeado('formaPagamento') ? String(valorDaColuna(linha,'formaPagamento')||'').trim() : '',
+      valor,
+      status: mapeado('status') ? String(valorDaColuna(linha,'status')||'').trim() : '',
+      tipo,
+      descricao: mapeado('descricao') ? String(valorDaColuna(linha,'descricao')||'').trim() : ''
+    });
+  });
+
+  if(linhasNormalizadas.length===0){
+    showToast('Nenhuma linha válida encontrada (confira as colunas de Data e Valor mapeadas).', 'erro');
+    return;
+  }
+
+  st.linhasInvalidas = st.linhas.length - linhasNormalizadas.length;
+  st.linhasNormalizadas = _prepararLinhasParaConferencia(linhasNormalizadas);
+  st.declaredTotal = null; // planilha não traz um "total declarado" pra conferir checksum, só o PDF validado traz
+  st.etapa = 'conferencia';
+  _renderModalImportarFluxoCaixa();
+}
+
+function _importarFluxoCaixa_mudarTipoLinha(idx, valor){
+  const l = window._importarFluxoCaixa.linhasNormalizadas[idx];
+  if(l) l.tipo = valor;
+}
+function _importarFluxoCaixa_mudarIncluir(idx, checked){
+  const l = window._importarFluxoCaixa.linhasNormalizadas[idx];
+  if(l) l.incluir = checked;
+}
+
+function _htmlImportarFluxoCaixaConferencia(){
+  const st = window._importarFluxoCaixa;
+  const linhas = st.linhasNormalizadas;
+  const somaTotal = linhas.reduce((s,l)=>s+l.valor, 0);
+  const duplicados = linhas.filter(l=>l.duplicado).length;
+  const naoPagas = linhas.filter(l=>l.status && !/paga|conclu|finaliz/.test(_normalizarTextoImportacao(l.status))).length;
+
+  let bannerChecksum = '';
+  if(st.declaredTotal!=null){
+    const bateu = Math.abs(somaTotal - st.declaredTotal) < 0.01;
+    bannerChecksum = `
+      <div class="note-box ${bateu?'info':'error'}">
+        <span class="icon">${bateu?'✅':'⚠️'}</span>
+        <span>Total declarado no arquivo: <b>${fmtBRL(st.declaredTotal)}</b> — soma das linhas encontradas: <b>${fmtBRL(somaTotal)}</b>${bateu?' — os valores batem.':' — os valores NÃO batem, confira o arquivo antes de importar.'}</span>
+      </div>
+    `;
+  }
+
+  return `
+    <p class="small-muted">${linhas.length} linha(s) encontrada(s)${st.linhasInvalidas?` (${st.linhasInvalidas} linha(s) sem data ou valor válido foram ignoradas)`:''}. Confira o Tipo de cada linha e desmarque "Importar" na(s) que não quiser trazer.</p>
+    ${bannerChecksum}
+    ${duplicados>0?`<div class="note-box warn"><span class="icon">⚠️</span><span><b>${duplicados}</b> linha(s) já foram importadas antes (mesmo ID/referência) e vêm desmarcadas para não duplicar.</span></div>`:''}
+    ${naoPagas>0?`<div class="note-box warn"><span class="icon">⚠️</span><span><b>${naoPagas}</b> linha(s) têm status diferente de "Paga"/concluída e vêm desmarcadas por padrão — marque manualmente se quiser importar mesmo assim.</span></div>`:''}
+    <div style="overflow-x:auto;max-height:360px;overflow-y:auto;">
+      <table class="data-table">
+        <thead><tr><th>Importar</th><th>Data</th><th>Cliente/Fornecedor</th><th>Forma pgto</th><th class="num">Valor</th><th>Tipo</th><th>Status</th><th>Ref.</th></tr></thead>
+        <tbody>
+          ${linhas.map(l=>`
+            <tr style="${l.duplicado?'opacity:0.55;':''}">
+              <td data-label="Importar"><input type="checkbox" ${l.incluir?'checked':''} onchange="_importarFluxoCaixa_mudarIncluir(${l.idx}, this.checked)"></td>
+              <td data-label="Data">${fmtData(l.data+'T00:00:00')}</td>
+              <td data-label="Cliente/Fornecedor">${escapeHtml(l.nome)}</td>
+              <td data-label="Forma pgto">${escapeHtml(l.formaPagamento)||'—'}</td>
+              <td data-label="Valor" class="num">${fmtBRL(l.valor)}</td>
+              <td data-label="Tipo">
+                <select onchange="_importarFluxoCaixa_mudarTipoLinha(${l.idx}, this.value)">
+                  <option value="entrada" ${l.tipo==='entrada'?'selected':''}>Entrada</option>
+                  <option value="saida" ${l.tipo==='saida'?'selected':''}>Saída</option>
+                </select>
+              </td>
+              <td data-label="Status">${l.status?escapeHtml(l.status):'<span class="small-muted">—</span>'}</td>
+              <td data-label="Ref.">${l.referenciaExterna?escapeHtml(l.referenciaExterna):'—'}${l.duplicado?'<div><span class="badge badge-alerta">já importado</span></div>':''}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
+      <button class="btn btn-primary" onclick="_importarFluxoCaixa_confirmarImportacao()">Importar linhas marcadas</button>
+    </div>
+  `;
+}
+
+function _importarFluxoCaixa_confirmarImportacao(){
+  const st = window._importarFluxoCaixa;
+  const selecionadas = st.linhasNormalizadas.filter(l=>l.incluir);
+  const naoSelecionadas = st.linhasNormalizadas.length - selecionadas.length;
+  const itens = selecionadas.map(l=>({
+    referenciaExterna: l.referenciaExterna || null,
+    data: l.data, valor: l.valor, tipo: l.tipo,
+    formaPagamento: l.formaPagamento, clienteNome: l.nome, descricao: l.descricao
+  }));
+  const resultado = Store.importarLancamentosFluxoCaixa(itens);
+  resultado.naoSelecionadas = naoSelecionadas;
+  st.resultado = resultado;
+  st.etapa = 'resultado';
+  _renderModalImportarFluxoCaixa();
+  App.rerender();
+}
+
+function _htmlImportarFluxoCaixaResultado(r){
+  const totalOk = r.importadosEntrada + r.importadosSaida;
+  return `
+    <div class="note-box ${totalOk>0?'info':'error'}">
+      <span class="icon">${totalOk>0?'✅':'⚠️'}</span>
+      <span>
+        ${r.importadosEntrada>0?`<b>${r.importadosEntrada}</b> entrada(s) importada(s). `:''}
+        ${r.importadosSaida>0?`<b>${r.importadosSaida}</b> saída(s) importada(s). `:''}
+        ${r.duplicadosPulados>0?`<b>${r.duplicadosPulados}</b> linha(s) pulada(s) por já terem sido importadas antes (mesma referência). `:''}
+        ${r.naoSelecionadas>0?`<b>${r.naoSelecionadas}</b> linha(s) ficaram de fora por não estarem marcadas para importar. `:''}
+        ${r.erros && r.erros.length>0?`<b>${r.erros.length}</b> linha(s) com erro (data ou valor inválido) não foram importadas. `:''}
+        ${totalOk===0 && r.duplicadosPulados===0 ? 'Nenhum lançamento foi importado.' : ''}
+      </span>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-primary" onclick="Modal.closeCustom();App.navigate('entradas');">Concluir</button>
+    </div>
+  `;
+}

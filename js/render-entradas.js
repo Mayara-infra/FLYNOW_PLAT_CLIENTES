@@ -50,6 +50,7 @@ function renderEntradas(root){
       </div>
       <div class="actions" style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn btn-primary" onclick="abrirFormLancamento()">+ Nova entrada</button>
+        <button class="btn btn-secondary" onclick="abrirImportarFluxoCaixa()" title="Importar um relatório de entradas/saídas de outro sistema (PDF, Excel ou CSV)">⬆️ Importar relatório</button>
       </div>
     </div>
 

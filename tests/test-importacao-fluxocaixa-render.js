@@ -1,0 +1,305 @@
+/* =====================================================================
+   Smoke test (navegador real) da importação de relatório de Fluxo de
+   Caixa (Entradas/Saídas de outro sistema) — pedido da usuária: "eu
+   quero que algum botão no sistema de fluxo de caixa onde eu posso
+   colocar o relatorio de entradas e saidas (que pode ser de outro
+   sistema) e cadastrar automaticamente no nosso sistema, com todos os
+   dados".
+
+   O PDF sintético usado aqui reproduz o MESMO layout ("Relatório de
+   Vendas" / linha "ID Data Hora Cliente FormaPagamento Total Itens
+   Status") do relatório real que a usuária mandou (validado à parte
+   contra o arquivo real dela, ver notas do projeto) — gerado agora com
+   jsPDF (já vendorizado em vendor/jspdf.umd.min.js) pra não precisar
+   guardar o PDF de um cliente real dentro do repositório de testes.
+
+   Cobre:
+   1. Botão "⬆️ Importar relatório" existe em Entradas e em Saídas.
+   2. Upload de PDF no layout validado vai direto pra conferência (sem
+      passar por mapeamento de colunas).
+   3. Conferência: linha "Paga" vem marcada pra importar, linha com
+      status diferente (ex: "Cancelada") vem desmarcada; o total lido
+      do PDF bate com a soma das linhas.
+   4. Confirmar a importação cria só as entradas marcadas, com data,
+      valor, forma de pagamento e cliente ("(não informado)" quando o
+      relatório não identifica) corretos.
+   5. Reimportar o MESMO PDF detecta as linhas já importadas pelo ID
+      (referenciaExterna) e não duplica.
+   6. Upload de CSV com coluna "Tipo" cai na tela de mapeamento, com
+      auto-mapeamento correto; a conferência já usa o Tipo de cada
+      linha (entrada/saída) em vez de assumir um tipo fixo pro arquivo.
+   7. CSV sem coluna "Tipo" oferece um tipo padrão pra todas as linhas.
+   8. Dá pra corrigir o Tipo de uma linha e desmarcar "Importar" antes
+      de confirmar — nada é importado sem revisão.
+   ===================================================================== */
+const { chromium } = require('playwright');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const { jsPDF } = require(path.join(__dirname, '..', 'vendor', 'jspdf.umd.min.js'));
+
+(async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flynow-import-fc-'));
+
+  // ---- Gera um PDF sintético no layout "Relatório de Vendas" já validado ----
+  // 2 linhas "Paga" (uma com cliente identificado, outra sem — "N.I." vira
+  // "(não informado)") + 1 linha "Cancelada" (não deve entrar marcada por
+  // padrão). Total declarado = soma exata das 3 linhas, pra testar o
+  // selo de conferência (checksum) batendo.
+  const doc = new jsPDF();
+  doc.text('Relatorio de Vendas', 10, 10);
+  doc.text('ID Data Hora Cliente Forma de pagamento Total Itens Status', 10, 20);
+  doc.text('81668 30/08/2026 00:03 N.I. Dinheiro R$ 59,90 1 Paga', 10, 30);
+  doc.text('81700 31/08/2026 12:00 Maria Souza PIX R$ 120,00 2 Paga', 10, 40);
+  doc.text('81750 01/09/2026 09:00 N.I. Cartao de Credito R$ 45,50 3 Cancelada', 10, 50);
+  doc.text('Total em Vendas: R$ 225,40', 10, 60);
+  const pdfPath = path.join(tmpDir, 'relatorio-vendas-teste.pdf');
+  fs.writeFileSync(pdfPath, Buffer.from(doc.output('arraybuffer')));
+
+  // ---- Gera um CSV com coluna de Tipo (Entrada/Saída), pra testar o
+  //      mapeamento de planilha e o roteamento por linha ----
+  const csvComTipo = path.join(tmpDir, 'fluxo-com-tipo.csv');
+  fs.writeFileSync(csvComTipo,
+    'Data,Valor,Tipo,Forma de pagamento,Cliente/Fornecedor,ID\n' +
+    '02/09/2026,80,Venda,Dinheiro,Joao Cliente,ext-9001\n' +
+    '02/09/2026,35,Saida,PIX,Fornecedor ABC,ext-9002\n',
+    'utf8'
+  );
+
+  // ---- Gera um CSV SEM coluna de Tipo, pra testar o seletor de "tipo padrão" ----
+  const csvSemTipo = path.join(tmpDir, 'fluxo-sem-tipo.csv');
+  fs.writeFileSync(csvSemTipo,
+    'Data,Valor,Forma de pagamento,Cliente/Fornecedor\n' +
+    '03/09/2026,15,Dinheiro,Cliente Y\n',
+    'utf8'
+  );
+
+  const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
+  const page = await browser.newPage();
+  const pageErrors = [];
+  page.on('pageerror', e => pageErrors.push(e.message));
+  page.on('dialog', dialog => dialog.accept());
+  page.on('console', msg => {
+    if(msg.type()==='error' && !msg.text().includes('ERR_TUNNEL_CONNECTION_FAILED') && !msg.text().includes('Failed to load resource')){
+      pageErrors.push('[console.error] ' + msg.text());
+    }
+  });
+
+  await page.goto('file://' + path.resolve(__dirname, '..', 'index.html'));
+  await page.waitForTimeout(300);
+
+  await page.evaluate(() => {
+    window._sb = () => ({
+      from(){
+        const self = {
+          select(){ return self; }, eq(){ return self; }, order(){ return self; }, limit(){ return self; }, single(){ return self; },
+          insert(row){ return Promise.resolve({ data: Array.isArray(row)?row:[row], error: null }); },
+          update(){ return { eq(){ return Promise.resolve({ data:[], error:null }); } }; },
+          delete(){ return { eq(){ return Promise.resolve({ data:[], error:null }); } }; },
+          upsert(row){ return Promise.resolve({ data: Array.isArray(row)?row:[row], error:null }); },
+          then(resolve){ return Promise.resolve(resolve({ data:[], error:null })); }
+        };
+        return self;
+      }
+    });
+    Store._state = {
+      meta:{ empresa:'Donana Lanchonete', faturamentoMedioMensal:null, segmentoNegocio:null, atualizadoEm:null },
+      insumos:[], fichas:[], categoriasProduto: [], custosFixos:[], taxas:[], notificacoes:[],
+      categorias:[], entradas:[], saidas:[], planejado:[], clientes:[], vendas:[],
+      servicos:[], metas:[], reservas:[], contratos:[],
+      caixinhas:[], caixinhasLancamentos:[], usuariosEmpresa:[], lojas:[], movimentosEstoque:[]
+    };
+    Store._companyId = 'comp-donana';
+    Auth.state = { session:{}, userId:'user-gerente-1', nome:'Dona Ana', email:'ana@donana.com', papel:'company_admin', companyId:'comp-donana', empresaNome:'Donana Lanchonete' };
+    document.getElementById('loginScreen').style.display = 'none';
+    document.getElementById('appShell').style.display = 'flex';
+    App.wireStaticUI();
+    App.montarMenu();
+  });
+
+  const checks = [];
+  function check(name, cond){ checks.push({name, ok: !!cond}); }
+
+  /* ============ (1) Botão existe em Entradas e Saídas ============ */
+  await page.evaluate(() => { location.hash = '#/entradas'; });
+  await page.waitForTimeout(150);
+  check('Botão "Importar relatório" existe na tela de Entradas', await page.evaluate(() => !!document.querySelector('button[onclick="abrirImportarFluxoCaixa()"]')));
+
+  await page.evaluate(() => { location.hash = '#/saidas'; });
+  await page.waitForTimeout(150);
+  check('Botão "Importar relatório" existe na tela de Saídas', await page.evaluate(() => !!document.querySelector('button[onclick="abrirImportarFluxoCaixa()"]')));
+
+  /* ============ (2)+(3) Upload do PDF sintético — vai direto pra conferência ============ */
+  await page.evaluate(() => abrirImportarFluxoCaixa());
+  await page.waitForTimeout(100);
+  await page.setInputFiles('#imp_fc_arquivo', pdfPath);
+  await page.waitForFunction(() => window._importarFluxoCaixa && window._importarFluxoCaixa.etapa === 'conferencia', { timeout: 10000 });
+
+  const conferenciaPdf = await page.evaluate(() => {
+    const st = window._importarFluxoCaixa;
+    return {
+      origem: st.origem,
+      qtdLinhas: st.linhasNormalizadas.length,
+      declaredTotal: st.declaredTotal,
+      linhas: st.linhasNormalizadas.map(l => ({ ref: l.referenciaExterna, status: l.status, incluir: l.incluir, nome: l.nome, tipo: l.tipo }))
+    };
+  });
+  check('PDF: pulou a tela de mapeamento e foi direto pra conferência', conferenciaPdf.origem === 'pdf');
+  check('PDF: as 3 linhas do relatório foram reconhecidas', conferenciaPdf.qtdLinhas === 3);
+  check('PDF: total declarado no rodapé foi lido (225,40)', Math.abs(conferenciaPdf.declaredTotal - 225.40) < 0.001);
+  const linhaPaga1 = conferenciaPdf.linhas.find(l=>l.ref==='81668');
+  const linhaPaga2 = conferenciaPdf.linhas.find(l=>l.ref==='81700');
+  const linhaCancelada = conferenciaPdf.linhas.find(l=>l.ref==='81750');
+  check('PDF: linha "Paga" sem cliente identificado vem marcada e como "(não informado)"', linhaPaga1 && linhaPaga1.incluir === true && linhaPaga1.nome === '(não informado)');
+  check('PDF: linha "Paga" com cliente identificado vem marcada e com o nome certo', linhaPaga2 && linhaPaga2.incluir === true && linhaPaga2.nome === 'Maria Souza');
+  check('PDF: linha "Cancelada" vem DESMARCADA por padrão (não conta como receita automaticamente)', linhaCancelada && linhaCancelada.incluir === false);
+  check('PDF: linhas do relatório de Vendas entram como Entrada', conferenciaPdf.linhas.every(l=>l.tipo==='entrada'));
+
+  const textoConferenciaPdf = await page.locator('#modalGeralBox').innerText();
+  check('Tela de conferência mostra que os valores batem (checksum)', /os valores batem/i.test(textoConferenciaPdf));
+  check('Tela de conferência avisa sobre a linha com status diferente de Paga', /status diferente/i.test(textoConferenciaPdf));
+
+  /* ============ (4) Confirmar importação do PDF (só as 2 linhas "Paga" marcadas) ============ */
+  await page.click('button:has-text("Importar linhas marcadas")');
+  await page.waitForTimeout(150);
+  const textoResultadoPdf = await page.locator('#modalGeralBox').innerText();
+  check('Resultado do PDF: 2 entradas importadas', /2\s*entrada\(s\) importada/i.test(textoResultadoPdf));
+  check('Resultado do PDF: 1 linha ficou de fora por não estar marcada', /1\s*linha\(s\) ficaram de fora/i.test(textoResultadoPdf));
+
+  await page.click('button:has-text("Concluir")');
+  await page.waitForTimeout(150);
+
+  const entradasAposPdf = await page.evaluate(() => Store.get().entradas.map(e=>({
+    ref: e.referenciaExterna, data: e.data, valor: e.valor, formaPagamento: e.formaPagamento, clienteNome: e.clienteNome
+  })));
+  check('Store: só 2 entradas foram criadas pelo PDF (a Cancelada ficou de fora)', entradasAposPdf.length === 2);
+  const entradaSemNome = entradasAposPdf.find(e=>e.ref==='81668');
+  check('Store: entrada sem cliente identificado tem data/valor/forma corretos', entradaSemNome && entradaSemNome.data==='2026-08-30' && entradaSemNome.valor===59.9 && entradaSemNome.formaPagamento==='Dinheiro' && entradaSemNome.clienteNome==='(não informado)');
+  const entradaComNome = entradasAposPdf.find(e=>e.ref==='81700');
+  check('Store: entrada com cliente identificado tem os dados corretos', entradaComNome && entradaComNome.data==='2026-08-31' && entradaComNome.valor===120 && entradaComNome.clienteNome==='Maria Souza');
+  check('Store: a linha "Cancelada" não virou entrada', !entradasAposPdf.some(e=>e.ref==='81750'));
+
+  /* ============ (5) Reimportar o MESMO PDF — dedup por referência ============ */
+  await page.evaluate(() => abrirImportarFluxoCaixa());
+  await page.waitForTimeout(100);
+  await page.setInputFiles('#imp_fc_arquivo', pdfPath);
+  await page.waitForFunction(() => window._importarFluxoCaixa && window._importarFluxoCaixa.etapa === 'conferencia', { timeout: 10000 });
+  const conferenciaReimport = await page.evaluate(() => window._importarFluxoCaixa.linhasNormalizadas.map(l=>({ ref:l.referenciaExterna, duplicado:l.duplicado, incluir:l.incluir })));
+  const dup1 = conferenciaReimport.find(l=>l.ref==='81668');
+  const dup2 = conferenciaReimport.find(l=>l.ref==='81700');
+  check('Reimportação: linhas já importadas antes vêm marcadas como duplicado e desmarcadas', dup1 && dup1.duplicado===true && dup1.incluir===false && dup2 && dup2.duplicado===true && dup2.incluir===false);
+  const textoReimport = await page.locator('#modalGeralBox').innerText();
+  check('Tela de conferência avisa sobre linhas já importadas antes', /já foram importadas antes/i.test(textoReimport));
+
+  await page.click('button:has-text("Importar linhas marcadas")');
+  await page.waitForTimeout(150);
+  const textoResultadoReimport = await page.locator('#modalGeralBox').innerText();
+  check('Reimportação: nenhuma entrada nova foi importada (0 marcada)', !/\d+\s*entrada\(s\) importada/i.test(textoResultadoReimport));
+  await page.click('button:has-text("Concluir")');
+  await page.waitForTimeout(150);
+  const totalEntradasFinal = await page.evaluate(() => Store.get().entradas.length);
+  check('Reimportar o mesmo PDF não duplicou nenhum lançamento', totalEntradasFinal === 2);
+
+  /* ============ (6) Upload de CSV com coluna Tipo — mapeamento + roteamento por linha ============ */
+  await page.evaluate(() => abrirImportarFluxoCaixa());
+  await page.waitForTimeout(100);
+  await page.setInputFiles('#imp_fc_arquivo', csvComTipo);
+  await page.waitForFunction(() => window._importarFluxoCaixa && window._importarFluxoCaixa.etapa === 'mapeamento', { timeout: 10000 });
+
+  const mapeamentoCsv = await page.evaluate(() => {
+    const valorSelecionado = (campo) => {
+      const sel = document.getElementById('imp_fc_map_'+campo);
+      return sel ? sel.options[sel.selectedIndex].textContent : null;
+    };
+    return {
+      data: valorSelecionado('data'), valor: valorSelecionado('valor'), tipo: valorSelecionado('tipo'),
+      formaPagamento: valorSelecionado('formaPagamento'), nome: valorSelecionado('nome'), referenciaExterna: valorSelecionado('referenciaExterna')
+    };
+  });
+  check('CSV com Tipo: auto-mapeamento identificou a coluna Data', mapeamentoCsv.data==='Data');
+  check('CSV com Tipo: auto-mapeamento identificou a coluna Valor', mapeamentoCsv.valor==='Valor');
+  check('CSV com Tipo: auto-mapeamento identificou a coluna Tipo', mapeamentoCsv.tipo==='Tipo');
+  check('CSV com Tipo: auto-mapeamento identificou Forma de pagamento', mapeamentoCsv.formaPagamento==='Forma de pagamento');
+  check('CSV com Tipo: auto-mapeamento identificou Cliente/Fornecedor', mapeamentoCsv.nome==='Cliente/Fornecedor');
+  check('CSV com Tipo: auto-mapeamento identificou a coluna de ID/Referência', mapeamentoCsv.referenciaExterna==='ID');
+
+  await page.click('button:has-text("Continuar")');
+  await page.waitForTimeout(150);
+  const conferenciaCsv = await page.evaluate(() => window._importarFluxoCaixa.linhasNormalizadas.map(l=>({ ref:l.referenciaExterna, tipo:l.tipo, valor:l.valor, nome:l.nome })));
+  const linhaVenda = conferenciaCsv.find(l=>l.ref==='ext-9001');
+  const linhaSaida = conferenciaCsv.find(l=>l.ref==='ext-9002');
+  check('CSV com Tipo: linha "Venda" foi classificada como Entrada', linhaVenda && linhaVenda.tipo==='entrada');
+  check('CSV com Tipo: linha "Saida" foi classificada como Saída', linhaSaida && linhaSaida.tipo==='saida');
+
+  /* ============ (8) Corrigir o Tipo de uma linha manualmente antes de importar ============ */
+  await page.evaluate(() => {
+    const idxVenda = window._importarFluxoCaixa.linhasNormalizadas.findIndex(l=>l.referenciaExterna==='ext-9001');
+    _importarFluxoCaixa_mudarTipoLinha(idxVenda, 'saida'); // corrige manualmente pra Saída
+  });
+  const tipoCorrigido = await page.evaluate(() => window._importarFluxoCaixa.linhasNormalizadas.find(l=>l.referenciaExterna==='ext-9001').tipo);
+  check('Dá pra corrigir manualmente o Tipo de uma linha na conferência', tipoCorrigido==='saida');
+  // devolve pro estado original (Entrada) pra não afetar a checagem de roteamento abaixo
+  await page.evaluate(() => {
+    const idxVenda = window._importarFluxoCaixa.linhasNormalizadas.findIndex(l=>l.referenciaExterna==='ext-9001');
+    _importarFluxoCaixa_mudarTipoLinha(idxVenda, 'entrada');
+  });
+
+  /* ============ (9) Confirmar importação do CSV — cria 1 entrada e 1 saída ============ */
+  await page.click('button:has-text("Importar linhas marcadas")');
+  await page.waitForTimeout(150);
+  await page.click('button:has-text("Concluir")');
+  await page.waitForTimeout(150);
+  const dadosCsv = await page.evaluate(() => ({
+    entrada: Store.get().entradas.find(e=>e.referenciaExterna==='ext-9001'),
+    saida: Store.get().saidas.find(s=>s.referenciaExterna==='ext-9002')
+  }));
+  check('CSV: entrada "Venda" foi criada com valor e nome corretos', dadosCsv.entrada && dadosCsv.entrada.valor===80 && dadosCsv.entrada.clienteNome==='Joao Cliente');
+  check('CSV: saída foi criada com valor e fornecedor corretos', dadosCsv.saida && dadosCsv.saida.valor===35 && dadosCsv.saida.fornecedor==='Fornecedor ABC');
+
+  /* ============ (7) CSV sem coluna Tipo — usa o tipo padrão escolhido ============ */
+  await page.evaluate(() => abrirImportarFluxoCaixa());
+  await page.waitForTimeout(100);
+  await page.setInputFiles('#imp_fc_arquivo', csvSemTipo);
+  await page.waitForFunction(() => window._importarFluxoCaixa && window._importarFluxoCaixa.etapa === 'mapeamento', { timeout: 10000 });
+  const campoTipoPadraoVisivel = await page.evaluate(() => {
+    const div = document.getElementById('imp_fc_campoTipoPadrao');
+    return div && div.style.display !== 'none';
+  });
+  check('CSV sem coluna Tipo: aparece o seletor de "tipo padrão"', campoTipoPadraoVisivel);
+  await page.selectOption('#imp_fc_tipoPadrao', 'saida');
+  await page.click('button:has-text("Continuar")');
+  await page.waitForTimeout(150);
+  const linhaSemTipo = await page.evaluate(() => window._importarFluxoCaixa.linhasNormalizadas[0]);
+  check('CSV sem coluna Tipo: linha usou o tipo padrão escolhido (Saída)', linhaSemTipo && linhaSemTipo.tipo==='saida');
+
+  /* ============ (12) Desmarcar "Importar" de uma linha impede que ela entre ============ */
+  await page.evaluate(() => _importarFluxoCaixa_mudarIncluir(0, false));
+  await page.click('button:has-text("Importar linhas marcadas")');
+  await page.waitForTimeout(150);
+  const textoResultadoSemTipo = await page.locator('#modalGeralBox').innerText();
+  check('Desmarcar "Importar" faz a linha não ser importada', /1\s*linha\(s\) ficaram de fora/i.test(textoResultadoSemTipo));
+  await page.click('button:has-text("Concluir")');
+  await page.waitForTimeout(150);
+  const saidaClienteY = await page.evaluate(() => Store.get().saidas.find(s=>s.fornecedor==='Cliente Y'));
+  check('Linha desmarcada realmente não virou lançamento nenhum', !saidaClienteY);
+
+  check('Nenhum erro de JS disparado durante todo o teste', pageErrors.length === 0);
+
+  console.log('=== RESULTADO (Importação de relatório de Fluxo de Caixa, render/UI) ===');
+  let allOk = true;
+  checks.forEach(c=>{
+    console.log((c.ok?'OK  ':'FAIL')+' - '+c.name);
+    if(!c.ok) allOk = false;
+  });
+  if(pageErrors.length){
+    console.log('\n--- Erros de página capturados ---');
+    pageErrors.forEach(e=>console.log(e));
+  }
+  console.log(allOk ? '\nTODOS OS TESTES PASSARAM' : '\nALGUM TESTE FALHOU');
+  await browser.close();
+  fs.rmSync(tmpDir, { recursive:true, force:true });
+  process.exitCode = allOk ? 0 : 1;
+})().catch(async e=>{
+  console.error('ERRO NO TESTE:', e);
+  process.exitCode = 1;
+});

@@ -262,7 +262,9 @@ const Store = {
       clienteNome: e.cliente_nome || '', vendaId: e.venda_id || null,
       contratoId: e.contrato_id || null, criadoPor: e.criado_por || null, criadoEm: e.criado_em,
       // Ajuste pós-7.2 — campos informativos opcionais do form único de "Nova entrada".
-      taxas: e.taxas==null ? null : Number(e.taxas), desconto: e.desconto==null ? null : Number(e.desconto)
+      taxas: e.taxas==null ? null : Number(e.taxas), desconto: e.desconto==null ? null : Number(e.desconto),
+      // Importação de relatório de fluxo de caixa — ver js/import-fluxocaixa.js.
+      referenciaExterna: e.referencia_externa || null
     }));
 
     estado.saidas = (saidasRes.data || []).map(s=>({
@@ -271,7 +273,9 @@ const Store = {
       fornecedor: s.fornecedor || '', criadoPor: s.criado_por || null, criadoEm: s.criado_em,
       // Ajuste pós-7.3, ponto 6 — preenchido quando esta saída foi gerada
       // automaticamente por uma retirada de caixinha.
-      caixinhaLancamentoId: s.caixinha_lancamento_id || null
+      caixinhaLancamentoId: s.caixinha_lancamento_id || null,
+      // Importação de relatório de fluxo de caixa — ver js/import-fluxocaixa.js.
+      referenciaExterna: s.referencia_externa || null
     }));
 
     estado.planejado = (planejadoRes.data || []).map(p=>({
@@ -1022,6 +1026,11 @@ const Store = {
       // Ajuste pós-7.2 — campos informativos opcionais do form único de "Nova entrada".
       taxas: dados.taxas!=null && dados.taxas!=='' ? Number(dados.taxas) : null,
       desconto: dados.desconto!=null && dados.desconto!=='' ? Number(dados.desconto) : null,
+      // Importação de relatório de fluxo de caixa — guarda o ID/código da linha no
+      // sistema de origem, pra nunca importar a mesma linha duas vezes (ver
+      // js/import-fluxocaixa.js e Store.importarLancamentosFluxoCaixa). NULL para
+      // entradas digitadas manualmente.
+      referenciaExterna: dados.referenciaExterna || null,
       criadoEm: new Date().toISOString()
     };
     this._state.entradas.unshift(item);
@@ -1029,7 +1038,7 @@ const Store = {
       id, company_id: this._companyId, data: item.data, valor: item.valor, categoria_id: item.categoriaId,
       descricao: item.descricao, forma_pagamento: item.formaPagamento, cliente_nome: item.clienteNome,
       venda_id: item.vendaId, contrato_id: item.contratoId,
-      taxas: item.taxas, desconto: item.desconto
+      taxas: item.taxas, desconto: item.desconto, referencia_externa: item.referenciaExterna
     }), 'entrada');
     return item;
   },
@@ -1061,13 +1070,18 @@ const Store = {
       fornecedor: dados.fornecedor || '', criadoEm: new Date().toISOString(),
       // Ajuste pós-7.3, ponto 6 — preenchido só quando esta saída é gerada
       // automaticamente por uma retirada de caixinha (ver addLancamentoCaixinha).
-      caixinhaLancamentoId: dados.caixinhaLancamentoId || null
+      caixinhaLancamentoId: dados.caixinhaLancamentoId || null,
+      // Importação de relatório de fluxo de caixa — guarda o ID/código da linha no
+      // sistema de origem, pra nunca importar a mesma linha duas vezes (ver
+      // js/import-fluxocaixa.js e Store.importarLancamentosFluxoCaixa). NULL para
+      // saídas digitadas manualmente.
+      referenciaExterna: dados.referenciaExterna || null
     };
     this._state.saidas.unshift(item);
     _persistir(_sb().from('saidas').insert({
       id, company_id: this._companyId, data: item.data, valor: item.valor, categoria_id: item.categoriaId,
       descricao: item.descricao, forma_pagamento: item.formaPagamento, fornecedor: item.fornecedor,
-      caixinha_lancamento_id: item.caixinhaLancamentoId
+      caixinha_lancamento_id: item.caixinhaLancamentoId, referencia_externa: item.referenciaExterna
     }), 'saída');
     return item;
   },
@@ -1087,6 +1101,65 @@ const Store = {
   removeSaida(id){
     this._state.saidas = this._state.saidas.filter(s=>s.id!==id);
     _persistir(_sb().from('saidas').delete().eq('id', id), 'remoção de saída');
+  },
+
+  /**
+   * Importação de relatório de fluxo de caixa (ver js/import-fluxocaixa.js).
+   * Pedido da usuária: "um botão no fluxo de caixa onde eu posso colocar o
+   * relatório de entradas e saídas (que pode ser de outro sistema) e
+   * cadastrar automaticamente no nosso sistema, com todos os dados".
+   *
+   * Recebe uma lista já conferida pela usuária na tela (uma linha por
+   * lançamento, com `tipo` 'entrada' ou 'saida' já definido linha a linha —
+   * ela pediu para o sistema "analisar se é entrada ou saída" em vez de
+   * assumir um tipo fixo pro arquivo inteiro) e usa exatamente as mesmas
+   * funções do cadastro manual (addEntrada/addSaida), pra nenhuma regra de
+   * negócio (persistência, RLS, formato dos campos) ser duplicada aqui.
+   *
+   * Duplicidade (pedido dela: "detectar pelo ID e pular os repetidos"): se
+   * o item já traz uma `referenciaExterna` (o ID/código da linha no
+   * relatório de origem) e essa referência já existe entre as entradas (ou
+   * saídas, conforme o tipo) já cadastradas, a linha é pulada — assim
+   * reimportar o mesmo arquivo (ou um arquivo com datas que já entraram)
+   * nunca duplica lançamento. Essa é a mesma trava "tanto na tela quanto no
+   * banco" usada em outras partes do sistema: aqui cobre a tela/memória, e
+   * o índice único parcial (company_id, referencia_externa) do
+   * sql/018_importacao_fluxo_caixa.sql cobre o banco.
+   */
+  importarLancamentosFluxoCaixa(itens){
+    const refsEntrada = new Set(this._state.entradas.filter(e=>e.referenciaExterna).map(e=>e.referenciaExterna));
+    const refsSaida = new Set(this._state.saidas.filter(s=>s.referenciaExterna).map(s=>s.referenciaExterna));
+    let importadosEntrada = 0, importadosSaida = 0, duplicadosPulados = 0;
+    const erros = [];
+    (itens||[]).forEach((it, i)=>{
+      if(!it || !it.data || !(Number(it.valor)>0)){
+        erros.push({ linha: i+1, motivo: 'Data ou valor inválido.' });
+        return;
+      }
+      const ehSaida = it.tipo === 'saida';
+      const refs = ehSaida ? refsSaida : refsEntrada;
+      if(it.referenciaExterna && refs.has(it.referenciaExterna)){
+        duplicadosPulados++;
+        return;
+      }
+      if(ehSaida){
+        this.addSaida({
+          data: it.data, valor: Number(it.valor), formaPagamento: it.formaPagamento || '',
+          fornecedor: it.clienteNome || '(não informado)', descricao: it.descricao || '',
+          referenciaExterna: it.referenciaExterna || null
+        });
+        importadosSaida++;
+      }else{
+        this.addEntrada({
+          data: it.data, valor: Number(it.valor), formaPagamento: it.formaPagamento || '',
+          clienteNome: it.clienteNome || '(não informado)', descricao: it.descricao || '',
+          referenciaExterna: it.referenciaExterna || null
+        });
+        importadosEntrada++;
+      }
+      if(it.referenciaExterna) refs.add(it.referenciaExterna);
+    });
+    return { importadosEntrada, importadosSaida, duplicadosPulados, erros };
   },
 
   /* ---------------- ETAPA 2: PLANEJADO (estimado por categoria/mês) ---------------- */
