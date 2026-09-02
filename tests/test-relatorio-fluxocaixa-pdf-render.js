@@ -1,13 +1,21 @@
 /* =====================================================================
-   Smoke test (navegador real) do botão de BAIXAR relatório de Fluxo de
+   Smoke test (navegador real) do botão "📄 Emitir relatório" de Fluxo de
    Caixa em PDF (Entradas/Saídas já cadastradas no sistema) — pedido da
    usuária: "quero que inclua tambem um botão para eu puxar o relatorio
-   do dia de entradas e saidas, e do mês. e tambem na aba de dashboard".
+   do dia de entradas e saidas, e do mês. e tambem na aba de dashboard",
+   e no ajuste seguinte: "quero que ele deixe eu escolher o dia do
+   relatorio ou do periodo que eu quero emitir".
 
    Importante: isto é o CAMINHO INVERSO do botão "⬆️ Importar relatório"
    (js/import-fluxocaixa.js, que traz dados de FORA pra dentro) — aqui o
    sistema gera um PDF com os dados que JÁ estão cadastrados no FLYNOW
-   GESTÃO, pra um dia específico ou o mês inteiro.
+   GESTÃO, pra um dia específico ou qualquer período escolhido.
+
+   O botão único "📄 Emitir relatório" abre um modal (abrirEmitirRelatorioFluxoCaixa)
+   com dois campos de data (De/Até) — pré-preenchidos com hoje — e dois
+   atalhos ("Hoje" e "Este mês") pra preencher rápido, além de aceitar
+   qualquer intervalo digitado à mão. O motor de geração continua sendo
+   `gerarPDFFluxoCaixa(dataInicio, dataFim, tituloPeriodo)`.
 
    Para verificar o conteúdo do PDF sem depender de parsear o binário
    gerado (nem disparar um download real no navegador headless), o
@@ -17,14 +25,21 @@
    pra conferir os textos/valores reais que iriam pro PDF.
 
    Cobre:
-   1. Botão "📄 Relatório do dia" e "📄 Relatório do mês" existem em
-      Entradas, Saídas e no Dashboard.
-   2. "Relatório do dia" inclui só os lançamentos de HOJE (soma bate) e
-      exclui um lançamento de um mês diferente.
-   3. "Relatório do mês" inclui os lançamentos de hoje (mesmo mês) e
-      também exclui o lançamento de um mês diferente.
-   4. O nome do arquivo baixado reflete o período (data início_a_fim).
-   5. Gerar relatório de um período sem nenhum lançamento mostra aviso
+   1. Botão "📄 Emitir relatório" existe em Entradas, Saídas e Dashboard.
+   2. O modal abre com os campos De/Até pré-preenchidos com a data de hoje.
+   3. Atalho "Este mês" preenche o período com o primeiro/último dia do
+      mês selecionado na tela que abriu o modal.
+   4. Gerar com "Este mês": inclui os lançamentos de hoje (mesmo mês) e
+      exclui o lançamento de um mês diferente; nome do arquivo cobre o
+      mês inteiro.
+   5. Reabrir e usar o atalho "Hoje": inclui só os lançamentos de HOJE
+      (soma bate) e exclui o lançamento de outro mês/dia; nome do
+      arquivo usa a mesma data de início e fim.
+   6. Período PERSONALIZADO digitado à mão (nem "hoje" nem "o mês
+      inteiro" — o pedido literal dela): escolher exatamente o dia do
+      lançamento de um mês diferente inclui só aquele lançamento.
+   7. Data final antes da inicial mostra aviso e não gera PDF.
+   8. Gerar relatório de um período sem nenhum lançamento mostra aviso
       em vez de gerar um PDF vazio silenciosamente.
    ===================================================================== */
 const { chromium } = require('playwright');
@@ -83,7 +98,9 @@ const path = require('path');
     App.montarMenu();
   });
 
-  // Semeia: 1 entrada + 1 saída de HOJE, e 1 entrada de um mês diferente (não pode aparecer em nenhum dos dois relatórios de hoje/mês atual).
+  // Semeia: 1 entrada + 1 saída de HOJE, e 1 entrada de um dia de um mês diferente
+  // (não pode aparecer em "hoje" nem em "este mês" — só quando o período
+  // personalizado escolhido à mão cobrir exatamente aquele dia).
   await page.evaluate(({ hojeIso, mesAnteriorIso }) => {
     Store.addEntrada({ data: hojeIso, valor: 150, formaPagamento:'PIX', clienteNome:'Cliente Teste' });
     Store.addSaida({ data: hojeIso, valor: 40, formaPagamento:'Dinheiro', fornecedor:'Fornecedor Teste' });
@@ -107,24 +124,67 @@ const path = require('path');
   const checks = [];
   function check(name, cond){ checks.push({name, ok: !!cond}); }
 
-  /* ============ (1) Botões existem em Entradas, Saídas e Dashboard ============ */
+  /* ============ (1) Botão "Emitir relatório" existe em Entradas, Saídas e Dashboard ============ */
   await page.evaluate(() => { location.hash = '#/entradas'; });
   await page.waitForTimeout(150);
-  check('Entradas: botão "Relatório do dia" existe', await page.evaluate(() => !!document.querySelector('button[onclick="baixarRelatorioFluxoCaixaDia()"]')));
-  check('Entradas: botão "Relatório do mês" existe', await page.evaluate(() => !!document.querySelector('button[onclick^="baixarRelatorioFluxoCaixaMes("]')));
+  check('Entradas: botão "Emitir relatório" existe', await page.evaluate(() => !!document.querySelector('button[onclick^="abrirEmitirRelatorioFluxoCaixa("]')));
 
   await page.evaluate(() => { location.hash = '#/saidas'; });
   await page.waitForTimeout(150);
-  check('Saídas: botão "Relatório do dia" existe', await page.evaluate(() => !!document.querySelector('button[onclick="baixarRelatorioFluxoCaixaDia()"]')));
-  check('Saídas: botão "Relatório do mês" existe', await page.evaluate(() => !!document.querySelector('button[onclick^="baixarRelatorioFluxoCaixaMes("]')));
+  check('Saídas: botão "Emitir relatório" existe', await page.evaluate(() => !!document.querySelector('button[onclick^="abrirEmitirRelatorioFluxoCaixa("]')));
 
   await page.evaluate(() => { location.hash = '#/dashboard'; });
   await page.waitForTimeout(150);
-  check('Dashboard: botão "Relatório do dia" existe', await page.evaluate(() => !!document.querySelector('button[onclick="baixarRelatorioFluxoCaixaDia()"]')));
-  check('Dashboard: botão "Relatório do mês" existe', await page.evaluate(() => !!document.querySelector('button[onclick^="baixarRelatorioFluxoCaixaMes("]')));
+  check('Dashboard: botão "Emitir relatório" existe', await page.evaluate(() => !!document.querySelector('button[onclick^="abrirEmitirRelatorioFluxoCaixa("]')));
 
-  /* ============ (2)+(4) Relatório do dia — só os lançamentos de hoje ============ */
-  await page.evaluate(() => { baixarRelatorioFluxoCaixaDia(); });
+  /* ============ (2) O modal abre com os campos pré-preenchidos com hoje ============ */
+  await page.evaluate(() => { location.hash = '#/entradas'; });
+  await page.waitForTimeout(150);
+  await page.click('button[onclick^="abrirEmitirRelatorioFluxoCaixa("]');
+  await page.waitForTimeout(100);
+  const datasIniciais = await page.evaluate(() => ({
+    inicio: document.getElementById('rel_fc_inicio').value,
+    fim: document.getElementById('rel_fc_fim').value
+  }));
+  check('Modal abre com "De" preenchido com hoje', datasIniciais.inicio === datas.hojeIso);
+  check('Modal abre com "Até" preenchido com hoje', datasIniciais.fim === datas.hojeIso);
+
+  /* ============ (3)+(4) Atalho "Este mês" + gerar ============ */
+  await page.click('button:has-text("Este mês")');
+  await page.waitForTimeout(50);
+  const datasEsteMes = await page.evaluate(() => ({
+    inicio: document.getElementById('rel_fc_inicio').value,
+    fim: document.getElementById('rel_fc_fim').value
+  }));
+  check('Atalho "Este mês" preenche do 1º dia do mês', datasEsteMes.inicio === `${datas.ano}-${String(datas.mes).padStart(2,'0')}-01`);
+  check('Atalho "Este mês" preenche até o último dia do mês', /-\d{2}$/.test(datasEsteMes.fim) && datasEsteMes.fim.startsWith(`${datas.ano}-${String(datas.mes).padStart(2,'0')}-`));
+
+  await page.click('button:has-text("Gerar PDF")');
+  await page.waitForTimeout(100);
+  const pdfMes = await page.evaluate(() => window.__ultimoPdfCapturado);
+  const textoMes = pdfMes ? pdfMes.textos.join(' | ') : '';
+  check('Relatório do mês: gerou um PDF (save foi chamado)', !!pdfMes);
+  check('Relatório do mês: inclui a entrada de hoje (R$ 150,00 aparece)', /150,00/.test(textoMes));
+  check('Relatório do mês: inclui a saída de hoje (R$ 40,00 aparece)', /40,00/.test(textoMes));
+  check('Relatório do mês: NÃO inclui o lançamento do mês anterior (999,00 não aparece)', !/999,00/.test(textoMes));
+  check('Relatório do mês: nome do arquivo cobre o mês inteiro (primeiro ao último dia)', pdfMes && /_a_\d{4}-\d{2}-\d{2}\.pdf$/.test(pdfMes.filename) && !pdfMes.filename.includes(datas.hojeIso+'_a_'+datas.hojeIso));
+
+  /* ============ (5) Reabrir e usar o atalho "Hoje" ============ */
+  await page.evaluate(() => { window.__ultimoPdfCapturado = null; });
+  await page.click('button[onclick^="abrirEmitirRelatorioFluxoCaixa("]');
+  await page.waitForTimeout(100);
+  // simula ter mexido nos campos antes (preenche com uma data qualquer) pra confirmar que "Hoje" sobrescreve
+  await page.fill('#rel_fc_inicio', '2000-01-01');
+  await page.fill('#rel_fc_fim', '2000-01-31');
+  await page.click('button:has-text("Hoje")');
+  await page.waitForTimeout(50);
+  const datasHoje = await page.evaluate(() => ({
+    inicio: document.getElementById('rel_fc_inicio').value,
+    fim: document.getElementById('rel_fc_fim').value
+  }));
+  check('Atalho "Hoje" preenche De e Até com a data de hoje', datasHoje.inicio === datas.hojeIso && datasHoje.fim === datas.hojeIso);
+
+  await page.click('button:has-text("Gerar PDF")');
   await page.waitForTimeout(100);
   const pdfDia = await page.evaluate(() => window.__ultimoPdfCapturado);
   const textoDia = pdfDia ? pdfDia.textos.join(' | ') : '';
@@ -135,22 +195,39 @@ const path = require('path');
   check('Relatório do dia: NÃO inclui o lançamento de outro mês (999,00 não aparece)', !/999,00/.test(textoDia));
   check('Relatório do dia: nome do arquivo usa a mesma data de início e fim (é um único dia)', pdfDia && new RegExp(`fluxo-de-caixa-flynow-${datas.hojeIso}_a_${datas.hojeIso}\\.pdf`).test(pdfDia.filename));
 
-  /* ============ (3) Relatório do mês — inclui hoje, exclui o mês anterior ============ */
-  await page.evaluate(() => { location.hash = '#/entradas'; });
-  await page.waitForTimeout(150);
-  await page.evaluate((datas) => { baixarRelatorioFluxoCaixaMes(datas.mes, datas.ano); }, datas);
-  await page.waitForTimeout(100);
-  const pdfMes = await page.evaluate(() => window.__ultimoPdfCapturado);
-  const textoMes = pdfMes ? pdfMes.textos.join(' | ') : '';
-  check('Relatório do mês: gerou um PDF (save foi chamado)', !!pdfMes);
-  check('Relatório do mês: inclui a entrada de hoje (R$ 150,00 aparece)', /150,00/.test(textoMes));
-  check('Relatório do mês: inclui a saída de hoje (R$ 40,00 aparece)', /40,00/.test(textoMes));
-  check('Relatório do mês: NÃO inclui o lançamento do mês anterior (999,00 não aparece)', !/999,00/.test(textoMes));
-  check('Relatório do mês: nome do arquivo cobre o mês inteiro (primeiro ao último dia)', pdfMes && /_a_\d{4}-\d{2}-\d{2}\.pdf$/.test(pdfMes.filename) && !pdfMes.filename.includes(datas.hojeIso+'_a_'+datas.hojeIso));
-
-  /* ============ (5) Período sem nenhum lançamento avisa em vez de gerar PDF vazio ============ */
+  /* ============ (6) Período PERSONALIZADO — o pedido literal dela ("escolher o dia ou o período") ============ */
   await page.evaluate(() => { window.__ultimoPdfCapturado = null; });
-  await page.evaluate(() => { gerarPDFFluxoCaixa('2000-01-01', '2000-01-31', 'Janeiro/2000 (sem dados)'); });
+  await page.click('button[onclick^="abrirEmitirRelatorioFluxoCaixa("]');
+  await page.waitForTimeout(100);
+  await page.fill('#rel_fc_inicio', datas.mesAnteriorIso);
+  await page.fill('#rel_fc_fim', datas.mesAnteriorIso);
+  await page.click('button:has-text("Gerar PDF")');
+  await page.waitForTimeout(100);
+  const pdfPersonalizado = await page.evaluate(() => window.__ultimoPdfCapturado);
+  const textoPersonalizado = pdfPersonalizado ? pdfPersonalizado.textos.join(' | ') : '';
+  check('Período personalizado: gerou um PDF pro dia escolhido à mão (não é "hoje" nem "este mês")', !!pdfPersonalizado);
+  check('Período personalizado: inclui o lançamento daquele dia específico (R$ 999,00)', /999,00/.test(textoPersonalizado));
+  check('Período personalizado: NÃO inclui os lançamentos de hoje (150,00 não aparece)', !/150,00/.test(textoPersonalizado));
+  check('Período personalizado: nome do arquivo usa a data escolhida', pdfPersonalizado && new RegExp(`fluxo-de-caixa-flynow-${datas.mesAnteriorIso}_a_${datas.mesAnteriorIso}\\.pdf`).test(pdfPersonalizado.filename));
+
+  /* ============ (7) Data final antes da inicial: avisa e não gera ============ */
+  await page.evaluate(() => { window.__ultimoPdfCapturado = null; });
+  await page.click('button[onclick^="abrirEmitirRelatorioFluxoCaixa("]');
+  await page.waitForTimeout(100);
+  await page.fill('#rel_fc_inicio', datas.hojeIso);
+  await page.fill('#rel_fc_fim', datas.mesAnteriorIso);
+  await page.click('button:has-text("Gerar PDF")');
+  await page.waitForTimeout(100);
+  const pdfInvalido = await page.evaluate(() => window.__ultimoPdfCapturado);
+  const toastInvalido = await page.evaluate(() => document.getElementById('toast').textContent);
+  check('Data final antes da inicial: NÃO gera PDF', !pdfInvalido);
+  check('Data final antes da inicial: avisa com uma mensagem clara', /data final não pode ser antes/i.test(toastInvalido));
+  await page.click('.modal-close, button:has-text("Cancelar")');
+  await page.waitForTimeout(100);
+
+  /* ============ (8) Período sem nenhum lançamento avisa em vez de gerar PDF vazio ============ */
+  await page.evaluate(() => { window.__ultimoPdfCapturado = null; });
+  await page.evaluate(() => { gerarPDFFluxoCaixa('2000-02-01', '2000-02-28', 'Fevereiro/2000 (sem dados)'); });
   await page.waitForTimeout(100);
   const pdfVazio = await page.evaluate(() => window.__ultimoPdfCapturado);
   const toastVazio = await page.evaluate(() => document.getElementById('toast').textContent);

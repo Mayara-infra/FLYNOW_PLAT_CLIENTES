@@ -210,8 +210,7 @@ function renderDashboard(root){
         </div>
       </div>
       <div class="actions" style="display:flex;gap:8px;flex-wrap:wrap;align-self:flex-end;">
-        <button class="btn btn-secondary" onclick="baixarRelatorioFluxoCaixaDia()" title="Baixar em PDF as entradas e saídas cadastradas hoje">📄 Relatório do dia</button>
-        <button class="btn btn-secondary" onclick="baixarRelatorioFluxoCaixaMes(${mes}, ${ano})" title="Baixar em PDF as entradas e saídas de ${NOMES_MESES[mes-1]}/${ano}">📄 Relatório do mês</button>
+        <button class="btn btn-secondary" onclick="abrirEmitirRelatorioFluxoCaixa(${mes}, ${ano})" title="Baixar em PDF as entradas e saídas já cadastradas, escolhendo o dia ou o período">📄 Emitir relatório</button>
       </div>
     </div>
 

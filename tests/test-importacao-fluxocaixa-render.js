@@ -89,6 +89,22 @@ const { jsPDF } = require(path.join(__dirname, '..', 'vendor', 'jspdf.umd.min.js
     'utf8'
   );
 
+  // ---- CSV só de saída, num mês DIFERENTE do mês atual (calculado a partir de
+  //      "hoje", nunca fixo) — pra testar o ajuste de navegação/filtro: importar
+  //      a partir da tela de Saídas precisa voltar pra Saídas (não Entradas) e
+  //      já mostrar o mês do lançamento importado, mesmo que seja diferente do
+  //      mês que a tela de Saídas estava mostrando antes de abrir o import.
+  const hojeNode = new Date();
+  const mesAnteriorNode = new Date(hojeNode.getFullYear(), hojeNode.getMonth()-1, 10);
+  const mesAnteriorBr = `${String(mesAnteriorNode.getDate()).padStart(2,'0')}/${String(mesAnteriorNode.getMonth()+1).padStart(2,'0')}/${mesAnteriorNode.getFullYear()}`;
+  const mesAnteriorInfo = { mes: mesAnteriorNode.getMonth()+1, ano: mesAnteriorNode.getFullYear() };
+  const csvSaidaNav = path.join(tmpDir, 'fluxo-saida-navegacao.csv');
+  fs.writeFileSync(csvSaidaNav,
+    'Data,Valor,Tipo,Forma de pagamento,Cliente/Fornecedor,ID\n' +
+    `${mesAnteriorBr},77,Saida,Dinheiro,Fornecedor Nav,ext-nav-saida\n`,
+    'utf8'
+  );
+
   const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
   const page = await browser.newPage();
   const pageErrors = [];
@@ -135,17 +151,20 @@ const { jsPDF } = require(path.join(__dirname, '..', 'vendor', 'jspdf.umd.min.js
   const checks = [];
   function check(name, cond){ checks.push({name, ok: !!cond}); }
 
-  /* ============ (1) Botão existe em Entradas e Saídas ============ */
+  /* ============ (1) Botão existe em Entradas e Saídas, cada um avisando a tela de origem ============ */
   await page.evaluate(() => { location.hash = '#/entradas'; });
   await page.waitForTimeout(150);
-  check('Botão "Importar relatório" existe na tela de Entradas', await page.evaluate(() => !!document.querySelector('button[onclick="abrirImportarFluxoCaixa()"]')));
+  check('Botão "Importar relatório" existe na tela de Entradas', await page.evaluate(() => !!document.querySelector('button[onclick="abrirImportarFluxoCaixa(\'entradas\')"]')));
 
   await page.evaluate(() => { location.hash = '#/saidas'; });
   await page.waitForTimeout(150);
-  check('Botão "Importar relatório" existe na tela de Saídas', await page.evaluate(() => !!document.querySelector('button[onclick="abrirImportarFluxoCaixa()"]')));
+  check('Botão "Importar relatório" existe na tela de Saídas', await page.evaluate(() => !!document.querySelector('button[onclick="abrirImportarFluxoCaixa(\'saidas\')"]')));
+
+  await page.evaluate(() => { location.hash = '#/entradas'; });
+  await page.waitForTimeout(150);
 
   /* ============ (2)+(3) Upload do PDF sintético — vai direto pra conferência ============ */
-  await page.evaluate(() => abrirImportarFluxoCaixa());
+  await page.evaluate(() => abrirImportarFluxoCaixa('entradas'));
   await page.waitForTimeout(100);
   await page.setInputFiles('#imp_fc_arquivo', pdfPath);
   await page.waitForFunction(() => window._importarFluxoCaixa && window._importarFluxoCaixa.etapa === 'conferencia', { timeout: 10000 });
@@ -336,6 +355,36 @@ const { jsPDF } = require(path.join(__dirname, '..', 'vendor', 'jspdf.umd.min.js
   }));
   check('Listagem diária: entrada "Venda" foi criada com o valor certo', dadosListagem.entrada && dadosListagem.entrada.valor===100 && dadosListagem.entrada.descricao==='Venda');
   check('Listagem diária: saída "Sangria" foi criada com valor POSITIVO e fornecedor "(não informado)"', dadosListagem.saida && dadosListagem.saida.valor===30 && dadosListagem.saida.fornecedor==='(não informado)' && dadosListagem.saida.descricao==='Sangria');
+
+  /* ============ (14) Ajuste: importar a partir de Saídas volta pra Saídas e mostra o mês certo ============
+     Reproduz o relato da usuária ("ele leu, mas não importou as saidas"): o que
+     realmente acontecia era a tela sempre voltar pra Entradas ao concluir, e o
+     filtro de mês da tela de Saídas não acompanhar a data do relatório importado
+     — os lançamentos existiam, só ficavam fora de vista. */
+  await page.evaluate(() => { location.hash = '#/saidas'; });
+  await page.waitForTimeout(150);
+  await page.evaluate(() => abrirImportarFluxoCaixa('saidas'));
+  await page.waitForTimeout(100);
+  const telaOrigemGuardada = await page.evaluate(() => window._importarFluxoCaixa.telaOrigem);
+  check('Import aberto a partir de Saídas guarda "saidas" como tela de origem', telaOrigemGuardada === 'saidas');
+
+  await page.setInputFiles('#imp_fc_arquivo', csvSaidaNav);
+  await page.waitForFunction(() => window._importarFluxoCaixa && window._importarFluxoCaixa.etapa === 'mapeamento', { timeout: 10000 });
+  await page.click('button:has-text("Continuar")');
+  await page.waitForTimeout(150);
+  await page.click('button:has-text("Importar linhas marcadas")');
+  await page.waitForTimeout(150);
+  await page.click('button:has-text("Concluir")');
+  await page.waitForTimeout(150);
+
+  const hashAposConcluir = await page.evaluate(() => location.hash);
+  check('"Concluir" volta pra Saídas (não pra Entradas) quando abriu a partir de lá', hashAposConcluir === '#/saidas');
+  const filtroSaidasAtualizado = await page.evaluate(() => window._filtroSaidas);
+  check('Filtro de mês/ano de Saídas foi atualizado pro mês do lançamento importado', filtroSaidasAtualizado.mes === mesAnteriorInfo.mes && filtroSaidasAtualizado.ano === mesAnteriorInfo.ano);
+  const textoTelaSaidas = await page.locator('#viewRoot').innerText();
+  const saidaNavCriada = await page.evaluate(() => Store.get().saidas.find(s=>s.referenciaExterna==='ext-nav-saida'));
+  check('A saída importada a partir de Saídas foi criada de verdade', saidaNavCriada && saidaNavCriada.valor===77 && saidaNavCriada.fornecedor==='Fornecedor Nav');
+  check('A tela de Saídas, já no mês certo, mostra a saída recém-importada (não fica "escondida")', /Fornecedor Nav/.test(textoTelaSaidas));
 
   check('Nenhum erro de JS disparado durante todo o teste', pageErrors.length === 0);
 

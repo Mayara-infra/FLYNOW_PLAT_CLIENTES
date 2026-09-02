@@ -200,6 +200,13 @@ function gerarPDFListaCompras(){
    faz o caminho inverso: baixa em PDF os lançamentos que JÁ estão
    cadastrados no FLYNOW GESTÃO, pra um dia específico ou o mês inteiro —
    pra imprimir, guardar ou mandar pra alguém.
+
+   Ajuste: ela pediu, na sequência, para poder "escolher o dia do
+   relatorio ou do periodo" em vez de só "hoje"/"o mês selecionado na
+   tela" — o botão único "📄 Emitir relatório" (abrirEmitirRelatorioFluxoCaixa,
+   mais abaixo) abre um modal com um seletor de data de início/fim (com
+   atalhos "Hoje" e "Este mês" pra preencher rápido), sem tirar o motor
+   `gerarPDFFluxoCaixa` de baixo.
    ===================================================================== */
 function gerarPDFFluxoCaixa(dataInicio, dataFim, tituloPeriodo){
   try{
@@ -307,16 +314,68 @@ function gerarPDFFluxoCaixa(dataInicio, dataFim, tituloPeriodo){
   }
 }
 
-/** Botão "📄 Relatório do dia" — usa a data de hoje. */
+/** Usada pelo modal de emissão ("Hoje") e por quem quiser chamar o atalho direto. */
 function baixarRelatorioFluxoCaixaDia(){
   const hoje = new Date().toISOString().substring(0,10);
   gerarPDFFluxoCaixa(hoje, hoje, fmtData(hoje+'T00:00:00'));
 }
 
-/** Botão "📄 Relatório do mês" — usa o mês/ano já selecionado na própria tela. */
+/** Usada pelo modal de emissão ("Este mês") e por quem quiser chamar o atalho direto. */
 function baixarRelatorioFluxoCaixaMes(mes, ano){
   const inicio = `${ano}-${String(mes).padStart(2,'0')}-01`;
   const ultimoDia = new Date(ano, mes, 0).getDate();
   const fim = `${ano}-${String(mes).padStart(2,'0')}-${String(ultimoDia).padStart(2,'0')}`;
   gerarPDFFluxoCaixa(inicio, fim, `${NOMES_MESES[mes-1]}/${ano}`);
+}
+
+/* =====================================================================
+   Modal "📄 Emitir relatório" — deixa a usuária ESCOLHER o dia ou o
+   período que quer baixar, em vez de só "hoje" ou "o mês selecionado
+   na tela". Pedido dela: "quero que ele deixe eu escolher o dia do
+   relatorio ou do periodo que eu quero emitir" — o relatório do dia
+   anterior só cobria "hoje", o que não ajuda quando ela quer o PDF de
+   um dia passado (ex.: conferir o fechamento de ontem) ou de um
+   intervalo que não é um mês inteiro.
+   ===================================================================== */
+function abrirEmitirRelatorioFluxoCaixa(mes, ano){
+  const hoje = new Date().toISOString().substring(0,10);
+  window._emitirRelatorioFC = { mes: mes || (new Date().getMonth()+1), ano: ano || new Date().getFullYear() };
+  const html = `
+    <button class="modal-close" onclick="Modal.closeCustom()">×</button>
+    <h3>Emitir relatório de Fluxo de Caixa (PDF)</h3>
+    <p class="small-muted">Escolha o dia ou o período que você quer baixar — o PDF traz as entradas e saídas já cadastradas no FLYNOW GESTÃO nesse intervalo.</p>
+    <div class="form-grid">
+      <div class="field"><label>De</label><input type="date" id="rel_fc_inicio" value="${hoje}"></div>
+      <div class="field"><label>Até</label><input type="date" id="rel_fc_fim" value="${hoje}"></div>
+    </div>
+    <div class="actions" style="display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 18px;">
+      <button class="btn btn-secondary btn-sm" onclick="_emitirRelatorioFC_preencherHoje()">Hoje</button>
+      <button class="btn btn-secondary btn-sm" onclick="_emitirRelatorioFC_preencherMes()">Este mês</button>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
+      <button class="btn btn-primary" onclick="_emitirRelatorioFC_confirmar()">Gerar PDF</button>
+    </div>
+  `;
+  Modal.openCustom(html);
+}
+function _emitirRelatorioFC_preencherHoje(){
+  const hoje = new Date().toISOString().substring(0,10);
+  document.getElementById('rel_fc_inicio').value = hoje;
+  document.getElementById('rel_fc_fim').value = hoje;
+}
+function _emitirRelatorioFC_preencherMes(){
+  const { mes, ano } = window._emitirRelatorioFC;
+  const ultimoDia = new Date(ano, mes, 0).getDate();
+  document.getElementById('rel_fc_inicio').value = `${ano}-${String(mes).padStart(2,'0')}-01`;
+  document.getElementById('rel_fc_fim').value = `${ano}-${String(mes).padStart(2,'0')}-${String(ultimoDia).padStart(2,'0')}`;
+}
+function _emitirRelatorioFC_confirmar(){
+  const inicio = document.getElementById('rel_fc_inicio').value;
+  const fim = document.getElementById('rel_fc_fim').value;
+  if(!inicio || !fim){ showToast('Escolha a data de início e a data final.', 'erro'); return; }
+  if(fim < inicio){ showToast('A data final não pode ser antes da data de início.', 'erro'); return; }
+  const titulo = inicio===fim ? fmtData(inicio+'T00:00:00') : `${fmtData(inicio+'T00:00:00')} a ${fmtData(fim+'T00:00:00')}`;
+  gerarPDFFluxoCaixa(inicio, fim, titulo);
+  Modal.closeCustom();
 }

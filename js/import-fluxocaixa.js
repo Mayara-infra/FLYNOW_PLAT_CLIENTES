@@ -51,6 +51,18 @@
    Cada linha marcada passa por Store.importarLancamentosFluxoCaixa,
    que usa addEntrada/addSaida — as mesmas funções do cadastro manual —
    então nenhuma regra de negócio é duplicada aqui.
+
+   Ajuste: a usuária relatou que um relatório "leu, mas não importou as
+   saídas" — na real, as saídas TINHAM sido importadas certinho, só que
+   (a) a tela sempre voltava pra Entradas ao clicar "Concluir", mesmo
+   quando a importação foi aberta a partir de Saídas, e (b) o filtro de
+   mês/ano de cada tela é independente e não acompanhava a data do
+   relatório importado — então, se o relatório era de um dia/mês
+   diferente do que a tela estava mostrando, os lançamentos existiam
+   mas ficavam fora de vista. Corrigido: `abrirImportarFluxoCaixa`
+   guarda de qual tela veio (`telaOrigem`), "Concluir" volta pra essa
+   tela, e a confirmação da importação ajusta `window._filtroEntradas`/
+   `window._filtroSaidas` pra já mostrar o período que acabou de entrar.
    ===================================================================== */
 
 /** Campos que sabemos preencher a partir de uma planilha de fluxo de caixa. */
@@ -135,7 +147,7 @@ function _dataBrParaIso(s){
  * porque o PDF não guarda "linhas de tabela", só texto solto posicionado.
  */
 async function _extrairLinhasPdfRelatorio(arrayBuffer){
-  pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js?v=29';
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js?v=30';
   const doc = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
 
   const linhasTexto = [];
@@ -273,11 +285,18 @@ function _prepararLinhasParaConferencia(linhasBrutas){
   });
 }
 
-function abrirImportarFluxoCaixa(){
+/**
+ * @param {string} [telaOrigem] 'entradas' ou 'saidas' — a tela de onde o botão
+ * "⬆️ Importar relatório" foi clicado. Guardado pra, ao terminar (botão
+ * "Concluir"), voltar pra ESSA tela em vez de sempre ir pra Entradas — um
+ * relatório aberto a partir de Saídas que só trouxe saída não pode deixar a
+ * usuária "presa" numa tela de Entradas vazia achando que nada foi importado.
+ */
+function abrirImportarFluxoCaixa(telaOrigem){
   window._importarFluxoCaixa = {
     etapa: 'upload', headers: [], linhas: [], linhasNormalizadas: [], linhasInvalidas: 0,
     mapeamento: {}, nomeArquivo: '', declaredTotalEntrada: null, declaredTotalSaida: null,
-    linhasIgnoradasControle: 0, origem: null
+    linhasIgnoradasControle: 0, origem: null, telaOrigem: telaOrigem || 'entradas'
   };
   _renderModalImportarFluxoCaixa();
 }
@@ -350,7 +369,13 @@ async function _importarFluxoCaixa_lerArquivo(input){
   reader.onerror = () => { showToast('Não foi possível ler o arquivo. Tente novamente.', 'erro'); };
   reader.onload = (e) => {
     try{
-      const wb = ehCsv ? XLSX.read(e.target.result, {type:'string'}) : XLSX.read(e.target.result, {type:'array'});
+      // raw:true evita que o SheetJS "adivinhe" datas ambíguas em CSV — sem isso,
+      // uma data em dd/mm/aaaa com dia <= 12 (ex.: "10/08/2026") é lida como se
+      // fosse mm/dd/aaaa (americano) e vira um dia/mês TROCADO silenciosamente
+      // (achado ao investigar o relato "não importou as saídas" — a causa real
+      // foi outra, mas este bug de data também apareceu na investigação e podia
+      // corromper datas de qualquer CSV/planilha importada sem nenhum aviso).
+      const wb = ehCsv ? XLSX.read(e.target.result, {type:'string', raw:true}) : XLSX.read(e.target.result, {type:'array', raw:true});
       const primeiraAba = wb.SheetNames[0];
       if(!primeiraAba){ showToast('Não encontrei nenhuma aba/planilha nesse arquivo.', 'erro'); return; }
       const todasLinhas = XLSX.utils.sheet_to_json(wb.Sheets[primeiraAba], {header:1, defval:''});
@@ -561,12 +586,33 @@ function _importarFluxoCaixa_confirmarImportacao(){
   resultado.naoSelecionadas = naoSelecionadas;
   st.resultado = resultado;
   st.etapa = 'resultado';
+
+  // Ajusta o filtro de mês/ano das telas de Entradas e Saídas pra já mostrar
+  // o período importado — sem isso, um relatório de um dia/mês diferente do
+  // que estava selecionado na tela fica "invisível" e parece que não importou
+  // nada (ela relatou exatamente isso ao importar um relatório de um dia
+  // diferente do mês que a tela de Saídas estava mostrando).
+  const primeiraEntrada = selecionadas.find(l=>l.tipo==='entrada');
+  const primeiraSaida = selecionadas.find(l=>l.tipo==='saida');
+  if(primeiraEntrada){
+    const [ano, mes] = primeiraEntrada.data.split('-').map(Number);
+    window._filtroEntradas = { mes, ano };
+  }
+  if(primeiraSaida){
+    const [ano, mes] = primeiraSaida.data.split('-').map(Number);
+    window._filtroSaidas = { mes, ano };
+  }
+
   _renderModalImportarFluxoCaixa();
   App.rerender();
 }
 
 function _htmlImportarFluxoCaixaResultado(r){
   const totalOk = r.importadosEntrada + r.importadosSaida;
+  // Volta pra tela de onde a importação foi aberta (Entradas ou Saídas) — nunca
+  // sempre pra Entradas, senão um relatório importado a partir de Saídas (ou que
+  // só trouxe saída) faz parecer que nada foi importado.
+  const telaOrigem = (window._importarFluxoCaixa && window._importarFluxoCaixa.telaOrigem) || 'entradas';
   return `
     <div class="note-box ${totalOk>0?'info':'error'}">
       <span class="icon">${totalOk>0?'✅':'⚠️'}</span>
@@ -580,7 +626,7 @@ function _htmlImportarFluxoCaixaResultado(r){
       </span>
     </div>
     <div class="modal-actions">
-      <button class="btn btn-primary" onclick="Modal.closeCustom();App.navigate('entradas');">Concluir</button>
+      <button class="btn btn-primary" onclick="Modal.closeCustom();App.navigate('${telaOrigem}');">Concluir</button>
     </div>
   `;
 }
