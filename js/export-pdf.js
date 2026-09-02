@@ -189,3 +189,134 @@ function gerarPDFListaCompras(){
     showToast('Não foi possível gerar o PDF. Use a opção Imprimir como alternativa.', 'erro');
   }
 }
+
+/* =====================================================================
+   Exportação em PDF do Fluxo de Caixa (entradas + saídas de um período)
+   ---------------------------------------------------------------------
+   Pedido da usuária: "quero que inclua tambem um botão para eu puxar o
+   relatorio do dia de entradas e saidas, e do mês. e tambem na aba de
+   dashboard". Diferente do botão "⬆️ Importar relatório" (que traz dados
+   de FORA pra dentro do sistema, ver js/import-fluxocaixa.js), este aqui
+   faz o caminho inverso: baixa em PDF os lançamentos que JÁ estão
+   cadastrados no FLYNOW GESTÃO, pra um dia específico ou o mês inteiro —
+   pra imprimir, guardar ou mandar pra alguém.
+   ===================================================================== */
+function gerarPDFFluxoCaixa(dataInicio, dataFim, tituloPeriodo){
+  try{
+    const state = Store.get();
+    const entradas = state.entradas.filter(e=>e.data>=dataInicio && e.data<=dataFim).sort((a,b)=>a.data.localeCompare(b.data));
+    const saidas = state.saidas.filter(s=>s.data>=dataInicio && s.data<=dataFim).sort((a,b)=>a.data.localeCompare(b.data));
+    if(entradas.length===0 && saidas.length===0){
+      showToast('Nenhuma entrada ou saída cadastrada nesse período.', 'erro');
+      return;
+    }
+    const totalEntradas = Calc.somaLancamentos(entradas);
+    const totalSaidas = Calc.somaLancamentos(saidas);
+    const resultadoPeriodo = totalEntradas - totalSaidas;
+
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({unit:'pt', format:'a4'});
+    const margin = 40; let y = margin;
+    const pageWidth = 595;
+
+    doc.setFillColor(33,31,51);
+    doc.rect(0,0,pageWidth,70,'F');
+    try{
+      doc.setFillColor(255,255,255);
+      doc.roundedRect(margin, 16, 96, 38, 4, 4, 'F');
+      doc.addImage(FLYNOW_LOGO_BASE64, 'PNG', margin+8, 24, 80, 28.05);
+    }catch(e){
+      doc.setFont('helvetica','bold'); doc.setFontSize(17); doc.setTextColor(255,255,255);
+      doc.text('FLYNOW GESTÃO', margin, 32);
+    }
+    doc.setFont('helvetica','normal'); doc.setFontSize(10.5); doc.setTextColor(199,198,224);
+    doc.text('Relatório de Fluxo de Caixa · FLYNOW GESTÃO', margin+108, 40);
+    doc.text('Gerado em ' + new Date().toLocaleDateString('pt-BR'), pageWidth-margin, 32, {align:'right'});
+    y = 96;
+
+    doc.setFont('helvetica','bold'); doc.setFontSize(14); doc.setTextColor(33,31,51);
+    doc.text(state.meta.empresa || 'FLYNOW GESTÃO', margin, y);
+    doc.setFont('helvetica','normal'); doc.setFontSize(10.5); doc.setTextColor(90,100,110);
+    doc.text(`Período: ${tituloPeriodo}`, pageWidth-margin, y, {align:'right'});
+    y += 8;
+    doc.setDrawColor(220,225,230); doc.line(margin, y+8, pageWidth-margin, y+8); y += 26;
+
+    const resumo = [
+      ['Total de entradas', fmtBRL(totalEntradas)],
+      ['Total de saídas', fmtBRL(totalSaidas)],
+      ['Resultado', fmtBRL(resultadoPeriodo)]
+    ];
+    doc.setFontSize(11);
+    resumo.forEach(([label,val])=>{
+      doc.setFont('helvetica','normal'); doc.setTextColor(90,100,110);
+      doc.text(label, margin, y);
+      const ehResultadoNegativo = label==='Resultado' && resultadoPeriodo<0;
+      doc.setFont('helvetica','bold');
+      if(ehResultadoNegativo) doc.setTextColor(214,69,69); else doc.setTextColor(33,31,51);
+      doc.text(String(val), pageWidth-margin, y, {align:'right'});
+      y += 20;
+    });
+    y += 6;
+
+    const colX = { data: margin, categoria: margin+68, descricao: margin+178, forma: pageWidth-192, valor: pageWidth-margin };
+    const desenharTabela = (titulo, linhas) => {
+      if(linhas.length===0) return;
+      if(y > 700){ doc.addPage(); y = margin; }
+      doc.setDrawColor(220,225,230); doc.line(margin, y, pageWidth-margin, y); y += 20;
+      doc.setFont('helvetica','bold'); doc.setFontSize(12); doc.setTextColor(33,31,51);
+      doc.text(titulo, margin, y); y += 18;
+
+      doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(90,100,110);
+      doc.text('Data', colX.data, y);
+      doc.text('Categoria', colX.categoria, y);
+      doc.text('Cliente/Descrição', colX.descricao, y);
+      doc.text('Forma pgto', colX.forma, y);
+      doc.text('Valor', colX.valor, y, {align:'right'});
+      y += 8; doc.setDrawColor(220,225,230); doc.line(margin, y, pageWidth-margin, y); y += 14;
+
+      doc.setFont('helvetica','normal'); doc.setFontSize(9.5);
+      linhas.forEach(l=>{
+        if(y > 780){ doc.addPage(); y = margin; }
+        const cat = state.categorias.find(c=>c.id===l.categoriaId);
+        const descricao = l.clienteNome || l.fornecedor || l.descricao || '—';
+        doc.setTextColor(33,31,51);
+        doc.text(fmtData(l.data+'T00:00:00'), colX.data, y);
+        doc.setTextColor(90,100,110);
+        doc.text(doc.splitTextToSize(cat?cat.nome:'—', 100)[0], colX.categoria, y);
+        doc.text(doc.splitTextToSize(descricao, pageWidth-192-colX.descricao-8)[0], colX.descricao, y);
+        doc.text(l.formaPagamento || '—', colX.forma, y);
+        doc.setFont('helvetica','bold'); doc.setTextColor(33,31,51);
+        doc.text(fmtBRL(l.valor), colX.valor, y, {align:'right'});
+        doc.setFont('helvetica','normal');
+        y += 16;
+      });
+      y += 12;
+    };
+
+    desenharTabela('Entradas', entradas);
+    desenharTabela('Saídas', saidas);
+
+    doc.setFontSize(8.5); doc.setTextColor(140,140,155);
+    doc.text('FLYNOW GESTÃO · FLYNOW Consultoria de Negócios.', margin, 815);
+
+    doc.save(`fluxo-de-caixa-flynow-${dataInicio}_a_${dataFim}.pdf`);
+    showToast('PDF gerado.');
+  }catch(e){
+    console.error(e);
+    showToast('Não foi possível gerar o PDF. Use a opção Imprimir como alternativa.', 'erro');
+  }
+}
+
+/** Botão "📄 Relatório do dia" — usa a data de hoje. */
+function baixarRelatorioFluxoCaixaDia(){
+  const hoje = new Date().toISOString().substring(0,10);
+  gerarPDFFluxoCaixa(hoje, hoje, fmtData(hoje+'T00:00:00'));
+}
+
+/** Botão "📄 Relatório do mês" — usa o mês/ano já selecionado na própria tela. */
+function baixarRelatorioFluxoCaixaMes(mes, ano){
+  const inicio = `${ano}-${String(mes).padStart(2,'0')}-01`;
+  const ultimoDia = new Date(ano, mes, 0).getDate();
+  const fim = `${ano}-${String(mes).padStart(2,'0')}-${String(ultimoDia).padStart(2,'0')}`;
+  gerarPDFFluxoCaixa(inicio, fim, `${NOMES_MESES[mes-1]}/${ano}`);
+}

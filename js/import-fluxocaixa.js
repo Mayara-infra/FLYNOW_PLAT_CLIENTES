@@ -114,23 +114,32 @@ function _dataBrParaIso(s){
 }
 
 /**
- * Extrai as linhas de um PDF no layout "Relatório de Vendas" já validado
- * (ID, Data, Hora, Cliente, Forma de pagamento, Total, Itens, Status).
+ * Extrai as linhas de um PDF, reconhecendo dois layouts já validados com
+ * arquivos reais da usuária (outros layouts são recusados com aviso, em
+ * vez de arriscar adivinhar):
+ *
+ * 1. "Relatório de Vendas" — ID, Data, Hora, Cliente, Forma de pagamento,
+ *    Total, Itens, Status. Só entradas (ou só saídas, se o título disser
+ *    "Relatório de Saídas"/"de Despesas").
+ * 2. "Entradas e Saídas Listagem" — um extrato do caixa do dia, com ID,
+ *    Data+Hora, Referência (texto livre — "Venda", "Sangria", "Taxa
+ *    delivery"...), Valor (pode vir NEGATIVO pra indicar saída — nesse
+ *    layout o sinal do valor é quem manda, não o texto do Tipo) e Tipo.
+ *    Linhas de controle de caixa (`aberturacaixa`/`fechamentocaixa`) não
+ *    são lançamentos de verdade — são só marcadores de abertura/fechamento
+ *    do caixa físico — e ficam de fora, contadas à parte pra nunca
+ *    desaparecerem silenciosamente do resultado.
+ *
  * Usa pdf.js pra pegar cada pedaço de texto com sua posição (x,y), agrupa
  * por linha (mesma altura Y) e junta em ordem da esquerda pra direita —
  * porque o PDF não guarda "linhas de tabela", só texto solto posicionado.
- * Se nenhuma linha bater com o formato esperado, avisa que o layout não
- * foi reconhecido em vez de arriscar importar algo errado.
  */
 async function _extrairLinhasPdfRelatorio(arrayBuffer){
-  pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js?v=28';
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js?v=29';
   const doc = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-  const rowRegex = /^(\d+)\s+(\d{2}\/\d{2}\/\d{4})\s+(\d{2}:\d{2})\s+(.+?)\s+(Dinheiro|PIX|Cart[aã]o de D[eé]bito|Cart[aã]o de Cr[eé]dito|Boleto|Transfer[eê]ncia|Fiado)\s+R\$\s*([\d.,]+)\s+(\d+)\s+(\w+)\s*$/;
 
-  const linhas = [];
-  let declaredTotal = null;
+  const linhasTexto = [];
   let tituloTexto = '';
-
   for(let p=1; p<=doc.numPages; p++){
     const pg = await doc.getPage(p);
     const content = await pg.getTextContent();
@@ -147,34 +156,108 @@ async function _extrairLinhasPdfRelatorio(arrayBuffer){
     Object.keys(porY).map(Number).sort((a,b)=>b-a).forEach(y=>{
       const linhaItens = porY[y].sort((a,b)=>a.x-b.x);
       const texto = linhaItens.map(i=>i.str).join(' ').replace(/\s+/g,' ').trim();
-      const m = texto.match(rowRegex);
-      if(m){
-        const clienteBruto = m[4].trim();
-        const nome = (!clienteBruto || /^n\.?i\.?$/i.test(clienteBruto)) ? '(não informado)' : clienteBruto;
-        linhas.push({
-          referenciaExterna: m[1],
-          data: _dataBrParaIso(m[2]),
-          horaDisplay: m[3],
-          nome,
-          formaPagamento: m[5],
-          valor: _parseNumeroImportado(m[6]),
-          status: m[8],
-          tipo: 'entrada', // ajustado logo abaixo, conforme o título do relatório
-          descricao: ''
-        });
-      }else{
-        const tm = texto.match(/Total em Vendas:\s*R\$\s*([\d.,]+)/);
-        if(tm) declaredTotal = _parseNumeroImportado(tm[1]);
-      }
+      if(texto) linhasTexto.push(texto);
     });
   }
+
+  if(/entradas\s+e\s+sa[ií]das\s+listagem/i.test(tituloTexto)){
+    return _extrairLayoutListagemDiaria(linhasTexto);
+  }
+  return _extrairLayoutRelatorioVendas(linhasTexto, tituloTexto);
+}
+
+/** Layout 1: "Relatório de Vendas" (ID, Data, Hora, Cliente, Forma de pagamento, Total, Itens, Status). */
+function _extrairLayoutRelatorioVendas(linhasTexto, tituloTexto){
+  const rowRegex = /^(\d+)\s+(\d{2}\/\d{2}\/\d{4})\s+(\d{2}:\d{2})\s+(.+?)\s+(Dinheiro|PIX|Cart[aã]o de D[eé]bito|Cart[aã]o de Cr[eé]dito|Boleto|Transfer[eê]ncia|Fiado)\s+R\$\s*([\d.,]+)\s+(\d+)\s+(\w+)\s*$/;
+
+  const linhas = [];
+  let declaredTotal = null;
+
+  linhasTexto.forEach(texto=>{
+    const m = texto.match(rowRegex);
+    if(m){
+      const clienteBruto = m[4].trim();
+      const nome = (!clienteBruto || /^n\.?i\.?$/i.test(clienteBruto)) ? '(não informado)' : clienteBruto;
+      linhas.push({
+        referenciaExterna: m[1],
+        data: _dataBrParaIso(m[2]),
+        horaDisplay: m[3],
+        nome,
+        formaPagamento: m[5],
+        valor: _parseNumeroImportado(m[6]),
+        status: m[8],
+        tipo: 'entrada', // ajustado logo abaixo, conforme o título do relatório
+        descricao: ''
+      });
+    }else{
+      const tm = texto.match(/Total em Vendas:\s*R\$\s*([\d.,]+)/);
+      if(tm) declaredTotal = _parseNumeroImportado(tm[1]);
+    }
+  });
 
   const formatoReconhecido = linhas.length > 0;
   let tipoPadrao = 'entrada';
   if(/relat[oó]rio de sa[ií]das/i.test(tituloTexto) || /relat[oó]rio de despesas/i.test(tituloTexto)) tipoPadrao = 'saida';
   linhas.forEach(l=>{ l.tipo = tipoPadrao; });
 
-  return { formatoReconhecido, linhas, declaredTotal, tipoPadrao };
+  return {
+    formatoReconhecido, linhas, tipoPadrao, linhasIgnoradasControle: 0,
+    declaredTotalEntrada: tipoPadrao==='entrada' ? declaredTotal : null,
+    declaredTotalSaida: tipoPadrao==='saida' ? declaredTotal : null
+  };
+}
+
+/**
+ * Layout 2: "Entradas e Saídas Listagem" (extrato do dia). Pedido da
+ * usuária ao ver esse relatório: "a saida ta como negativo, acho que no
+ * nosso sistema tem entrar posivito pois fica separado" — aqui o TIPO de
+ * cada linha vem do SINAL do valor (negativo = saída), não do texto da
+ * coluna Tipo (que varia bastante: "venda", "Saída", e os dois marcadores
+ * de controle abaixo) — e o valor final é sempre guardado positivo.
+ */
+function _extrairLayoutListagemDiaria(linhasTexto){
+  const rowRegex = /^(\d+)\s+(\d{2}\/\d{2}\/\d{4})\s+(\d{2}:\d{2})\s+(.+?)\s+R\$\s*(-?[\d.,]+)\s+(\S+)\s*$/;
+  const TIPOS_DE_CONTROLE_DE_CAIXA = ['aberturacaixa', 'fechamentocaixa']; // não são lançamentos financeiros de verdade
+
+  const linhas = [];
+  let linhasIgnoradasControle = 0;
+  let declaredTotalEntrada = null;
+  let declaredTotalSaida = null;
+
+  linhasTexto.forEach(texto=>{
+    const m = texto.match(rowRegex);
+    if(m){
+      const tipoBruto = _normalizarTextoImportacao(m[6]);
+      if(TIPOS_DE_CONTROLE_DE_CAIXA.includes(tipoBruto)){
+        linhasIgnoradasControle++;
+        return;
+      }
+      const valorComSinal = _parseNumeroImportado(m[5]);
+      if(valorComSinal==null) return;
+      linhas.push({
+        referenciaExterna: m[1],
+        data: _dataBrParaIso(m[2]),
+        horaDisplay: m[3],
+        nome: '(não informado)', // este layout não traz cliente/fornecedor por linha
+        formaPagamento: '',
+        valor: Math.abs(valorComSinal),
+        status: '',
+        tipo: valorComSinal < 0 ? 'saida' : 'entrada',
+        descricao: m[4].trim() // "Venda", "Sangria", "Taxa delivery"... vira a descrição do lançamento
+      });
+    }else{
+      const tEnt = texto.match(/Entradas:\s*R\$\s*(-?[\d.,]+)/);
+      if(tEnt) declaredTotalEntrada = Math.abs(_parseNumeroImportado(tEnt[1]));
+      const tSai = texto.match(/Sa[ií]das:\s*R\$\s*(-?[\d.,]+)/);
+      if(tSai) declaredTotalSaida = Math.abs(_parseNumeroImportado(tSai[1]));
+    }
+  });
+
+  return {
+    formatoReconhecido: linhas.length > 0,
+    linhas, tipoPadrao: null, linhasIgnoradasControle,
+    declaredTotalEntrada, declaredTotalSaida
+  };
 }
 
 /** Decora as linhas normalizadas com `duplicado` (já existe essa referência no cadastro?) e `incluir` (marcada por padrão?). */
@@ -193,7 +276,8 @@ function _prepararLinhasParaConferencia(linhasBrutas){
 function abrirImportarFluxoCaixa(){
   window._importarFluxoCaixa = {
     etapa: 'upload', headers: [], linhas: [], linhasNormalizadas: [], linhasInvalidas: 0,
-    mapeamento: {}, nomeArquivo: '', declaredTotal: null, origem: null
+    mapeamento: {}, nomeArquivo: '', declaredTotalEntrada: null, declaredTotalSaida: null,
+    linhasIgnoradasControle: 0, origem: null
   };
   _renderModalImportarFluxoCaixa();
 }
@@ -217,7 +301,7 @@ function _htmlImportarFluxoCaixaUpload(){
     <p class="small-muted">Envie o relatório de entradas/saídas de outro sistema (PDF, Excel ou CSV) e o FLYNOW GESTÃO cadastra os lançamentos automaticamente, sem duplicar.</p>
     <div class="note-box info">
       <span class="icon">ℹ️</span>
-      <span><b>PDF:</b> por enquanto só o layout "Relatório de Vendas" (ID, Data, Cliente, Forma de pagamento, Total, Itens, Status) já foi testado e validado com um arquivo real. Se o seu PDF tiver outro formato, o sistema avisa e não tenta adivinhar — me manda um exemplo real que eu valido antes de liberar. <b>Excel/CSV:</b> qualquer planilha funciona — no próximo passo você confere/ajusta qual coluna é qual.</span>
+      <span><b>PDF:</b> por enquanto reconheço 2 layouts já testados com arquivos reais — o "Relatório de Vendas" (ID, Data, Cliente, Forma de pagamento, Total, Itens, Status) e a "Entradas e Saídas Listagem" (extrato do dia, com entrada e saída juntas). Se o seu PDF tiver outro formato, o sistema avisa e não tenta adivinhar — me manda um exemplo real que eu valido antes de liberar. <b>Excel/CSV:</b> qualquer planilha funciona — no próximo passo você confere/ajusta qual coluna é qual.</span>
     </div>
     <div class="form-grid single">
       <div class="field">
@@ -244,12 +328,14 @@ async function _importarFluxoCaixa_lerArquivo(input){
       const buf = await file.arrayBuffer();
       const extraido = await _extrairLinhasPdfRelatorio(buf);
       if(!extraido.formatoReconhecido){
-        showToast('Não reconheci o formato deste PDF. Por enquanto só o layout "Relatório de Vendas" já testado funciona — me manda um exemplo real que eu avalio antes de liberar esse formato.', 'erro');
+        showToast('Não reconheci o formato deste PDF. Por enquanto só os layouts já testados funcionam ("Relatório de Vendas" e "Entradas e Saídas Listagem") — me manda um exemplo real que eu avalio antes de liberar esse formato.', 'erro');
         return;
       }
       st.linhasNormalizadas = _prepararLinhasParaConferencia(extraido.linhas);
       st.linhasInvalidas = 0;
-      st.declaredTotal = extraido.declaredTotal;
+      st.declaredTotalEntrada = extraido.declaredTotalEntrada;
+      st.declaredTotalSaida = extraido.declaredTotalSaida;
+      st.linhasIgnoradasControle = extraido.linhasIgnoradasControle || 0;
       st.origem = 'pdf';
       st.etapa = 'conferencia';
       _renderModalImportarFluxoCaixa();
@@ -387,7 +473,10 @@ function _importarFluxoCaixa_confirmarMapeamento(){
 
   st.linhasInvalidas = st.linhas.length - linhasNormalizadas.length;
   st.linhasNormalizadas = _prepararLinhasParaConferencia(linhasNormalizadas);
-  st.declaredTotal = null; // planilha não traz um "total declarado" pra conferir checksum, só o PDF validado traz
+  // planilha não traz um "total declarado" pra conferir checksum, só o PDF validado traz
+  st.declaredTotalEntrada = null;
+  st.declaredTotalSaida = null;
+  st.linhasIgnoradasControle = 0;
   st.etapa = 'conferencia';
   _renderModalImportarFluxoCaixa();
 }
@@ -404,35 +493,39 @@ function _importarFluxoCaixa_mudarIncluir(idx, checked){
 function _htmlImportarFluxoCaixaConferencia(){
   const st = window._importarFluxoCaixa;
   const linhas = st.linhasNormalizadas;
-  const somaTotal = linhas.reduce((s,l)=>s+l.valor, 0);
+  const somaEntradas = linhas.filter(l=>l.tipo==='entrada').reduce((s,l)=>s+l.valor, 0);
+  const somaSaidas = linhas.filter(l=>l.tipo==='saida').reduce((s,l)=>s+l.valor, 0);
   const duplicados = linhas.filter(l=>l.duplicado).length;
   const naoPagas = linhas.filter(l=>l.status && !/paga|conclu|finaliz/.test(_normalizarTextoImportacao(l.status))).length;
 
-  let bannerChecksum = '';
-  if(st.declaredTotal!=null){
-    const bateu = Math.abs(somaTotal - st.declaredTotal) < 0.01;
-    bannerChecksum = `
+  const bannerChecksum = (rotulo, declarado, calculado) => {
+    if(declarado==null) return '';
+    const bateu = Math.abs(calculado - declarado) < 0.01;
+    return `
       <div class="note-box ${bateu?'info':'error'}">
         <span class="icon">${bateu?'✅':'⚠️'}</span>
-        <span>Total declarado no arquivo: <b>${fmtBRL(st.declaredTotal)}</b> — soma das linhas encontradas: <b>${fmtBRL(somaTotal)}</b>${bateu?' — os valores batem.':' — os valores NÃO batem, confira o arquivo antes de importar.'}</span>
+        <span>Total de ${rotulo} declarado no arquivo: <b>${fmtBRL(declarado)}</b> — soma das linhas encontradas: <b>${fmtBRL(calculado)}</b>${bateu?' — os valores batem.':' — os valores NÃO batem, confira o arquivo antes de importar.'}</span>
       </div>
     `;
-  }
+  };
 
   return `
     <p class="small-muted">${linhas.length} linha(s) encontrada(s)${st.linhasInvalidas?` (${st.linhasInvalidas} linha(s) sem data ou valor válido foram ignoradas)`:''}. Confira o Tipo de cada linha e desmarque "Importar" na(s) que não quiser trazer.</p>
-    ${bannerChecksum}
+    ${bannerChecksum('entradas', st.declaredTotalEntrada, somaEntradas)}
+    ${bannerChecksum('saídas', st.declaredTotalSaida, somaSaidas)}
+    ${st.linhasIgnoradasControle>0?`<div class="note-box info"><span class="icon">ℹ️</span><span><b>${st.linhasIgnoradasControle}</b> linha(s) de abertura/fechamento de caixa foram ignoradas — são só um marcador do caixa físico, não um lançamento financeiro.</span></div>`:''}
     ${duplicados>0?`<div class="note-box warn"><span class="icon">⚠️</span><span><b>${duplicados}</b> linha(s) já foram importadas antes (mesmo ID/referência) e vêm desmarcadas para não duplicar.</span></div>`:''}
     ${naoPagas>0?`<div class="note-box warn"><span class="icon">⚠️</span><span><b>${naoPagas}</b> linha(s) têm status diferente de "Paga"/concluída e vêm desmarcadas por padrão — marque manualmente se quiser importar mesmo assim.</span></div>`:''}
     <div style="overflow-x:auto;max-height:360px;overflow-y:auto;">
       <table class="data-table">
-        <thead><tr><th>Importar</th><th>Data</th><th>Cliente/Fornecedor</th><th>Forma pgto</th><th class="num">Valor</th><th>Tipo</th><th>Status</th><th>Ref.</th></tr></thead>
+        <thead><tr><th>Importar</th><th>Data</th><th>Cliente/Fornecedor</th><th>Descrição</th><th>Forma pgto</th><th class="num">Valor</th><th>Tipo</th><th>Status</th><th>Ref.</th></tr></thead>
         <tbody>
           ${linhas.map(l=>`
             <tr style="${l.duplicado?'opacity:0.55;':''}">
               <td data-label="Importar"><input type="checkbox" ${l.incluir?'checked':''} onchange="_importarFluxoCaixa_mudarIncluir(${l.idx}, this.checked)"></td>
               <td data-label="Data">${fmtData(l.data+'T00:00:00')}</td>
               <td data-label="Cliente/Fornecedor">${escapeHtml(l.nome)}</td>
+              <td data-label="Descrição">${escapeHtml(l.descricao)||'—'}</td>
               <td data-label="Forma pgto">${escapeHtml(l.formaPagamento)||'—'}</td>
               <td data-label="Valor" class="num">${fmtBRL(l.valor)}</td>
               <td data-label="Tipo">

@@ -56,6 +56,21 @@ const { jsPDF } = require(path.join(__dirname, '..', 'vendor', 'jspdf.umd.min.js
   const pdfPath = path.join(tmpDir, 'relatorio-vendas-teste.pdf');
   fs.writeFileSync(pdfPath, Buffer.from(doc.output('arraybuffer')));
 
+  // ---- Gera um PDF sintético no layout "Entradas e Saídas Listagem"
+  //      (extrato do dia, entrada e saída juntas, saída com valor NEGATIVO
+  //      no arquivo de origem — o sistema precisa guardar como positivo) ----
+  const doc2 = new jsPDF();
+  doc2.text('Entradas e Saídas Listagem', 10, 10);
+  doc2.text('ID Data Referencia Valor Tipo', 10, 20);
+  doc2.text('9001 01/09/2026 08:00 Abertura Caixa R$ 0,00 aberturacaixa', 10, 30);
+  doc2.text('9002 01/09/2026 09:00 Venda R$ 100,00 venda', 10, 40);
+  doc2.text('9003 01/09/2026 09:30 Sangria R$ -30,00 Saida', 10, 50);
+  doc2.text('9004 01/09/2026 20:00 Fechamento Caixa R$ 70,00 fechamentocaixa', 10, 60);
+  doc2.text('Entradas: R$100,00', 10, 70);
+  doc2.text('Saidas: R$-30,00', 10, 80);
+  const pdfListagemPath = path.join(tmpDir, 'listagem-diaria-teste.pdf');
+  fs.writeFileSync(pdfListagemPath, Buffer.from(doc2.output('arraybuffer')));
+
   // ---- Gera um CSV com coluna de Tipo (Entrada/Saída), pra testar o
   //      mapeamento de planilha e o roteamento por linha ----
   const csvComTipo = path.join(tmpDir, 'fluxo-com-tipo.csv');
@@ -140,13 +155,13 @@ const { jsPDF } = require(path.join(__dirname, '..', 'vendor', 'jspdf.umd.min.js
     return {
       origem: st.origem,
       qtdLinhas: st.linhasNormalizadas.length,
-      declaredTotal: st.declaredTotal,
+      declaredTotalEntrada: st.declaredTotalEntrada,
       linhas: st.linhasNormalizadas.map(l => ({ ref: l.referenciaExterna, status: l.status, incluir: l.incluir, nome: l.nome, tipo: l.tipo }))
     };
   });
   check('PDF: pulou a tela de mapeamento e foi direto pra conferência', conferenciaPdf.origem === 'pdf');
   check('PDF: as 3 linhas do relatório foram reconhecidas', conferenciaPdf.qtdLinhas === 3);
-  check('PDF: total declarado no rodapé foi lido (225,40)', Math.abs(conferenciaPdf.declaredTotal - 225.40) < 0.001);
+  check('PDF: total declarado no rodapé foi lido (225,40)', Math.abs(conferenciaPdf.declaredTotalEntrada - 225.40) < 0.001);
   const linhaPaga1 = conferenciaPdf.linhas.find(l=>l.ref==='81668');
   const linhaPaga2 = conferenciaPdf.linhas.find(l=>l.ref==='81700');
   const linhaCancelada = conferenciaPdf.linhas.find(l=>l.ref==='81750');
@@ -282,6 +297,45 @@ const { jsPDF } = require(path.join(__dirname, '..', 'vendor', 'jspdf.umd.min.js
   await page.waitForTimeout(150);
   const saidaClienteY = await page.evaluate(() => Store.get().saidas.find(s=>s.fornecedor==='Cliente Y'));
   check('Linha desmarcada realmente não virou lançamento nenhum', !saidaClienteY);
+
+  /* ============ (13) PDF no layout "Entradas e Saídas Listagem" (extrato do dia) ============ */
+  await page.evaluate(() => abrirImportarFluxoCaixa());
+  await page.waitForTimeout(100);
+  await page.setInputFiles('#imp_fc_arquivo', pdfListagemPath);
+  await page.waitForFunction(() => window._importarFluxoCaixa && window._importarFluxoCaixa.etapa === 'conferencia', { timeout: 10000 });
+
+  const conferenciaListagem = await page.evaluate(() => {
+    const st = window._importarFluxoCaixa;
+    return {
+      origem: st.origem,
+      qtdLinhas: st.linhasNormalizadas.length,
+      linhasIgnoradasControle: st.linhasIgnoradasControle,
+      declaredTotalEntrada: st.declaredTotalEntrada,
+      declaredTotalSaida: st.declaredTotalSaida,
+      linhas: st.linhasNormalizadas.map(l => ({ ref: l.referenciaExterna, valor: l.valor, tipo: l.tipo, descricao: l.descricao, nome: l.nome }))
+    };
+  });
+  check('Listagem diária: reconheceu o layout e pulou o mapeamento', conferenciaListagem.origem === 'pdf');
+  check('Listagem diária: só as 2 linhas de verdade entraram (abertura/fechamento de caixa ficaram de fora)', conferenciaListagem.qtdLinhas === 2);
+  check('Listagem diária: contou 2 linhas de controle de caixa ignoradas', conferenciaListagem.linhasIgnoradasControle === 2);
+  check('Listagem diária: leu o total de entradas declarado (R$100,00)', Math.abs(conferenciaListagem.declaredTotalEntrada - 100) < 0.001);
+  check('Listagem diária: leu o total de saídas declarado (R$30,00, sem o sinal negativo)', Math.abs(conferenciaListagem.declaredTotalSaida - 30) < 0.001);
+  const linhaVendaListagem = conferenciaListagem.linhas.find(l=>l.ref==='9002');
+  const linhaSangria = conferenciaListagem.linhas.find(l=>l.ref==='9003');
+  check('Listagem diária: linha "Venda" (valor positivo) virou Entrada', linhaVendaListagem && linhaVendaListagem.tipo==='entrada' && linhaVendaListagem.valor===100 && linhaVendaListagem.descricao==='Venda');
+  check('Listagem diária: linha "Sangria" (valor negativo no arquivo) virou Saída com valor POSITIVO', linhaSangria && linhaSangria.tipo==='saida' && linhaSangria.valor===30 && linhaSangria.descricao==='Sangria');
+  check('Listagem diária: sem coluna de cliente, o nome cai pra "(não informado)"', linhaVendaListagem.nome==='(não informado)' && linhaSangria.nome==='(não informado)');
+
+  await page.click('button:has-text("Importar linhas marcadas")');
+  await page.waitForTimeout(150);
+  await page.click('button:has-text("Concluir")');
+  await page.waitForTimeout(150);
+  const dadosListagem = await page.evaluate(() => ({
+    entrada: Store.get().entradas.find(e=>e.referenciaExterna==='9002'),
+    saida: Store.get().saidas.find(s=>s.referenciaExterna==='9003')
+  }));
+  check('Listagem diária: entrada "Venda" foi criada com o valor certo', dadosListagem.entrada && dadosListagem.entrada.valor===100 && dadosListagem.entrada.descricao==='Venda');
+  check('Listagem diária: saída "Sangria" foi criada com valor POSITIVO e fornecedor "(não informado)"', dadosListagem.saida && dadosListagem.saida.valor===30 && dadosListagem.saida.fornecedor==='(não informado)' && dadosListagem.saida.descricao==='Sangria');
 
   check('Nenhum erro de JS disparado durante todo o teste', pageErrors.length === 0);
 
