@@ -2,9 +2,10 @@
    Smoke test da Etapa 6.2 (Usuários por empresa: Gerente + Atendente de
    caixa, e criação de empresa/usuário direto da plataforma), num
    navegador real:
-   (1) Atendente de caixa (company_user) só vê Entradas/Saídas/Insumos/
-       Produtos no menu, e é bloqueado (mensagem, não a tela) mesmo
-       navegando direto pro hash de qualquer outra rota;
+   (1) Atendente de caixa (company_user) só vê Entradas/Saídas/Clientes/
+       Insumos/Produtos/Estoque no menu (Clientes desde o Ajuste 15), e é
+       bloqueado (mensagem, não a tela) mesmo navegando direto pro hash
+       de qualquer outra rota;
    (2) Gerente (company_admin) vê o item "Usuários" e consegue criar um
        Atendente de caixa novo pela tela;
    (3) Admin Flynow consegue criar uma empresa nova + primeiro usuário
@@ -157,12 +158,17 @@ const path = require('path');
   // (Movimentações, Controle de Estoque, Lista de Compras), também
   // liberadas para o Atendente/Colaborador (mesmo nível de acesso
   // operacional que Produtos/Insumos já tinham).
-  const rotasPermitidas = ['entradas','saidas','insumos','fichas','movimentacoes-estoque','controle-estoque','lista-compras'];
+  // Ajuste 15 — pedido explícito: "eu preciso que o perfil de funcionário
+  // tenha acesso ao cadastro de clientes também". "Clientes" nunca teve
+  // restrição de RLS por papel (só por empresa — sql/003), então bastou
+  // liberar no menu (ATENDENTE_NAV_GROUPS) e na guarda de rota
+  // (ATENDENTE_ROTAS_PERMITIDAS), ambos em js/app.js.
+  const rotasPermitidas = ['entradas','saidas','clientes','insumos','fichas','movimentacoes-estoque','controle-estoque','lista-compras'];
   const rotasBloqueadas = ['dashboard','usuarios','contratos','planejado','caixinhas','custos-fixos','taxas','precificacao','simulador','analise','relatorios','config','admin','admin-empresas','admin-planos'];
 
   check('Menu do Atendente NÃO mostra "Usuários"', await page.evaluate(() => ![...document.querySelectorAll('.nav-item')].some(n=>n.dataset.rota==='usuarios')));
   check('Menu do Atendente NÃO mostra "Dashboard"', await page.evaluate(() => ![...document.querySelectorAll('.nav-item')].some(n=>n.dataset.rota==='dashboard')));
-  check('Menu do Atendente mostra só as rotas permitidas (Entradas, Saídas, Insumos, Produtos, Movimentações, Controle de Estoque, Lista de Compras)', await page.evaluate((permitidas) => {
+  check('Menu do Atendente mostra só as rotas permitidas (Entradas, Saídas, Clientes, Insumos, Produtos, Movimentações, Controle de Estoque, Lista de Compras)', await page.evaluate((permitidas) => {
     const rotasNoMenu = [...document.querySelectorAll('.nav-item')].map(n=>n.dataset.rota);
     return rotasNoMenu.length===permitidas.length && permitidas.every(r=>rotasNoMenu.includes(r));
   }, rotasPermitidas));

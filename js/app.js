@@ -126,16 +126,24 @@ const ITEM_USUARIOS = {rota:'usuarios', label:'Usuários', ic:'👥'};
 
 /**
  * Menu do Atendente de caixa (company_user) — Etapa 6.2. Papel restrito:
- * só lança Entradas/Saídas e cadastra Produtos (que, neste sistema,
- * depende também de enxergar a Base de Insumos — sem ela não dá para
- * montar uma ficha técnica nova). Tudo o mais (Dashboard, Financeiro,
- * Precificação, Análise, Configurações, Usuários) fica fora deste menu
- * — e bloqueado de verdade no banco também (sql/009_...), não só aqui.
+ * lança Entradas/Saídas, cadastra Produtos (que, neste sistema, depende
+ * também de enxergar a Base de Insumos — sem ela não dá para montar uma
+ * ficha técnica nova) e, a partir do Ajuste 15, cadastra/consulta
+ * Clientes (pedido explícito: "eu preciso que o perfil de funcionário
+ * tenha acesso ao cadastro de clientes também" — faz sentido junto de
+ * Entradas/Vendas, já que toda venda pode ser vinculada a um cliente).
+ * Tudo o mais (Dashboard, Financeiro, Precificação, Análise,
+ * Configurações, Usuários) fica fora deste menu — e bloqueado de
+ * verdade no banco também (sql/009_...), não só aqui. Clientes em si
+ * já não tinha nenhuma restrição de RLS por papel (só por empresa —
+ * ver sql/003_etapa3_clientes_vendas.sql), então este ajuste foi só
+ * de front-end (menu + guarda de rota).
  */
 const ATENDENTE_NAV_GROUPS = [
   { label: null, items: [
     {rota:'entradas', label:'Entradas', ic:'💵'},
-    {rota:'saidas', label:'Saídas', ic:'💸'}
+    {rota:'saidas', label:'Saídas', ic:'💸'},
+    {rota:'clientes', label:'Clientes', ic:'🧑‍🤝‍🧑'}
   ]},
   { label: 'Estoque', items: [
     {rota:'fichas', label:'Produtos', ic:'📦', badge:true},
@@ -146,7 +154,7 @@ const ATENDENTE_NAV_GROUPS = [
   ]}
 ];
 /** Rotas que o Atendente de caixa pode acessar — usado como reforço visual em App.render() (a proteção real é o RLS). */
-const ATENDENTE_ROTAS_PERMITIDAS = ['entradas','vendas','saidas','insumos','fichas','movimentacoes-estoque','controle-estoque','lista-compras'];
+const ATENDENTE_ROTAS_PERMITIDAS = ['entradas','vendas','saidas','clientes','insumos','fichas','movimentacoes-estoque','controle-estoque','lista-compras'];
 const TITULOS = {
   'dashboard':['Dashboard','Visão geral do seu negócio'],
   'entradas':['Entradas','Registre suas vendas e entradas — tudo o que entrou na empresa, num lugar só'],

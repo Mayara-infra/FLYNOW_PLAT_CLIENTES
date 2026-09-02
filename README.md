@@ -703,3 +703,20 @@ Se a data final vier antes da data de início, o sistema avisa e não gera nada.
 
 - **Automatizado, num navegador real** (`tests/test-relatorio-fluxocaixa-pdf-render.js`, 28 checks): botão "Emitir relatório" presente em Entradas, Saídas e Dashboard; a janela abre com os dois campos de data já preenchidos com hoje; o atalho "Este mês" preenche do primeiro ao último dia do mês certo, e gerar a partir dele inclui os lançamentos de hoje e exclui um lançamento de outro mês usado de propósito no teste, com o nome do arquivo cobrindo o mês inteiro; o atalho "Hoje" sobrescreve datas antigas digitadas antes e gera um relatório só daquele dia, com a soma certa; um **período personalizado digitado à mão** (nem hoje, nem o mês inteiro — o pedido literal dela) localiza certinho um lançamento de um dia específico de outro mês, provando que a escolha livre de período funciona de verdade; data final antes da inicial mostra aviso e não gera nada; gerar relatório de um período sem nenhum lançamento mostra aviso em vez de um PDF vazio. Como o teste roda num navegador de verdade sem baixar arquivo nenhum (evita disparar download no ambiente automatizado), o construtor do jsPDF é interceptado só durante o teste pra capturar os textos que iriam pro PDF e conferir os valores — o PDF de verdade, gerado no navegador da usuária, usa exatamente o mesmo código.
 - **Regressão completa**: todos os 34 arquivos de teste do projeto rodados de novo, todos passando.
+
+## 22. Colaborador (funcionário) ganhou acesso à tela de Clientes
+
+Pedido: "Eu preciso que o perfil de funcionário tenha acesso ao cadastro de clientes também". "Funcionário" aqui é o papel que na tela aparece como **Colaborador** (o mesmo `company_user` da Etapa 6.2/7.2) — até esta entrega, ele via só Entradas, Saídas, Insumos, Produtos e as telas de Estoque; "Clientes" ficava de fora, tanto do menu quanto de uma tentativa de acessar `#/clientes` direto pela barra de endereço (a mensagem de bloqueio aparecia mesmo assim).
+
+### 22.1 O que rodar
+
+Nenhum SQL novo. A tabela `clientes` nunca teve restrição de acesso por papel no banco (`sql/003_etapa3_clientes_vendas.sql`) — a política de segurança (RLS) sempre liberou qualquer usuário logado da própria empresa, de qualquer papel; a única trava que existia era esta tela ter sido deixada de fora do menu/das rotas permitidas do Colaborador, de propósito, lá na Etapa 6.2. Basta subir o arquivo alterado.
+
+### 22.2 O que mudou
+
+`js/app.js`: "Clientes" foi adicionado ao menu do Colaborador (ao lado de Entradas/Saídas, já que cadastrar um cliente costuma acontecer junto de registrar uma venda) e à lista de rotas que ele pode acessar diretamente pelo link. Continua funcionando exatamente como antes para o Gerente — essa mudança é só uma liberação a mais para o Colaborador.
+
+### 22.3 Testes realizados
+
+- **Automatizado, num navegador real** (`tests/test-etapa6-2-render.js`, atualizado): o teste que já existia da Etapa 6.2 — que confirma o menu restrito do Colaborador e o bloqueio de rota — foi atualizado pra incluir "Clientes" na lista de telas permitidas: o menu do Colaborador mostra exatamente Entradas, Saídas, Clientes, Insumos, Produtos, Movimentações, Controle de Estoque e Lista de Compras (nem a mais, nem a menos), e acessar `#/clientes` funciona normalmente (sem a mensagem de bloqueio) — as outras telas continuam bloqueadas do mesmo jeito de sempre.
+- **Regressão completa**: todos os 34 arquivos de teste do projeto rodados de novo, todos passando.
