@@ -13,7 +13,10 @@ function renderInsumos(root){
   root.innerHTML = `
     <div class="toolbar-row">
       <p class="small-muted" style="margin:0;">Cadastre cada insumo uma única vez. Depois é só usá-lo em quantas fichas técnicas quiser — se o preço mudar, tudo é recalculado automaticamente.</p>
-      <div class="actions"><button class="btn btn-primary" onclick="abrirFormInsumo()">+ Novo insumo</button></div>
+      <div class="actions" style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-primary" onclick="abrirFormInsumo()">+ Novo insumo</button>
+        <button class="btn btn-secondary" onclick="abrirImportarInsumos()" title="Importar um relatório de insumos por planilha (Excel ou CSV)">⬆️ Importar relatório</button>
+      </div>
     </div>
     <div class="card" id="cardListaInsumos"></div>
   `;

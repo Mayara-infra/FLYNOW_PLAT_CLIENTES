@@ -720,3 +720,33 @@ Nenhum SQL novo. A tabela `clientes` nunca teve restrição de acesso por papel 
 
 - **Automatizado, num navegador real** (`tests/test-etapa6-2-render.js`, atualizado): o teste que já existia da Etapa 6.2 — que confirma o menu restrito do Colaborador e o bloqueio de rota — foi atualizado pra incluir "Clientes" na lista de telas permitidas: o menu do Colaborador mostra exatamente Entradas, Saídas, Clientes, Insumos, Produtos, Movimentações, Controle de Estoque e Lista de Compras (nem a mais, nem a menos), e acessar `#/clientes` funciona normalmente (sem a mensagem de bloqueio) — as outras telas continuam bloqueadas do mesmo jeito de sempre.
 - **Regressão completa**: todos os 34 arquivos de teste do projeto rodados de novo, todos passando.
+
+## 23. Importar relatório de Insumos por planilha (Excel/CSV)
+
+Pedido: "Eu preciso que na aba produtos aceite pdf e Excel. E que na aba insumos eu consiga colocar relatório também, PDF e Excel". A aba Produtos já aceitava Excel/CSV desde a Etapa 7.2 (só faltava PDF); a aba Insumos não tinha **nenhuma** importação — todo insumo era cadastrado um por um, manualmente. Perguntei que tipo de relatório de Insumos você queria importar e você confirmou: "Na verdade eu quero incluir um relatório para puxar automático os itens" — ou seja, uma importação geral por planilha, no mesmo espírito da de Produtos.
+
+**PDF ficou de fora desta entrega, tanto de Produtos quanto de Insumos** — a mesma decisão já tomada antes (ponto 20): nunca construo um leitor de PDF sem validar contra um arquivo real do seu dia a dia, porque um layout mal interpretado pode importar preço, quantidade ou custo errado sem avisar. Você confirmou que vai mandar os PDFs/Excel de exemplo — assim que chegarem, valido a leitura e libero o PDF nas duas abas.
+
+### 23.1 O que rodar
+
+Nenhum SQL novo — usa a mesma tabela `insumos` e o mesmo `Store.addInsumo`/`Store.updateInsumo` de sempre. Basta subir os arquivos alterados.
+
+### 23.2 O que mudou
+
+Na tela de **Insumos**, apareceu um botão **"⬆️ Importar relatório"** ao lado do "+ Novo insumo". Ao clicar, abre o mesmo tipo de assistente em 3 passos já usado em Produtos e no Fluxo de Caixa:
+
+1. **Upload** — você escolhe um arquivo `.xlsx`, `.xls` ou `.csv` (PDF ainda não, veja acima).
+2. **Mapeamento de colunas** — o sistema tenta adivinhar sozinho qual coluna é Nome, Categoria, Fornecedor, Data da compra, Quantidade comprada, Unidade de compra, Valor total pago, Estoque atual, Estoque mínimo e Estoque máximo, com uma prévia da planilha na tela. Se a planilha não tiver uma coluna de Unidade, aparece um seletor de "unidade padrão" pra aplicar em todas as linhas.
+3. **Resultado** — quantos insumos novos foram criados, quantos já existentes foram atualizados, quantas linhas foram ignoradas e quantas deram erro.
+
+**Regras que segui, pensando no risco maior que um erro em Insumos tem (o custo de um insumo se espalha para todas as fichas técnicas que o usam, diferente de um produto sozinho):**
+
+- **Nome, quantidade comprada e valor pago são obrigatórios em cada linha** — os mesmos três campos que já são obrigatórios no formulário manual "+ Novo insumo". Uma linha sem um desses três vira um erro reportado, nunca um insumo "fantasma" com custo zerado.
+- **Nome repetido sobrepõe o cadastro existente** (mesma lógica de Produtos) — mas só nas colunas que a planilha realmente trouxe; o que não foi mapeado no seu arquivo não é apagado do cadastro atual. Isso passa pela mesma função `Store.updateInsumo` usada na edição manual, então a "regra de ouro" do sistema — recalcular automaticamente o custo de preparados e fichas técnicas quando o preço de um insumo muda — dispara normalmente, sem precisar de nenhum código especial pra importação.
+- **Insumo do tipo "preparado" (sub-receita interna) nunca é sobrescrito por um relatório de compra** — o custo dele já é calculado sozinho a partir dos ingredientes da própria receita interna, então se a planilha trouxer uma linha com o mesmo nome de um insumo preparado, essa linha é ignorada (contada à parte no resultado) em vez de zerar ou substituir um valor que não devia vir de fora.
+- **Unidade de medida por texto livre** (ex.: "Quilograma", "Litro", "Unidade") é reconhecida e convertida pro código do sistema (kg, l, un, ...); um texto não reconhecido cai em "outra" em vez de arriscar um código errado (ex.: nunca chuta "kg" só porque não entendeu).
+
+### 23.3 Testes realizados
+
+- **Automatizado, num navegador real** (`tests/test-importar-insumos-render.js`, 30 checks): botão "Importar relatório" presente na tela de Insumos; upload de planilha `.xlsx` com auto-mapeamento correto das 9 colunas (Nome, Categoria, Fornecedor, Data, Quantidade, Unidade, Valor, Estoque atual, Estoque mínimo); seletor de "unidade padrão" escondido quando a planilha já tem coluna de Unidade, e aparecendo quando não tem (testado também num CSV sem essa coluna, criando o insumo com a unidade padrão escolhida); reconhecimento de sinônimos de unidade ("Quilograma"→kg, "Unidade"→un, "Litro"→l); 2 insumos novos criados; 1 insumo já existente ("Farinha") atualizado com os dados da planilha, incluindo uma data ambígua (dia ≤ 12) lida certa — confirma que a mesma correção do bug de dia/mês trocado (ponto 20) também vale aqui — e o histórico de preço da Farinha crescendo, provando que a "regra de ouro" de recálculo de custo disparou; 1 linha ignorada por já existir um insumo do tipo PREPARADO com aquele nome, e confirmação de que esse insumo preparado não foi tocado (valor pago, fornecedor e quantidade continuam exatamente como estavam); 3 linhas com erro reportado (sem nome, sem quantidade, sem valor) e confirmação de que nenhuma virou insumo; contagem final de insumos batendo certinho (nada duplicado, nada sobrescrito indevidamente).
+- **Regressão completa**: todos os 35 arquivos de teste do projeto rodados de novo, todos passando.
