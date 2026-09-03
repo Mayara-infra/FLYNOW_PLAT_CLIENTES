@@ -141,7 +141,14 @@ const path = require('path');
   check('Form de novo insumo tem os campos de estoque (atual/mínimo/máximo)', await page.evaluate(() => !!document.getElementById('fi_estoqueQtd') && !!document.getElementById('fi_estoqueMinimo') && !!document.getElementById('fi_estoqueMaximo')));
   await page.click('button.modal-close');
 
-  await page.click('button[title="Editar"]');
+  // Escopado à linha da Farinha (não ao primeiro "Editar" da tabela): desde o
+  // ajuste "ordem alfabética" em Insumos, "Copo descartável" vem antes de
+  // "Farinha de trigo" na lista, então um clique posicional pegaria o botão
+  // errado.
+  await page.evaluate(() => {
+    const tr = Array.from(document.querySelectorAll('#cardListaInsumos table tbody tr')).find(tr=>tr.textContent.includes('Farinha de trigo'));
+    tr.querySelector('button[title="Editar"]').click();
+  });
   await page.waitForTimeout(150);
   check('Form de editar insumo pré-preenche o estoque mínimo cadastrado', await page.evaluate(() => document.getElementById('fi_estoqueMinimo').value === '5'));
   await page.click('button.modal-close');
