@@ -419,7 +419,10 @@ const App = {
     if(badgeFichas){
       const emAviso = new Set([
         ...state.fichas.filter(f=>f.avisoCustoAlterado).map(f=>f.id),
-        ...Calc.produtosComEstoqueBaixo(state.fichas).map(f=>f.id)
+        ...Calc.produtosComEstoqueBaixo(state.fichas).map(f=>f.id),
+        // Ajuste 19, ponto 3 — vencimento próximo (15 dias) some junto no
+        // mesmo aviso do menu, mesmo princípio já usado para estoque baixo.
+        ...Calc.produtosComVencimentoProximo(state.fichas).map(f=>f.id)
       ]);
       badgeFichas.style.display = emAviso.size>0 ? 'inline-block' : 'none';
       badgeFichas.textContent = emAviso.size;
@@ -428,9 +431,12 @@ const App = {
     // Produtos, agora também para Insumos (que passaram a ter saldo real).
     const badgeInsumos = document.getElementById('badgeNav_insumos');
     if(badgeInsumos){
-      const qtd = Calc.insumosComEstoqueBaixo(state.insumos).length;
-      badgeInsumos.style.display = qtd>0 ? 'inline-block' : 'none';
-      badgeInsumos.textContent = qtd;
+      const emAvisoInsumos = new Set([
+        ...Calc.insumosComEstoqueBaixo(state.insumos).map(i=>i.id),
+        ...Calc.insumosComVencimentoProximo(state.insumos).map(i=>i.id)
+      ]);
+      badgeInsumos.style.display = emAvisoInsumos.size>0 ? 'inline-block' : 'none';
+      badgeInsumos.textContent = emAvisoInsumos.size;
     }
     // Ajuste pós-7.2, parte 3 — quantos itens (produto de revenda ou insumo)
     // estão precisando de compra agora, para o usuário ver de relance no menu.

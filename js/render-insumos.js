@@ -7,8 +7,15 @@
 // qualquer texto digitado, nunca trava numa lista fechada.
 const CATEGORIAS_INSUMO = ['Perecíveis','Carnes','Verduras','Bebidas','Descartáveis','Limpeza','Embalagens','Alimentos','Outros'];
 
+// Pedido da usuária: "Produtos e insumos, quero que fique em ordem alfabetica
+// e tenha um campus para procurar o produto" — texto digitado no campo de
+// busca (filtra pelo nome; vazio = mostra todos). Reiniciado a cada visita à
+// tela, mesmo padrão dos outros filtros (window._filtroTipoProduto etc.).
+window._buscaInsumos = window._buscaInsumos || '';
+
 function renderInsumos(root){
   const state = Store.get();
+  window._buscaInsumos = '';
 
   root.innerHTML = `
     <div class="toolbar-row">
@@ -18,8 +25,17 @@ function renderInsumos(root){
         <button class="btn btn-secondary" onclick="abrirImportarInsumos()" title="Importar um relatório de insumos por planilha (Excel ou CSV)">⬆️ Importar relatório</button>
       </div>
     </div>
+    <div class="field" style="max-width:320px;margin-bottom:12px;">
+      <input type="text" id="ins_busca" placeholder="🔎 Buscar insumo pelo nome..." value="${escapeHtml(window._buscaInsumos)}" oninput="mudarBuscaInsumos(this.value)">
+    </div>
     <div class="card" id="cardListaInsumos"></div>
   `;
+  renderListaInsumos();
+}
+
+/** Filtra a lista pelo texto digitado (busca por nome) — pedido da usuária: "tenha um campus para procurar o produto". */
+function mudarBuscaInsumos(valor){
+  window._buscaInsumos = valor || '';
   renderListaInsumos();
 }
 
@@ -33,17 +49,34 @@ function renderListaInsumos(){
     return;
   }
 
+  // Ordem alfabética pelo nome (ordenação sensível a acento/maiúscula do
+  // português) + filtro pelo texto de busca, se houver — pedido da usuária:
+  // "quero que fique em ordem alfabetica e tenha um campus para procurar".
+  // Busca ignora acento/maiúscula (ex: "cafe" encontra "Café").
+  const _semAcento = (t) => (t||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
+  const busca = _semAcento(window._buscaInsumos);
+  const insumosOrdenados = [...state.insumos]
+    .filter(i => !busca || _semAcento(i.nome).includes(busca))
+    .sort((a,b)=>a.nome.localeCompare(b.nome, 'pt-BR', {sensitivity:'base'}));
+
   const baixoEstoque = Calc.insumosComEstoqueBaixo(state.insumos);
+  // Ajuste 19, ponto 3 — "alerta quando tiver com 15 dias próximo do
+  // vencimento" (mesmo princípio já usado acima para estoque baixo).
+  const vencimentoProximo = Calc.insumosComVencimentoProximo(state.insumos);
   card.innerHTML = `
     ${baixoEstoque.length>0 ? `<div class="note-box warn"><span class="icon">⚠️</span><span>${baixoEstoque.length} insumo(s) no estoque mínimo ou abaixo dele: ${baixoEstoque.map(i=>escapeHtml(i.nome)).join(', ')}.</span></div>` : ''}
+    ${vencimentoProximo.length>0 ? `<div class="note-box warn"><span class="icon">⏰</span><span>${vencimentoProximo.length} insumo(s) perto do vencimento (ou já vencido): ${vencimentoProximo.map(i=>escapeHtml(i.nome)).join(', ')}.</span></div>` : ''}
+    ${insumosOrdenados.length===0 ? `<p class="small-muted">Nenhum insumo encontrado para "${escapeHtml(window._buscaInsumos)}".</p>` : `
     <table class="data-table">
-      <thead><tr><th>Nome</th><th>Categoria</th><th>Compra</th><th class="num">Custo unitário</th><th class="num">Estoque</th><th>Fornecedor</th><th></th></tr></thead>
+      <thead><tr><th>Nome</th><th>Categoria</th><th>Compra</th><th class="num">Custo unitário</th><th class="num">Estoque</th><th>Vencimento</th><th>Fornecedor</th><th></th></tr></thead>
       <tbody>
-        ${state.insumos.map(i=>{
+        ${insumosOrdenados.map(i=>{
           const custo = Calc.custoPorUnidadeCompra(i);
           const emUso = state.fichas.some(f=>f.itens.some(it=>it.insumoId===i.id));
           const estoqueBaixo = i.estoqueQtd!=null && i.estoqueMinimo!=null && i.estoqueQtd<=i.estoqueMinimo;
           const ehPreparado = i.tipoOrigem==='preparado';
+          const diasVenc = Calc.diasParaVencer(i.dataVencimento);
+          const vencPerto = diasVenc!=null && diasVenc<=15;
           return `
           <tr>
             <td data-label="Nome"><b>${escapeHtml(i.nome)}</b> ${ehPreparado?'<span class="badge badge-neutro" title="Preparo interno — receita própria feita por vocês, não é comprado pronto">🔁 Preparado</span>':''}</td>
@@ -51,6 +84,7 @@ function renderListaInsumos(){
             <td data-label="Compra">${ehPreparado ? `rende ${fmtNum(i.qtdComprada,3)} ${i.unidadeCompra}` : `${fmtNum(i.qtdComprada,3)} ${i.unidadeCompra} por ${fmtBRL(i.valorPago)}`}</td>
             <td data-label="Custo unitário" class="num"><b>${fmtBRL(custo)}</b> /${i.unidadeCompra}</td>
             <td data-label="Estoque" class="num">${i.estoqueQtd!=null ? `${fmtNum(i.estoqueQtd,i.estoqueQtd%1?2:0)} ${estoqueBaixo?'<span class=\"badge badge-alerta\" title=\"No estoque mínimo ou abaixo\">baixo</span>':''}` : '<span class="small-muted">não controlado</span>'}</td>
+            <td data-label="Vencimento">${i.dataVencimento ? `${fmtData(i.dataVencimento+'T00:00:00')} ${vencPerto?`<span class="badge ${diasVenc<0?'badge-erro':'badge-alerta'}" title="Alerta de vencimento">${diasVenc<0?'vencido':'perto'}</span>`:''}` : '<span class="small-muted">—</span>'}</td>
             <td data-label="Fornecedor">${ehPreparado ? '<span class="small-muted">—</span>' : (escapeHtml(i.fornecedor)||'—')}</td>
             <td data-label="Ações" style="text-align:right;white-space:nowrap;">
               <button class="btn-icon" title="Histórico de preços" onclick="abrirHistoricoInsumo('${i.id}')">📈</button>
@@ -63,6 +97,7 @@ function renderListaInsumos(){
         }).join('')}
       </tbody>
     </table>
+    `}
   `;
 }
 
@@ -150,6 +185,11 @@ function abrirFormInsumo(id){
       <div class="field">
         <label>Estoque máximo</label>
         <input type="number" min="0" step="0.001" id="fi_estoqueMaximo" value="${insumo&&insumo.estoqueMaximo!=null?insumo.estoqueMaximo:''}" placeholder="Ex: 50">
+      </div>
+      <div class="field">
+        <label>Data de vencimento <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+        <input type="date" id="fi_dataVencimento" value="${insumo&&insumo.dataVencimento?insumo.dataVencimento:''}">
+        <span class="help">Avisa quando faltar 15 dias ou menos. Sem controle de lote: também dá pra atualizar registrando uma entrada em Movimentações.</span>
       </div>
     </div>
     <div class="note-box" id="fi_preview" style="margin-top:6px;">Preencha quantidade e valor para ver o custo calculado.</div>
@@ -348,7 +388,8 @@ function salvarInsumo(id){
     observacoes: txtInput('fi_obs'),
     estoqueQtd: estoqueQtd==='' ? null : parseFloat(estoqueQtd),
     estoqueMinimo: estoqueMinimo==='' ? null : parseFloat(estoqueMinimo),
-    estoqueMaximo: estoqueMaximo==='' ? null : parseFloat(estoqueMaximo)
+    estoqueMaximo: estoqueMaximo==='' ? null : parseFloat(estoqueMaximo),
+    dataVencimento: document.getElementById('fi_dataVencimento').value || null
   };
   // Fornecedor/valor pago/data da compra só existem para "comprado" — num
   // preparado eles não fazem sentido (valorPago é sempre calculado a partir

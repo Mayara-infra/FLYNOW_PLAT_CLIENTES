@@ -63,7 +63,7 @@ function renderEntradas(root){
     </div>
 
     <div class="kpi-grid" style="margin-bottom:16px;">
-      <div class="kpi-tile highlight"><div class="lbl">Total de entradas no período</div><div class="val">${fmtBRL(total)}</div></div>
+      <div class="kpi-tile highlight"><div class="lbl">Total de entradas no período</div><div class="val">${fmtBRL(total)}</div>${doMes.some(e=>e.ehTransferencia)?'<div class="sub">não inclui transferência(s) entre contas</div>':''}</div>
       <div class="kpi-tile"><div class="lbl">Nº de vendas</div><div class="val">${resumoVendasMes.totalVendas}</div></div>
       <div class="kpi-tile"><div class="lbl">Ticket médio</div><div class="val">${ticketMedioMes!=null ? fmtBRL(ticketMedioMes) : '—'}</div></div>
       <div class="kpi-tile ${resumoVendasMes.quantidadeFiado>0?'warn':''}"><div class="lbl">A receber (fiado)</div><div class="val">${fmtBRL(resumoVendasMes.totalFiado)}</div><div class="sub">${resumoVendasMes.quantidadeFiado} venda(s) — não entra no total acima</div></div>
@@ -100,7 +100,7 @@ function renderEntradas(root){
               <td data-label="Selecionar"><input type="checkbox" class="ent-check-item" value="${e.id}" ${window._entradasSelecionadas.has(e.id)?'checked':''} onchange="_ent_toggleSelecaoEntrada('${e.id}', this.checked)"></td>
               <td data-label="Data">${fmtData(e.data+'T00:00:00')}</td>
               <td data-label="Semana">${Calc.semanaDoAno(e.data) ?? '—'}</td>
-              <td data-label="Categoria">${cat?`<span class="badge badge-verde">${escapeHtml(cat.nome)}</span>`:'<span class="small-muted">—</span>'}</td>
+              <td data-label="Categoria">${cat?(cat.transferencia?`<span class="badge badge-neutro" title="Só registro — não conta no total de entradas">🔄 ${escapeHtml(cat.nome)}</span>`:`<span class="badge badge-verde">${escapeHtml(cat.nome)}</span>`):'<span class="small-muted">—</span>'}</td>
               <td data-label="Item">${nomeItem?escapeHtml(nomeItem):(escapeHtml(e.descricao)||'<span class="small-muted">—</span>')}${e.contratoId?`<div style="margin-top:4px;"><span class="badge badge-info" style="cursor:pointer;" onclick="App.navigate('contratos')" title="Esta entrada foi gerada por um contrato — ir para Contratos">📄 contrato</span></div>`:''}</td>
               <td data-label="Qtd" class="num">${itemVenda?fmtNum(itemVenda.quantidade, itemVenda.quantidade%1?2:0):'—'}</td>
               <td data-label="Cliente">${escapeHtml(e.clienteNome)||'<span class="small-muted">—</span>'}${e.criadoPor?`<div class="small-muted" style="font-size:11.5px;">Lançado por: ${escapeHtml(Store.nomeUsuario(e.criadoPor))}</div>`:''}</td>

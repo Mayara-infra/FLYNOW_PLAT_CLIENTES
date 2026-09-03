@@ -264,6 +264,40 @@ const Calc = {
     return (custosFixos||[]).reduce((s,c)=>s + (Number(c.valorMensal)||0), 0);
   },
 
+  /**
+   * Ajuste 19, ponto 5 — pedido da usuária: "quero que os custos fixos
+   * cadastrados seja usado automaticamente dentro das fichas técnicas,
+   * que o valor já venha como indicação pra ser usado por produto."
+   *
+   * ⚠️ PROVISÓRIO — mesmo status/aviso já usado na fórmula de preço
+   * sugerido (ver o cabeçalho deste arquivo): a FLYNOW ainda não validou
+   * uma metodologia oficial de rateio de custos fixos. Metodologia
+   * confirmada com a usuária para esta indicação: rateio proporcional ao
+   * volume vendido mensal — o custo fixo total é dividido pela soma do
+   * volume vendido mensal (campo já existente na ficha técnica) de todos
+   * os produtos que tiverem esse campo preenchido, resultando numa taxa
+   * ÚNICA de custo fixo por unidade, igual para todo produto (cada
+   * unidade vendida, de qualquer produto, absorve a mesma fatia do fixo).
+   *
+   * Só devolve um valor quando há base suficiente pra calcular (custo
+   * fixo cadastrado > 0 E pelo menos um produto com volume mensal > 0) —
+   * nunca inventa um volume nem assume igualdade entre produtos sem
+   * volume informado. Esta indicação NUNCA entra automaticamente no
+   * cálculo oficial de preço sugerido nem no Ponto de Equilíbrio (que já
+   * usa o custo fixo total na íntegra, por produto individual, numa
+   * conta diferente) — é só mostrada como referência na tela.
+   */
+  custoFixoSugeridoPorUnidade(fichas, custosFixosMensaisTotal){
+    const comVolume = (fichas||[]).filter(f=>f.volumeVendidoMensal!=null && f.volumeVendidoMensal>0);
+    const somaVolumes = comVolume.reduce((s,f)=>s+f.volumeVendidoMensal, 0);
+    if(!(custosFixosMensaisTotal>0) || somaVolumes<=0) return null;
+    return {
+      taxaPorUnidade: custosFixosMensaisTotal / somaVolumes,
+      somaVolumes,
+      produtosConsiderados: comVolume.length
+    };
+  },
+
   arredonda(v){ return Math.round(((Number(v)||0)+Number.EPSILON)*100)/100; },
 
   /* ---------------------------------------------------------------
@@ -285,9 +319,21 @@ const Calc = {
     });
   },
 
-  /** Soma o valor de uma lista de lançamentos (entradas ou saídas). */
+  /**
+   * Soma o valor de uma lista de lançamentos (entradas ou saídas).
+   *
+   * Ajuste 19, ponto 2 — pedido da usuária: "adicionar uma categoria...
+   * 'Transferencia entre contas' e o sistema entender que essa categoria
+   * é só registro e não der baixa no faturamento (nem entrada e saida)."
+   * Como praticamente todo total financeiro do sistema passa por esta
+   * função (Dashboard, Análise FLYNOW, Planejado x Realizado, relatório
+   * em PDF, e as próprias telas de Entradas/Saídas), filtrar aqui — pelo
+   * sinal `ehTransferencia` que Store recalcula a cada leitura a partir
+   * da categoria do lançamento — garante que a exclusão vale em TODO
+   * lugar do sistema, sem precisar caçar cada ponto que soma lançamentos.
+   */
   somaLancamentos(lancamentos){
-    return (lancamentos||[]).reduce((s,l)=>s + (Number(l.valor)||0), 0);
+    return (lancamentos||[]).filter(l=>!l.ehTransferencia).reduce((s,l)=>s + (Number(l.valor)||0), 0);
   },
 
   /** Resumo de entradas, saídas e saldo de um mês/ano. */
@@ -317,7 +363,11 @@ const Calc = {
 
     const linhas = [...categoriasRelevantes].map(categoriaId=>{
       const categoria = (state.categorias||[]).find(c=>c.id===categoriaId);
-      if(!categoria) return null;
+      // Ajuste 19, ponto 2 — "Transferência entre contas" nunca aparece
+      // aqui: como somaLancamentos já ignora esses lançamentos, o
+      // realizado desta categoria seria sempre R$0,00, uma linha
+      // confusa e sem sentido num comparativo planejado x realizado.
+      if(!categoria || categoria.transferencia) return null;
       const planejado = planejadoMes.find(p=>p.categoriaId===categoriaId);
       const estimado = planejado ? Number(planejado.valorEstimado) : null;
       const realizado = categoria.tipo==='entrada'
@@ -437,6 +487,37 @@ const Calc = {
   },
 
   /**
+   * Quantos dias faltam para uma data de vencimento (negativo = já venceu
+   * há N dias). Extraído numa função só pra Alertas.js e as telas de
+   * Produtos/Insumos calcularem exatamente do mesmo jeito.
+   */
+  diasParaVencer(dataVencimento){
+    if(!dataVencimento) return null;
+    const hoje = new Date(); hoje.setHours(0,0,0,0);
+    const venc = new Date(dataVencimento+'T00:00:00');
+    return Math.round((venc - hoje) / 86400000);
+  },
+
+  /**
+   * Ajuste 19, ponto 3 — pedido da usuária: "Adicionar um campo de
+   * vencimento dos produtos e insumos, e alerta quando tiver com 15 dias
+   * próximo do vencimento." Mesmo princípio já usado no lembrete de
+   * vencimento dos Custos Fixos (Alertas.gerar, "custo_fixo_vencimento"),
+   * mas com 15 dias de antecedência em vez de 7, e por produto/insumo em
+   * vez de por custo fixo. Versão simples confirmada com a usuária: um
+   * único campo de vencimento por produto/insumo (sem controle de lote
+   * — ver js/store.js, addMovimentoEstoque). Continua avisando (como
+   * "vencido") se a data já passou e ninguém atualizou.
+   */
+  produtosComVencimentoProximo(fichas){
+    return (fichas||[]).filter(f=>f.dataVencimento).map(f=>({ ...f, diasParaVencer: this.diasParaVencer(f.dataVencimento) })).filter(f=>f.diasParaVencer<=15);
+  },
+  /** Mesmo princípio de produtosComVencimentoProximo, para insumos. */
+  insumosComVencimentoProximo(insumos){
+    return (insumos||[]).filter(i=>i.dataVencimento).map(i=>({ ...i, diasParaVencer: this.diasParaVencer(i.dataVencimento) })).filter(i=>i.diasParaVencer<=15);
+  },
+
+  /**
    * Quantidade sugerida de compra para um item (produto ou insumo) com
    * estoqueQtd/estoqueMaximo controlados — base da futura Lista de Compras
    * (Etapa 7.6). Nunca sugere um valor negativo (item acima do máximo não
@@ -493,7 +574,7 @@ const Calc = {
   custosPorGrupo(state, mes, ano){
     const saidasMes = this.filtrarPorMes(state.saidas, mes, ano);
     const planejadoMes = (state.planejado||[]).filter(p=>p.mes===mes && p.ano===ano);
-    const categoriasSaida = (state.categorias||[]).filter(c=>c.tipo==='saida');
+    const categoriasSaida = (state.categorias||[]).filter(c=>c.tipo==='saida' && !c.transferencia); // Ajuste 19, ponto 2 — transferência nunca é fixo/variável
 
     const montarGrupo = (grupoChave)=>{
       const categorias = categoriasSaida.filter(c=>(c.grupo||null)===grupoChave);
@@ -825,7 +906,7 @@ const Calc = {
   custosPorGrupoAno(state, ano){
     const saidasAno = (state.saidas||[]).filter(s=> s.data && new Date(s.data+'T00:00:00').getFullYear()===ano);
     const planejadoAno = (state.planejado||[]).filter(p=>p.ano===ano);
-    const categoriasSaida = (state.categorias||[]).filter(c=>c.tipo==='saida');
+    const categoriasSaida = (state.categorias||[]).filter(c=>c.tipo==='saida' && !c.transferencia); // Ajuste 19, ponto 2 — transferência nunca é fixo/variável
 
     const montarGrupo = (grupoChave)=>{
       const categorias = categoriasSaida.filter(c=>(c.grupo||null)===grupoChave);

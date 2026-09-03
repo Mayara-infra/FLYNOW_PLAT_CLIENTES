@@ -104,6 +104,12 @@ const Store = {
     if(!this._state.lojas) this._state.lojas = [];
     if(!this._state.movimentosEstoque) this._state.movimentosEstoque = [];
     if(!this._state.categoriasProduto) this._state.categoriasProduto = [];
+    // Ajuste 19, ponto 2 — recalculado a cada leitura (nunca persistido)
+    // para nunca depender de passar por addEntrada/updateEntrada: cobre
+    // também um estado montado à mão (testes) ou qualquer forma futura de
+    // um lançamento entrar em _state.entradas/_state.saidas sem passar por
+    // essas duas funções.
+    this._marcarTransferencias(this._state);
     return this._state;
   },
 
@@ -193,7 +199,10 @@ const Store = {
       estoqueQtd: i.estoque_qtd==null ? null : Number(i.estoque_qtd),
       estoqueMinimo: i.estoque_minimo==null ? null : Number(i.estoque_minimo),
       estoqueMaximo: i.estoque_maximo==null ? null : Number(i.estoque_maximo),
-      fatorConversaoUso: i.fator_conversao_uso==null ? null : Number(i.fator_conversao_uso)
+      fatorConversaoUso: i.fator_conversao_uso==null ? null : Number(i.fator_conversao_uso),
+      // Ajuste 19, ponto 3 — vencimento (versão simples, sem controle de
+      // lote): mesmo padrão de custos_fixos.data_vencimento (sql/016).
+      dataVencimento: i.data_vencimento || null
     }));
 
     const itensPorFicha = {};
@@ -228,6 +237,9 @@ const Store = {
       tipoProduto: f.tipo_produto || null,
       estoqueMinimo: f.estoque_minimo==null ? (f.estoque_repor_em==null?null:Number(f.estoque_repor_em)) : Number(f.estoque_minimo),
       estoqueMaximo: f.estoque_maximo==null ? null : Number(f.estoque_maximo),
+      // Ajuste 19, ponto 3 — vencimento (versão simples, sem controle de
+      // lote): mesmo padrão de custos_fixos.data_vencimento (sql/016).
+      dataVencimento: f.data_vencimento || null,
       criadoPor: f.criado_por || null,
       criadoEm: f.criado_em
     }));
@@ -248,7 +260,10 @@ const Store = {
 
     // ---------------- Etapa 2 ----------------
     estado.categorias = (categoriasRes.data || []).map(c=>({
-      id: c.id, nome: c.nome, tipo: c.tipo, grupo: c.grupo || null, criadoEm: c.criado_em
+      id: c.id, nome: c.nome, tipo: c.tipo, grupo: c.grupo || null,
+      // Ajuste 19, ponto 2 — true só nas duas categorias de sistema
+      // "Transferência entre contas" (ver _garantirCategoriasEspeciais).
+      transferencia: !!c.transferencia, criadoEm: c.criado_em
     }));
 
     // Ajuste pós-7.3 — categorias de produto (separadas das financeiras acima).
@@ -371,6 +386,17 @@ const Store = {
       criadoPor: m.criado_por || null, criadoEm: m.criado_em
     }));
 
+    // Ajuste 19, ponto 2 — garante que as duas categorias de sistema
+    // "Transferência entre contas" (uma de entrada, uma de saída) existem,
+    // criando-as automaticamente na primeira vez (o pedido foi "o sistema
+    // entender", não algo que a usuária precisa configurar manualmente).
+    await this._garantirCategoriasEspeciais(estado);
+    // Com as categorias já carregadas (incluindo as recém-criadas acima),
+    // marca cada entrada/saída já existente que usa uma categoria de
+    // transferência — usado por Calc.somaLancamentos para excluir esses
+    // lançamentos de todo total financeiro do sistema.
+    this._marcarTransferencias(estado);
+
     return estado;
   },
 
@@ -453,6 +479,9 @@ const Store = {
       estoqueMinimo: dados.estoqueMinimo ?? null,
       estoqueMaximo: dados.estoqueMaximo ?? null,
       fatorConversaoUso: dados.fatorConversaoUso ?? null,
+      // Ajuste 19, ponto 3 — vencimento (versão simples, sem controle de
+      // lote): mesmo padrão de custos_fixos.data_vencimento (sql/016).
+      dataVencimento: dados.dataVencimento ?? null,
       // Receita do preparo (só relevante quando tipoOrigem==='preparado') —
       // sempre inicializada como array, mesmo para um insumo comprado,
       // para nenhuma tela precisar checar undefined antes de iterar.
@@ -480,7 +509,8 @@ const Store = {
         valor_compra: insumo.valorPago, fornecedor: insumo.fornecedor,
         data_compra: insumo.dataCompra, observacoes: insumo.observacoes,
         estoque_qtd: insumo.estoqueQtd, estoque_minimo: insumo.estoqueMinimo,
-        estoque_maximo: insumo.estoqueMaximo, fator_conversao_uso: insumo.fatorConversaoUso
+        estoque_maximo: insumo.estoqueMaximo, fator_conversao_uso: insumo.fatorConversaoUso,
+        data_vencimento: insumo.dataVencimento
       }).then(async r=>{
         if(r.error) return r;
         return _sb().from('insumos_historico_precos').insert({
@@ -523,7 +553,8 @@ const Store = {
       quantidade_compra: insumo.qtdComprada, valor_compra: insumo.valorPago,
       fornecedor: insumo.fornecedor, data_compra: insumo.dataCompra, observacoes: insumo.observacoes,
       estoque_qtd: insumo.estoqueQtd, estoque_minimo: insumo.estoqueMinimo,
-      estoque_maximo: insumo.estoqueMaximo, fator_conversao_uso: insumo.fatorConversaoUso
+      estoque_maximo: insumo.estoqueMaximo, fator_conversao_uso: insumo.fatorConversaoUso,
+      data_vencimento: insumo.dataVencimento ?? null
     };
     let escrita = _sb().from('insumos').update(patch).eq('id', id);
 
@@ -745,6 +776,9 @@ const Store = {
       tipoProduto: dados.tipoProduto || null,
       estoqueMinimo: dados.estoqueMinimo ?? null,
       estoqueMaximo: dados.estoqueMaximo ?? null,
+      // Ajuste 19, ponto 3 — vencimento (versão simples, sem controle de
+      // lote): mesmo padrão de custos_fixos.data_vencimento (sql/016).
+      dataVencimento: dados.dataVencimento ?? null,
       criadoEm: new Date().toISOString()
     };
     this._state.fichas.push(ficha);
@@ -755,6 +789,7 @@ const Store = {
       codigo: ficha.codigo, fornecedor: ficha.fornecedor,
       estoque_qtd: ficha.estoqueQtd, estoque_repor_em: ficha.estoqueReporEm,
       tipo_produto: ficha.tipoProduto, estoque_minimo: ficha.estoqueMinimo, estoque_maximo: ficha.estoqueMaximo,
+      data_vencimento: ficha.dataVencimento,
       preco_atual: ficha.precoAtual, preco_compra: ficha.precoCompra
     }), `ficha técnica "${ficha.nome}"`);
     return ficha;
@@ -795,6 +830,7 @@ const Store = {
       patch.estoque_repor_em = ficha.estoqueReporEm;
     }
     if('estoqueMaximo' in dados) patch.estoque_maximo = ficha.estoqueMaximo;
+    if('dataVencimento' in dados) patch.data_vencimento = ficha.dataVencimento;
     if(Object.keys(patch).length){
       _persistir(_sb().from('fichas_tecnicas').update(patch).eq('id', id), `ficha técnica "${ficha.nome}"`);
     }
@@ -925,10 +961,10 @@ const Store = {
   /* ---------------- ETAPA 2: CATEGORIAS ---------------- */
   addCategoria(dados){
     const id = uuidv4();
-    const item = { id, nome: dados.nome, tipo: dados.tipo, grupo: dados.grupo || null, criadoEm: new Date().toISOString() };
+    const item = { id, nome: dados.nome, tipo: dados.tipo, grupo: dados.grupo || null, transferencia: !!dados.transferencia, criadoEm: new Date().toISOString() };
     this._state.categorias.push(item);
     _persistir(_sb().from('categorias').insert({
-      id, company_id: this._companyId, nome: item.nome, tipo: item.tipo, grupo: item.grupo
+      id, company_id: this._companyId, nome: item.nome, tipo: item.tipo, grupo: item.grupo, transferencia: item.transferencia
     }), `categoria "${item.nome}"`);
     return item;
   },
@@ -945,14 +981,60 @@ const Store = {
     return item;
   },
   removeCategoria(id){
+    const item = this.getCategoria(id);
+    // Ajuste 19, ponto 2 — as duas categorias de sistema "Transferência
+    // entre contas" nunca podem ser excluídas (o sistema depende delas
+    // existirem para reconhecer um lançamento como transferência).
+    if(item && item.transferencia) return {erro:'Esta é uma categoria especial do sistema ("Transferência entre contas") e não pode ser excluída.'};
     const emUso = this._state.entradas.some(e=>e.categoriaId===id)
       || this._state.saidas.some(s=>s.categoriaId===id)
       || this._state.planejado.some(p=>p.categoriaId===id);
     if(emUso) return {erro:'Esta categoria está sendo usada em lançamentos ou no planejado e não pode ser removida. Remova ou reclassifique os lançamentos primeiro.'};
-    const item = this.getCategoria(id);
     this._state.categorias = this._state.categorias.filter(c=>c.id!==id);
     _persistir(_sb().from('categorias').delete().eq('id', id), `remoção da categoria "${item ? item.nome : ''}"`);
     return {ok:true};
+  },
+
+  /**
+   * Ajuste 19, ponto 2 — garante que a empresa tem as duas categorias de
+   * sistema "Transferência entre contas" (uma de tipo 'entrada', uma de
+   * tipo 'saida'), criando as que faltarem. Chamada uma vez a cada
+   * carregamento (Store.init), assim a usuária nunca precisa cadastrar
+   * isso manualmente — pedido literal: "e o sistema entender que essa
+   * categoria é só registro". Idempotente: se já existir uma categoria
+   * marcada como transferência daquele tipo, não cria outra.
+   */
+  async _garantirCategoriasEspeciais(estado){
+    const nome = 'Transferência entre contas';
+    for(const tipo of ['entrada','saida']){
+      if(estado.categorias.some(c=>c.tipo===tipo && c.transferencia)) continue;
+      const id = uuidv4();
+      const item = { id, nome, tipo, grupo: null, transferencia: true, criadoEm: new Date().toISOString() };
+      estado.categorias.push(item);
+      _persistir(_sb().from('categorias').insert({
+        id, company_id: this._companyId, nome, tipo, grupo: null, transferencia: true
+      }), `categoria "${nome}" (${tipo})`);
+    }
+  },
+  /** Verdadeiro se a categoria informada é uma das categorias de sistema "Transferência entre contas" (ver _garantirCategoriasEspeciais). */
+  _ehCategoriaTransferencia(categoriaId){
+    if(!categoriaId) return false;
+    const cat = this._state.categorias.find(c=>c.id===categoriaId);
+    return !!(cat && cat.transferencia);
+  },
+  /**
+   * Marca (campo em memória, nunca persistido — é sempre recalculado a
+   * partir de categoriaId + categorias) cada entrada/saída cuja categoria
+   * é de transferência. Calc.somaLancamentos usa esse sinal para excluir
+   * esses lançamentos de QUALQUER total financeiro do sistema (Dashboard,
+   * Análise FLYNOW, Planejado x Realizado, relatório em PDF, e as
+   * próprias telas de Entradas/Saídas) — confirmado com a usuária que a
+   * exclusão vale "em todo lugar", não só nessas duas telas.
+   */
+  _marcarTransferencias(estado){
+    const categorias = estado.categorias || [];
+    (estado.entradas||[]).forEach(e=>{ e.ehTransferencia = categorias.some(c=>c.id===e.categoriaId && c.transferencia); });
+    (estado.saidas||[]).forEach(s=>{ s.ehTransferencia = categorias.some(c=>c.id===s.categoriaId && c.transferencia); });
   },
 
   /**
@@ -1033,6 +1115,10 @@ const Store = {
       referenciaExterna: dados.referenciaExterna || null,
       criadoEm: new Date().toISOString()
     };
+    // Ajuste 19, ponto 2 — sinal em memória (nunca persistido, sempre
+    // recalculado a partir da categoria) usado por Calc.somaLancamentos
+    // para excluir transferências entre contas de todo total financeiro.
+    item.ehTransferencia = this._ehCategoriaTransferencia(item.categoriaId);
     this._state.entradas.unshift(item);
     _persistir(_sb().from('entradas').insert({
       id, company_id: this._companyId, data: item.data, valor: item.valor, categoria_id: item.categoriaId,
@@ -1049,6 +1135,7 @@ const Store = {
     const item = this.getEntrada(id);
     if(!item) return null;
     Object.assign(item, dados);
+    item.ehTransferencia = this._ehCategoriaTransferencia(item.categoriaId);
     _persistir(_sb().from('entradas').update({
       data: item.data, valor: item.valor, categoria_id: item.categoriaId,
       descricao: item.descricao, forma_pagamento: item.formaPagamento, cliente_nome: item.clienteNome,
@@ -1077,6 +1164,8 @@ const Store = {
       // saídas digitadas manualmente.
       referenciaExterna: dados.referenciaExterna || null
     };
+    // Ajuste 19, ponto 2 — mesmo sinal em memória usado em addEntrada.
+    item.ehTransferencia = this._ehCategoriaTransferencia(item.categoriaId);
     this._state.saidas.unshift(item);
     _persistir(_sb().from('saidas').insert({
       id, company_id: this._companyId, data: item.data, valor: item.valor, categoria_id: item.categoriaId,
@@ -1092,6 +1181,7 @@ const Store = {
     const item = this.getSaida(id);
     if(!item) return null;
     Object.assign(item, dados);
+    item.ehTransferencia = this._ehCategoriaTransferencia(item.categoriaId);
     _persistir(_sb().from('saidas').update({
       data: item.data, valor: item.valor, categoria_id: item.categoriaId,
       descricao: item.descricao, forma_pagamento: item.formaPagamento, fornecedor: item.fornecedor
@@ -1804,8 +1894,16 @@ const Store = {
     }
 
     if(dados.tipoMovimento!=='transferencia'){
-      if(ficha) this.updateFicha(ficha.id, { estoqueQtd: estoqueDepois });
-      else this.updateInsumo(insumo.id, { estoqueQtd: estoqueDepois });
+      // Ajuste 19, ponto 3 — "acho que isso se encaixa melhor na
+      // movimentação do estoque": ao registrar uma ENTRADA de estoque com
+      // data de vencimento informada, essa data já atualiza o cadastro do
+      // produto/insumo na mesma hora (versão simples, sem lote: sobrepõe
+      // a validade anterior — a mesma lógica de "sobrepor" já usada em
+      // outras importações deste sistema).
+      const patchEstoque = { estoqueQtd: estoqueDepois };
+      if(dados.tipoMovimento==='entrada' && dados.dataVencimento) patchEstoque.dataVencimento = dados.dataVencimento;
+      if(ficha) this.updateFicha(ficha.id, patchEstoque);
+      else this.updateInsumo(insumo.id, patchEstoque);
     }
 
     const id = uuidv4();

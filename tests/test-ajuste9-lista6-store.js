@@ -119,7 +119,10 @@ async function testarStoreEmpresa(){
   await Store.init();
 
   /* ---------------- 1. Categoria de entrada "puxada" do cadastro ---------------- */
-  check('obterOuCriarCategoriaEntradaPorNome cria a categoria quando ainda não existe', Store.get().categorias.filter(c=>c.tipo==='entrada').length===0);
+  // Nota (Ajuste 19): Store.init() agora auto-cria a categoria especial "Transferência
+  // entre contas" (tipo entrada e tipo saída) via _garantirCategoriasEspeciais, então
+  // excluímos categorias com transferencia:true desta contagem inicial.
+  check('obterOuCriarCategoriaEntradaPorNome cria a categoria quando ainda não existe', Store.get().categorias.filter(c=>c.tipo==='entrada' && !c.transferencia).length===0);
   const catEspetinho = Store.obterOuCriarCategoriaEntradaPorNome('Espetinho');
   check('categoria criada tem o nome do produto e tipo entrada', catEspetinho.nome==='Espetinho' && catEspetinho.tipo==='entrada');
   check('categoria criada foi persistida no banco falso', __db.categorias.some(c=>c.id===catEspetinho.id && c.nome==='Espetinho'));

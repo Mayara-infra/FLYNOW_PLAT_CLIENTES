@@ -7,10 +7,15 @@ window._filtroTipoProduto = window._filtroTipoProduto || 'todos';
 // aberta de novo ou o filtro muda, para nunca excluir por engano um
 // produto que ficou selecionado de uma visita anterior à tela.
 window._fichasSelecionadas = window._fichasSelecionadas || new Set();
+// Pedido da usuária: "Produtos e insumos, quero que fique em ordem
+// alfabetica e tenha um campus para procurar o produto" — texto digitado no
+// campo de busca (filtra pelo nome; vazio = mostra todos).
+window._buscaProdutos = window._buscaProdutos || '';
 
 function renderFichas(root){
   const state = Store.get();
   window._fichasSelecionadas = new Set();
+  window._buscaProdutos = '';
   root.innerHTML = `
     <div class="toolbar-row">
       <p class="small-muted" style="margin:0;">Cada ficha técnica é um produto ou serviço. Adicione os insumos já cadastrados e o custo é calculado automaticamente.</p>
@@ -26,6 +31,9 @@ function renderFichas(root){
         <button class="btn btn-primary" onclick="abrirFormNovaFicha()">+ Cadastre seu produto</button>
       </div>
     </div>
+    <div class="field" style="max-width:320px;margin-bottom:12px;">
+      <input type="text" id="fi_busca" placeholder="🔎 Buscar produto pelo nome..." value="${escapeHtml(window._buscaProdutos)}" oninput="mudarBuscaProdutos(this.value)">
+    </div>
     <div class="card" id="cardListaFichas"></div>
   `;
   renderListaFichas();
@@ -34,6 +42,12 @@ function renderFichas(root){
 function mudarFiltroTipoProduto(){
   window._filtroTipoProduto = document.getElementById('fi_filtroTipo').value;
   window._fichasSelecionadas = new Set();
+  renderListaFichas();
+}
+
+/** Filtra a lista pelo texto digitado (busca por nome) — pedido da usuária: "tenha um campus para procurar o produto". */
+function mudarBuscaProdutos(valor){
+  window._buscaProdutos = valor || '';
   renderListaFichas();
 }
 
@@ -46,15 +60,25 @@ function renderListaFichas(){
     return;
   }
   const filtro = window._filtroTipoProduto || 'todos';
-  const fichasFiltradas = filtro==='todos' ? state.fichas : state.fichas.filter(f=>f.tipoProduto===filtro);
+  const _semAcento = (t) => (t||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
+  const busca = _semAcento(window._buscaProdutos);
+  // Ordem alfabética pelo nome (ordenação sensível a acento/maiúscula do
+  // português) + filtro por tipo + filtro pelo texto de busca.
+  const fichasFiltradas = (filtro==='todos' ? state.fichas : state.fichas.filter(f=>f.tipoProduto===filtro))
+    .filter(f => !busca || _semAcento(f.nome).includes(busca))
+    .sort((a,b)=>a.nome.localeCompare(b.nome, 'pt-BR', {sensitivity:'base'}));
   const insumosPorId = Object.fromEntries(state.insumos.map(i=>[i.id,i]));
   const baixoEstoque = Calc.produtosComEstoqueBaixo(state.fichas);
+  // Ajuste 19, ponto 3 — "alerta quando tiver com 15 dias próximo do
+  // vencimento" (mesmo princípio já usado acima para estoque baixo).
+  const vencimentoProximo = Calc.produtosComVencimentoProximo(state.fichas);
   const selecionados = window._fichasSelecionadas;
   const badgeTipoProduto = (tipo)=> tipo==='revenda'
     ? '<span class="badge badge-neutro" title="Comprado pronto, sem receita">Revenda</span>'
     : '<span class="badge badge-neutro" title="Tem receita, usa insumos">Fabricado</span>';
   card.innerHTML = `
     ${baixoEstoque.length>0 ? `<div class="note-box warn"><span class="icon">⚠️</span><span>${baixoEstoque.length} produto(s) no estoque mínimo ou abaixo dele: ${baixoEstoque.map(f=>escapeHtml(f.nome)).join(', ')}.</span></div>` : ''}
+    ${vencimentoProximo.length>0 ? `<div class="note-box warn"><span class="icon">⏰</span><span>${vencimentoProximo.length} produto(s) perto do vencimento (ou já vencido): ${vencimentoProximo.map(f=>escapeHtml(f.nome)).join(', ')}.</span></div>` : ''}
     <div class="toolbar-row" id="fi_barraSelecao" style="display:${selecionados.size>0?'flex':'none'};align-items:center;justify-content:space-between;background:var(--info-bg);border-radius:10px;padding:8px 14px;margin-bottom:10px;">
       <span id="fi_contagemSelecao" class="small-muted">${selecionados.size} selecionado(s)</span>
       <div class="actions">
@@ -62,14 +86,14 @@ function renderListaFichas(){
         <button class="btn btn-ghost btn-sm" onclick="excluirFichasSelecionadas()">🗑️ Excluir selecionados</button>
       </div>
     </div>
-    ${fichasFiltradas.length===0 ? `<p class="small-muted">Nenhum produto deste tipo encontrado.</p>` : `
+    ${fichasFiltradas.length===0 ? `<p class="small-muted">${window._buscaProdutos ? `Nenhum produto encontrado para "${escapeHtml(window._buscaProdutos)}".` : 'Nenhum produto deste tipo encontrado.'}</p>` : `
     <div style="overflow-x:auto;">
     <table class="data-table">
       <thead><tr>
         <th style="width:36px;"><input type="checkbox" id="fi_checkTodas" onchange="_fi_toggleSelecaoTodas(this)" title="Selecionar todos"></th>
         <th>Produto</th><th>Tipo</th><th>Código</th><th>Categoria</th>
         <th class="num">Preço de custo</th><th class="num">Preço de venda</th><th class="num">Lucro</th>
-        <th class="num">Estoque atual</th><th class="num">Estoque mínimo</th><th class="num">Estoque máximo</th>
+        <th class="num">Estoque atual</th><th class="num">Estoque mínimo</th><th class="num">Estoque máximo</th><th>Vencimento</th>
         <th></th><th></th>
       </tr></thead>
       <tbody>
@@ -80,6 +104,8 @@ function renderListaFichas(){
           const custoUnitario = f.tipoProduto==='revenda' ? f.precoCompra : c.custoVariavelUnitario;
           const lucro = Calc.lucroRevenda({precoCompra:custoUnitario, precoVenda:f.precoAtual});
           const cor = corCategoria(f.categoria);
+          const diasVenc = Calc.diasParaVencer(f.dataVencimento);
+          const vencPerto = diasVenc!=null && diasVenc<=15;
           return `
           <tr style="cursor:pointer;" onclick="App.navigate('fichas','${f.id}')">
             <td data-label="Selecionar" onclick="event.stopPropagation();"><input type="checkbox" class="fi-check-item" value="${f.id}" ${selecionados.has(f.id)?'checked':''} onchange="_fi_toggleSelecaoFicha('${f.id}', this.checked)"></td>
@@ -93,6 +119,7 @@ function renderListaFichas(){
             <td data-label="Estoque atual" class="num">${f.estoqueQtd!=null ? `${fmtNum(f.estoqueQtd,f.estoqueQtd%1?2:0)} ${estoqueBaixo?'<span class=\"badge badge-alerta\" title=\"No estoque mínimo ou abaixo\">baixo</span>':''}` : '<span class="small-muted">não controlado</span>'}</td>
             <td data-label="Estoque mínimo" class="num" style="background:var(--erro-bg);">${minimo!=null ? fmtNum(minimo, minimo%1?2:0) : '<span class="small-muted">—</span>'}</td>
             <td data-label="Estoque máximo" class="num" style="background:var(--ok-bg);">${f.estoqueMaximo!=null ? fmtNum(f.estoqueMaximo, f.estoqueMaximo%1?2:0) : '<span class="small-muted">—</span>'}</td>
+            <td data-label="Vencimento">${f.dataVencimento ? `${fmtData(f.dataVencimento+'T00:00:00')} ${vencPerto?`<span class="badge ${diasVenc<0?'badge-erro':'badge-alerta'}" title="Alerta de vencimento">${diasVenc<0?'vencido':'perto'}</span>`:''}` : '<span class="small-muted">—</span>'}</td>
             <td data-label="" style="text-align:right;" onclick="event.stopPropagation();"><button class="btn btn-secondary btn-sm" onclick="App.navigate('fichas','${f.id}')">Abrir</button></td>
             <td data-label="" style="text-align:right;" onclick="event.stopPropagation();"><button class="btn-icon" title="Excluir" onclick="excluirFicha('${f.id}')">🗑️</button></td>
           </tr>
@@ -362,6 +389,12 @@ function renderFichaDetalhe(root, id){
         ${baixo ? `<div class="note-box warn" style="margin-top:8px;"><span class="icon">⚠️</span><span>Estoque no mínimo ou abaixo dele${comprar!=null?` — sugestão: comprar ${fmtNum(comprar, comprar%1?2:0)} para chegar ao máximo`:''}.</span></div>` : ''}
         <p class="small-muted" style="margin-top:6px;">O estoque é descontado automaticamente a cada venda deste produto, e devolvido se a venda for excluída.</p>
       `;})()}
+      ${(()=>{
+        const diasVenc = Calc.diasParaVencer(ficha.dataVencimento);
+        if(diasVenc==null) return '';
+        const vencPerto = diasVenc<=15;
+        return `<div class="note-box ${vencPerto?'warn':''}" style="margin-top:8px;"><span class="icon">${vencPerto?'⏰':'ℹ️'}</span><span>Vencimento cadastrado: ${fmtData(ficha.dataVencimento+'T00:00:00')}${vencPerto?` — ${diasVenc<0?`vencido há ${Math.abs(diasVenc)} dia(s)`:(diasVenc===0?'vence hoje':`vence em ${diasVenc} dia(s)`)}`:''}.</span></div>`;
+      })()}
 
       <hr class="divider">
       <div class="actions" style="flex-wrap:wrap;">
@@ -481,6 +514,11 @@ function abrirEditarFicha(id){
         <input type="number" min="0" step="0.01" id="ef_estoqueMaximo" value="${ficha.estoqueMaximo??''}" placeholder="Ex: 50">
         <span class="help">Usado para calcular quanto comprar quando o estoque estiver baixo.</span>
       </div>
+      <div class="field">
+        <label>Data de vencimento <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+        <input type="date" id="ef_dataVencimento" value="${ficha.dataVencimento||''}">
+        <span class="help">Avisa quando faltar 15 dias ou menos. Sem controle de lote: também dá pra atualizar registrando uma entrada em Movimentações.</span>
+      </div>
     </div>
     <div class="modal-actions">
       <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
@@ -512,6 +550,7 @@ function salvarEdicaoFicha(id){
     estoqueQtd: estoque==='' ? null : parseFloat(estoque),
     estoqueMinimo: estoqueMinimo==='' ? null : parseFloat(estoqueMinimo),
     estoqueMaximo: estoqueMaximo==='' ? null : parseFloat(estoqueMaximo),
+    dataVencimento: document.getElementById('ef_dataVencimento').value || null,
     precoCompra: precoCompra==='' ? null : parseFloat(precoCompra),
     precoAtual: precoVenda==='' ? null : parseFloat(precoVenda)
   });

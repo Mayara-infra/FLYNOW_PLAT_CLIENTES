@@ -67,6 +67,32 @@ const Alertas = {
       }
     });
 
+    // ALERTA DE VENCIMENTO PRÓXIMO (produtos e insumos) — Ajuste 19, ponto 3:
+    // "Adicionar um campo de vencimento dos produtos e insumos, e alerta
+    // quando tiver com 15 dias próximo do vencimento." Mesmo princípio do
+    // alerta de vencimento de Custos Fixos acima, mas com 15 dias de
+    // antecedência (ela pediu 15, não 7) — ver Calc.produtosComVencimentoProximo.
+    Calc.produtosComVencimentoProximo(state.fichas).forEach(f=>{
+      const atrasado = f.diasParaVencer < 0;
+      const quando = atrasado ? `vencido há ${Math.abs(f.diasParaVencer)} dia(s)` : (f.diasParaVencer===0 ? 'vence hoje' : `vence em ${f.diasParaVencer} dia(s)`);
+      alertas.push({
+        tipo: 'produto_vencimento', nivel: atrasado ? 'critico' : 'atencao',
+        titulo: atrasado ? 'Produto vencido' : 'Produto perto do vencimento',
+        mensagem: `"${f.nome}" — ${quando}.`,
+        fichaId: f.id
+      });
+    });
+    Calc.insumosComVencimentoProximo(state.insumos).forEach(i=>{
+      const atrasado = i.diasParaVencer < 0;
+      const quando = atrasado ? `vencido há ${Math.abs(i.diasParaVencer)} dia(s)` : (i.diasParaVencer===0 ? 'vence hoje' : `vence em ${i.diasParaVencer} dia(s)`);
+      alertas.push({
+        tipo: 'insumo_vencimento', nivel: atrasado ? 'critico' : 'atencao',
+        titulo: atrasado ? 'Insumo vencido' : 'Insumo perto do vencimento',
+        mensagem: `"${i.nome}" — ${quando}.`,
+        insumoId: i.id
+      });
+    });
+
     // ALERTA DE OPORTUNIDADE — margem alta e volume baixo (só se houver volume informado em pelo menos 2 produtos)
     const comVolume = margensValidas.filter(m=>m.volume!=null && m.volume>=0);
     if(comVolume.length>=2){

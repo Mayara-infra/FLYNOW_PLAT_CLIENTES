@@ -40,7 +40,7 @@ function renderSaidas(root){
       </div>
     </div>
 
-    <div class="kpi-tile ${total>0?'warn':''}" style="max-width:320px;margin-bottom:16px;"><div class="lbl">Total de saídas no período</div><div class="val">${fmtBRL(total)}</div></div>
+    <div class="kpi-tile ${total>0?'warn':''}" style="max-width:320px;margin-bottom:16px;"><div class="lbl">Total de saídas no período</div><div class="val">${fmtBRL(total)}</div>${doMes.some(s=>s.ehTransferencia)?'<div class="sub">não inclui transferência(s) entre contas</div>':''}</div>
 
     <div class="card">
       ${categorias.length===0 ? `<div class="note-box info"><span class="icon">ℹ️</span><span>Você ainda não tem categorias de saída cadastradas. <a href="#" onclick="App.navigate('categorias');return false;">Cadastre em Categorias</a> antes (ou cadastre a saída sem categoria e organize depois).</span></div>` : ''}
@@ -64,7 +64,7 @@ function renderSaidas(root){
             <tr>
               <td data-label="Selecionar"><input type="checkbox" class="sai-check-item" value="${s.id}" ${window._saidasSelecionadas.has(s.id)?'checked':''} onchange="_sai_toggleSelecaoSaida('${s.id}', this.checked)"></td>
               <td data-label="Data">${fmtData(s.data+'T00:00:00')}</td>
-              <td data-label="Categoria">${cat?`<span class="badge badge-erro">${escapeHtml(cat.nome)}</span>`:'<span class="small-muted">—</span>'}</td>
+              <td data-label="Categoria">${cat?(cat.transferencia?`<span class="badge badge-neutro" title="Só registro — não conta no total de saídas">🔄 ${escapeHtml(cat.nome)}</span>`:`<span class="badge badge-erro">${escapeHtml(cat.nome)}</span>`):'<span class="small-muted">—</span>'}</td>
               <td data-label="Descrição">${escapeHtml(s.descricao)||'—'}${s.caixinhaLancamentoId?`<div style="margin-top:4px;"><span class="badge badge-info" style="cursor:pointer;" onclick="App.navigate('caixinhas')" title="Esta saída foi gerada por uma retirada de caixinha — ir para 4 Caixinhas">🧰 caixinha</span></div>`:''}${s.fornecedor?`<div class="small-muted" style="font-size:11.5px;">Fornecedor: ${escapeHtml(s.fornecedor)}</div>`:''}${s.criadoPor?`<div class="small-muted" style="font-size:11.5px;">Lançado por: ${escapeHtml(Store.nomeUsuario(s.criadoPor))}</div>`:''}</td>
               <td data-label="Forma de pagamento">${escapeHtml(s.formaPagamento)||'—'}</td>
               <td data-label="Valor" class="num"><b>${fmtBRL(s.valor)}</b></td>

@@ -91,8 +91,12 @@ function abrirFormPlanejado(categoriaId){
       <div class="field">
         <label>Categoria</label>
         <select id="pxr_categoria" ${categoriaId?'disabled':''}>
-          ${state.categorias.map(c=>`<option value="${c.id}" ${categoriaId===c.id?'selected':''}>${escapeHtml(c.nome)} (${c.tipo==='entrada'?'entrada':'saída'})</option>`).join('')}
+          ${state.categorias.filter(c=>!c.transferencia).map(c=>`<option value="${c.id}" ${categoriaId===c.id?'selected':''}>${escapeHtml(c.nome)} (${c.tipo==='entrada'?'entrada':'saída'})</option>`).join('')}
         </select>
+        <!-- Ajuste 19, ponto 2 — "Transferência entre contas" não aparece
+             aqui: planejar uma transferência não faz sentido, já que ela
+             nunca conta como faturamento nem despesa. -->
+
       </div>
       <div class="field">
         <label>Valor planejado <span class="req">*</span></label>

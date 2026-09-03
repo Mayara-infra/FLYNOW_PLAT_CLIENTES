@@ -805,3 +805,98 @@ Pedido, na mesma mensagem dos dois ajustes acima: "Da pra colocar uma opção de
 Essa informação muda bastante a viabilidade: como é NFC-e com QR code, a ideia não é "adivinhar" o texto de uma foto (OCR), que erra bastante com foto torta, papel amassado ou letra pequena — é ler o QR code (ele contém um link de consulta oficial da nota na Sefaz do estado) e buscar os dados oficiais e estruturados dessa nota, que são muito mais confiáveis. Ainda assim, isso é uma funcionalidade nova e de maior porte que uma importação de planilha: envolve decidir como o link do QR code será consultado (idealmente sem expor isso a limitações de navegador entre domínios) e como cada item da nota (nome, quantidade, valor) vai virar um insumo ou um lançamento automaticamente — o tipo de decisão de arquitetura que vale planejar com calma, e principalmente **validar a leitura contra uma foto real antes de qualquer coisa ir pro ar**, seguindo o mesmo princípio já usado com os PDFs de Produtos/Insumos (pontos 17 e 23) e do Fluxo de Caixa (ponto 20): nunca automatizar a entrada de um dado financeiro sem antes conferir que a leitura está correta.
 
 **Próximo passo:** aguardando você mandar uma foto real de uma NF/cupom fiscal (com o QR code visível) pra eu validar a leitura antes de desenhar e construir esse recurso.
+
+## 27. Cor do card "Diferença" na Precificação + busca e ordem alfabética em Produtos e Insumos
+
+Depois de usar o sistema com uma cliente real, você mandou uma lista de 5 pontos de melhoria, com prints. Esta entrega resolve os dois primeiros (os outros três — categoria de transferência entre contas, vencimento de produtos/insumos e rateio automático de custos fixos nas fichas técnicas — dependem de eu confirmar o alcance com você antes de programar, então vêm numa pergunta separada).
+
+### 27.1 Card "Diferença" errado na cor (ponto 1 da sua lista)
+
+Pedido: "esse item em vermelho, tem que ser verde, informando que o lucro será positivo se ela manter o preço atual."
+
+**O que estava errado:** na tela de detalhe da Precificação de um produto, o card "Diferença" comparava o preço sugerido com o preço atual (sugerido − atual) e pintava de vermelho sempre que esse número dava negativo — o que acontece toda vez que você cobra **mais** do que o sistema sugere. Só que cobrar mais que o sugerido não é um problema: é lucro extra. A cor estava respondendo à pergunta errada.
+
+**O que mudou:** a cor do card agora responde à pergunta que realmente importa — "se ela mantiver o preço atual, o lucro dá positivo ou negativo?" — usando o lucro estimado com o preço atual (que o sistema já calculava, só não usava pra decidir a cor). Fica **verde** quando esse lucro é positivo ou zero (mesmo que o preço atual esteja acima do sugerido) e **vermelho** só quando o preço atual realmente dá prejuízo (abaixo do custo). O número mostrado no card continua sendo o mesmo de sempre (a diferença entre sugerido e atual, em R$ e %); só a cor e o texto de apoio mudaram, e o texto de apoio agora também mostra o lucro atual estimado em R$.
+
+### 27.2 Ordem alfabética e busca em Produtos e Insumos (ponto 4 da sua lista)
+
+Pedido: "Produtos e insumos, quero que fique em ordem alfabetica e tenha um campus para procurar o produto."
+
+**O que mudou:** nas telas de **Produtos** e de **Insumos**, a listagem agora vem sempre em ordem alfabética pelo nome (antes vinha na ordem de cadastro). Um campo de busca novo, no topo da lista, filtra pelo nome conforme você digita — sem diferenciar maiúscula/minúscula nem acento (buscar "agua" encontra "Água de Coco", por exemplo). Em Produtos, a busca funciona junto com o filtro de tipo (Revenda/Fabricado) que já existia. Se nada combinar com o que foi digitado, aparece uma mensagem avisando, em vez de uma lista vazia sem explicação. A busca sempre volta vazia quando você sai da tela e retorna, do mesmo jeito que a seleção de exclusão em massa (ponto 24) já funciona.
+
+### 27.3 O que rodar
+
+Nenhum SQL novo. Basta subir os arquivos alterados.
+
+### 27.4 Testes realizados
+
+- **Automatizado, num navegador real** (`tests/test-ajuste19-cor-diferenca-busca-ordenacao-render.js`, novo, 12 checks): um caso de preço atual acima do sugerido com lucro positivo mostra o card verde (não mais vermelho); um caso de preço atual real abaixo do custo (prejuízo de verdade) mostra o card vermelho — provando que, com a lógica antiga, esse caso de prejuízo real teria aparecido errado, em verde; Produtos aparecem na ordem alfabética exata; o campo de busca existe e filtra sem acento (ex.: "agua" encontra só "Água de Coco"; "combo" encontra os dois produtos "Combo..." na ordem certa); busca sem resultado mostra mensagem clara; a busca volta vazia ao sair e voltar pra tela; Insumos aparecem em ordem alfabética, com busca funcionando do mesmo jeito; nenhum erro de JS durante o teste.
+- **Regressão completa**: todos os 37 arquivos de teste do projeto rodados de novo, todos passando (a nova ordem alfabética de Insumos exigiu ajustar um teste mais antigo, `tests/test-etapa7-2-render.js`, que clicava no botão "Editar" assumindo que a Farinha era a primeira linha da lista — depois de ordenar por nome, "Copo descartável" passou a vir antes; o teste passou a localizar a linha certa pelo nome em vez de pela posição).
+
+### 27.5 Os outros três pontos da sua lista
+
+Os pontos 2, 3 e 5 (categoria de transferência entre contas, vencimento de produtos/insumos e rateio automático de custos fixos nas fichas técnicas) já estão implementados e testados — ver seções 28, 29 e 30 abaixo.
+
+## 28. Categoria "Transferência entre contas" não conta como faturamento (ponto 2 da sua lista)
+
+Pedido: "adicionar uma categoria na entrada e saida 'Transferencia entre contas' e o sistema entender que essa categoria é só registro e não der baixa no faturamento (nem entrada e saida)."
+
+Decisão confirmada com você antes de programar: a categoria existe nos **dois tipos** (entrada e saída), e fica de fora de **todos** os totais financeiros do sistema — não só nas telas de Entradas/Saídas, mas também Dashboard, Análise FLYNOW, Planejado x Realizado e relatório em PDF.
+
+**O que mudou:**
+
+- O sistema cria sozinho, na primeira vez que carrega os dados da empresa, duas categorias especiais chamadas **"Transferência entre contas"** — uma de entrada, uma de saída. Você não precisa cadastrar nada. Elas aparecem na tela de Categorias com um selo **"🔒 especial do sistema"**, sem os botões de editar/excluir (não dá pra excluir nem renomear, pra evitar que alguém sem querer vire essa trava sem categoria).
+- Um lançamento de entrada ou saída feito com essa categoria continua aparecendo normalmente na lista (com um selo "🔄" em vez do selo colorido normal), mas o **valor dele não entra em nenhuma soma** do sistema: não conta no total de Entradas nem de Saídas, não conta no Dashboard, não conta na Análise FLYNOW, não aparece como linha em Planejado x Realizado, não conta nos gráficos de "custos por grupo", e não entra no relatório em PDF. Quando há alguma transferência lançada no mês, o total da tela mostra uma notinha "não inclui transferência(s) entre contas" pra deixar claro que o número bate mesmo assim.
+- Essa exclusão foi feita num único lugar central do cálculo (a função que soma qualquer lista de entradas/saídas), então funciona automaticamente em qualquer tela nova que vier a somar esses valores no futuro — não depende de lembrar de excluir em cada lugar separado.
+
+### 28.1 O que rodar
+
+Antes de subir os arquivos `.js`, rode no **SQL Editor** do Supabase o arquivo **`sql/019_ajuste19_transferencia_vencimento_rateio.sql`** (idempotente — seguro rodar mais de uma vez). Ele cria a coluna `transferencia` em `categorias`, e as colunas `data_vencimento` em `fichas_tecnicas` e `insumos` (usadas também nos pontos 3 e 5, seções 29 e 30). Depois suba os arquivos alterados no GitHub — o Vercel publica sozinho em 1-2 minutos.
+
+### 28.2 Testes realizados
+
+- **Automatizado, na lógica do sistema** (parte de `tests/test-ajuste19-transferencia-vencimento-rateio-store.js`): as duas categorias especiais são criadas sozinhas ao carregar os dados, e não duplicam se o sistema recarregar de novo; tentar excluir uma delas é bloqueado com mensagem clara; um lançamento feito com essa categoria fica marcado internamente como "é transferência"; a soma de entradas e de saídas ignora esses lançamentos; Planejado x Realizado nunca mostra essa categoria como linha; os gráficos de custos por grupo também ignoram.
+- **Automatizado, num navegador real** (parte de `tests/test-ajuste19-transferencia-vencimento-rateio-render.js`): a tela de Categorias mostra as duas categorias especiais com o selo de cadeado e sem botão de excluir; os totais de Entradas e Saídas excluem o valor da transferência e mostram a notinha explicativa; o selo "🔄" aparece na linha do lançamento; a categoria de transferência aparece como opção nos formulários de entrada/saída.
+- **Regressão completa**: todos os 39 arquivos de teste do projeto passando (1 teste mais antigo, `tests/test-ajuste9-lista6-store.js`, precisou de um ajuste de uma linha porque assumia zero categorias de entrada logo após o sistema carregar — agora existe a categoria especial nova; o teste foi corrigido para contar só categorias comuns).
+
+## 29. Vencimento de produtos e insumos, com alerta (ponto 3 da sua lista)
+
+Pedido: "Adicionar um campus de vencimento dos produtos e insumos, e alerta quanto tiver com 15 dias proximo do vencimento, (acho que isso se encaixa melhor na movimentação do estoque)."
+
+Decisão confirmada com você antes de programar: versão simples, sem controle de lote/remessa — um único campo de data de vencimento por produto ou insumo (o mesmo padrão que já existe em Custos Fixos), em vez de rastrear vencimentos separados por remessa de estoque. Isso significa que, se você registrar uma nova entrada de estoque com uma validade diferente, ela **substitui** a validade anterior daquele produto/insumo (não fica um histórico por lote) — é a mesma lógica de "substituir por nome" já usada em outras partes do sistema (por exemplo, ao reimportar uma planilha).
+
+**O que mudou:**
+
+- Nas telas de **Produtos** e de **Insumos**, dá pra informar uma "Data de vencimento" (opcional) tanto no cadastro/edição quanto ao registrar uma **entrada de estoque** em Movimentações (o campo só aparece quando o tipo do movimento é "entrada" — não faz sentido numa saída ou transferência).
+- A lista de Produtos e a de Insumos ganharam uma coluna "Vencimento", com um selo colorido quando a validade está a 15 dias ou menos (amarelo) ou já vencida (vermelho). Um aviso no topo da lista resume quantos itens estão nessa situação.
+- Um novo alerta aparece no sino de notificações (e no contador da barra lateral) exatamente como já acontece hoje com Custos Fixos: "atenção" quando faltam até 15 dias, "crítico" quando já venceu.
+
+### 29.1 O que rodar
+
+O mesmo arquivo SQL da seção 28 (`sql/019_ajuste19_transferencia_vencimento_rateio.sql`) já cria as colunas de vencimento em Produtos e Insumos — se você já rodou por causa do ponto 2, não precisa rodar de novo. Depois suba os arquivos alterados no GitHub.
+
+### 29.2 Testes realizados
+
+- **Automatizado, na lógica do sistema**: cadastrar/editar um produto ou insumo grava a data de vencimento; registrar uma entrada de estoque com data de vencimento atualiza o produto/insumo (e uma saída não mexe nisso); o alerta aparece corretamente para um item vencendo em poucos dias, para um já vencido, e não aparece para quem não tem data cadastrada ou está vencendo daqui a mais de 15 dias.
+- **Automatizado, num navegador real**: os banners e a coluna "Vencimento" aparecem nas listas de Produtos e Insumos com o selo certo; os formulários de edição pré-preenchem a data já cadastrada; o campo de vencimento em Movimentações aparece só quando o tipo é "entrada"; registrar uma entrada com nova validade atualiza a ficha/insumo (conferido lendo o cadastro depois de salvar).
+- **Regressão completa**: incluída junto com a da seção 28 (39 arquivos, todos passando).
+
+## 30. Custo fixo por produto: indicação automática nas fichas técnicas (ponto 5 da sua lista)
+
+Pedido: "quero que os custos fixos cadastrados seja usado automaticamente (com uma metodologia certa e adequada) dentro das fichas tecnicas, que o valor ja venha como indicação pra ser usado por produto."
+
+Decisão confirmada com você antes de programar: rateio **proporcional ao volume de vendas mensal** de cada produto (o campo "volume vendido por mês" que já existia na ficha técnica) — quem vende mais absorve uma fatia maior do custo fixo total, em vez de todo produto pagar o mesmo valor fixo independente de quanto vende.
+
+**Importante: isso é só uma indicação, não muda nenhum cálculo oficial.** O preço sugerido e o Ponto de Equilíbrio continuam sendo calculados exatamente como antes. Essa indicação aparece num card separado, marcado como "⚠️ indicação provisória" (o mesmo tipo de aviso que já existe hoje na explicação da fórmula de precificação), justamente porque ratear custo fixo por produto é sempre uma aproximação — não existe uma forma 100% exata de dizer "quanto desse aluguel pertence a este espetinho". A ideia é te dar um número de referência pra usar seu julgamento, não substituir sua decisão.
+
+**O que mudou:** na tela de detalhe da Precificação de um produto, apareceu um novo card "Custo fixo por produto" mostrando: o total de custos fixos cadastrados no mês, a fatia desse total que cabe a este produto (calculada pelo volume de vendas dele em relação ao volume de todos os produtos que têm esse campo preenchido), e quanto isso representa por unidade vendida. Se o produto ainda não tiver o campo "volume vendido por mês" preenchido, aparece uma mensagem pedindo pra preencher (sem isso não dá pra ratear). Se não houver custo fixo nenhum cadastrado, o card explica que não há o que ratear ainda.
+
+### 30.1 O que rodar
+
+Nenhuma coluna nova além das já citadas nas seções 28/29 — este ponto é só cálculo (não precisa de campo novo no banco). Se você já rodou `sql/019_ajuste19_transferencia_vencimento_rateio.sql` por causa dos pontos 2 ou 3, não precisa rodar nada a mais. Suba os arquivos alterados no GitHub.
+
+### 30.2 Testes realizados
+
+- **Automatizado, na lógica do sistema**: sem custo fixo cadastrado ou sem nenhum produto com volume preenchido, o cálculo devolve "sem indicação" (nunca inventa um número); com dados preenchidos, o valor por unidade bate com a conta manual (total de custo fixo dividido pela soma dos volumes de todos os produtos com volume preenchido).
+- **Automatizado, num navegador real**: um produto sem volume preenchido mostra a mensagem pedindo pra preencher; um produto com volume preenchido mostra o valor calculado corretamente; o card nunca aparece misturado com o preço sugerido nem com o Ponto de Equilíbrio (são blocos visualmente separados).
+- **Regressão completa**: incluída junto com a da seção 28 (39 arquivos, todos passando).

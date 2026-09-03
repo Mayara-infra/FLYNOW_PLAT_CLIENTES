@@ -16,6 +16,7 @@ function renderCategorias(root){
       <p class="small-muted" style="margin:0;">Organize suas entradas e saídas em categorias — isso é o que permite analisar "quais gastos pesam mais" e comparar planejado x realizado.</p>
       <div class="actions"><button class="btn btn-primary" onclick="abrirFormCategoria()">+ Nova categoria</button></div>
     </div>
+    <div class="note-box info"><span class="icon">🔒</span><span>A categoria <b>"Transferência entre contas"</b> já vem criada automaticamente (uma de entrada, uma de saída) — use-a quando mover dinheiro entre suas próprias contas. Lançamentos com essa categoria ficam registrados normalmente, mas nunca contam em nenhum total financeiro do sistema (nem entrada, nem saída, nem faturamento).</span></div>
 
     <div class="card">
       <div class="card-header"><h2>Categorias de entrada</h2></div>
@@ -93,11 +94,13 @@ function renderListaCategoriasHtml(lista, corBadge, mostrarGrupo){
       <tbody>
         ${lista.map(c=>`
           <tr>
-            <td data-label="Nome"><span class="badge ${corBadge}">${escapeHtml(c.nome)}</span></td>
-            ${mostrarGrupo ? `<td data-label="Grupo">${c.grupo ? `<span class="badge badge-neutro">${GRUPOS_CUSTO[c.grupo]||c.grupo}</span>` : '<span class="small-muted">não classificado</span>'}</td>` : ''}
+            <td data-label="Nome"><span class="badge ${corBadge}">${escapeHtml(c.nome)}</span>${c.transferencia?' <span class="badge badge-neutro" title="Categoria criada automaticamente pelo sistema — lançamentos com ela não contam em nenhum total financeiro">🔒 especial do sistema</span>':''}</td>
+            ${mostrarGrupo ? `<td data-label="Grupo">${c.transferencia ? '<span class="small-muted">não se aplica</span>' : (c.grupo ? `<span class="badge badge-neutro">${GRUPOS_CUSTO[c.grupo]||c.grupo}</span>` : '<span class="small-muted">não classificado</span>')}</td>` : ''}
             <td data-label="" style="text-align:right;">
+              ${c.transferencia ? '<span class="small-muted" title="Categoria de sistema — nome fixo, não pode ser excluída">—</span>' : `
               <button class="btn-icon" onclick="abrirFormCategoria('${c.id}')">✏️</button>
               <button class="btn-icon" onclick="excluirCategoria('${c.id}')">🗑️</button>
+              `}
             </td>
           </tr>
         `).join('')}

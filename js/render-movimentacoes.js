@@ -205,6 +205,11 @@ function abrirFormMovimento(){
       <div class="field" id="mv_categoriaWrap"><label>Categoria</label><input type="text" id="mv_categoria" disabled></div>
       <div class="field" id="mv_qtdWrap"><label>Quantidade <span class="req">*</span></label><input type="number" min="0.01" step="0.01" id="mv_quantidade" value="1"></div>
       <div class="field" id="mv_novoValorWrap" style="display:none;"><label>Nova contagem (quantidade real ao contar fisicamente)</label><input type="number" min="0" step="0.01" id="mv_novoValor"></div>
+      <div class="field" id="mv_dataVencimentoWrap" style="display:none;">
+        <label>Data de vencimento <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+        <input type="date" id="mv_dataVencimento">
+        <span class="help">Atualiza o vencimento cadastrado no produto/insumo. Sem controle de lote: se já havia uma validade cadastrada, esta sobrepõe.</span>
+      </div>
       <div class="field" id="mv_lojaWrap"><label>Loja</label><select id="mv_loja"><option value="">Não informado</option>${state.lojas.map(l=>`<option value="${l.id}">${escapeHtml(l.nome)}</option>`).join('')}</select></div>
       <div class="field" id="mv_lojaDestinoWrap" style="display:none;"><label>Loja de destino</label><select id="mv_lojaDestino"><option value="">Não informado</option>${state.lojas.map(l=>`<option value="${l.id}">${escapeHtml(l.nome)}</option>`).join('')}</select></div>
       <div class="field"><label>Motivo <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
@@ -241,6 +246,11 @@ function _mv_mudarTipo(){
   novoValorWrap.style.display = tipo==='ajuste' ? '' : 'none';
   lojaWrap.querySelector('label').textContent = tipo==='transferencia' ? 'Loja de origem' : 'Loja';
   lojaDestinoWrap.style.display = tipo==='transferencia' ? '' : 'none';
+  // Ajuste 19, ponto 3 — "acho que isso se encaixa melhor na movimentação
+  // do estoque": o campo de vencimento só faz sentido numa ENTRADA (é
+  // quando chega estoque novo, possivelmente com validade diferente).
+  const dataVencimentoWrap = document.getElementById('mv_dataVencimentoWrap');
+  if(dataVencimentoWrap) dataVencimentoWrap.style.display = tipo==='entrada' ? '' : 'none';
 
   const sugestao = {entrada:'compra', saida:'uso_interno', ajuste:'ajuste', transferencia:'transferencia'}[tipo];
   if(sugestao) origemSel.value = sugestao;
@@ -279,6 +289,12 @@ function salvarMovimento(){
     lojaId, lojaDestinoId: tipo==='transferencia' ? lojaDestinoId : null,
     observacao
   };
+  if(tipo==='entrada'){
+    // Ajuste 19, ponto 3 — opcional: atualiza o vencimento do produto/insumo
+    // junto com esta entrada de estoque (ver Store.addMovimentoEstoque).
+    const dataVencimento = document.getElementById('mv_dataVencimento').value;
+    if(dataVencimento) dadosBase.dataVencimento = dataVencimento;
+  }
 
   if(tipo==='ajuste'){
     const novoValor = document.getElementById('mv_novoValor').value;
