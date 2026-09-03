@@ -222,7 +222,11 @@ const path = require('path');
   const toastInvalido = await page.evaluate(() => document.getElementById('toast').textContent);
   check('Data final antes da inicial: NÃO gera PDF', !pdfInvalido);
   check('Data final antes da inicial: avisa com uma mensagem clara', /data final não pode ser antes/i.test(toastInvalido));
-  await page.click('.modal-close, button:has-text("Cancelar")');
+  // Selector escopado a #modalGeralBox (não só "button:has-text('Cancelar')" solto):
+  // desde a exclusão em massa de Entradas/Saídas, a tela por trás do modal também
+  // tem um botão "Cancelar seleção", que um seletor sem escopo acabaria pegando
+  // primeiro (e ele fica invisível enquanto nada está selecionado, travando o clique).
+  await page.click('#modalGeralBox .modal-close, #modalGeralBox button:has-text("Cancelar")');
   await page.waitForTimeout(100);
 
   /* ============ (8) Período sem nenhum lançamento avisa em vez de gerar PDF vazio ============ */

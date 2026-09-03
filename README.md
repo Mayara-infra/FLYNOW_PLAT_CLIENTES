@@ -750,3 +750,58 @@ Na tela de **Insumos**, apareceu um botão **"⬆️ Importar relatório"** ao l
 
 - **Automatizado, num navegador real** (`tests/test-importar-insumos-render.js`, 30 checks): botão "Importar relatório" presente na tela de Insumos; upload de planilha `.xlsx` com auto-mapeamento correto das 9 colunas (Nome, Categoria, Fornecedor, Data, Quantidade, Unidade, Valor, Estoque atual, Estoque mínimo); seletor de "unidade padrão" escondido quando a planilha já tem coluna de Unidade, e aparecendo quando não tem (testado também num CSV sem essa coluna, criando o insumo com a unidade padrão escolhida); reconhecimento de sinônimos de unidade ("Quilograma"→kg, "Unidade"→un, "Litro"→l); 2 insumos novos criados; 1 insumo já existente ("Farinha") atualizado com os dados da planilha, incluindo uma data ambígua (dia ≤ 12) lida certa — confirma que a mesma correção do bug de dia/mês trocado (ponto 20) também vale aqui — e o histórico de preço da Farinha crescendo, provando que a "regra de ouro" de recálculo de custo disparou; 1 linha ignorada por já existir um insumo do tipo PREPARADO com aquele nome, e confirmação de que esse insumo preparado não foi tocado (valor pago, fornecedor e quantidade continuam exatamente como estavam); 3 linhas com erro reportado (sem nome, sem quantidade, sem valor) e confirmação de que nenhuma virou insumo; contagem final de insumos batendo certinho (nada duplicado, nada sobrescrito indevidamente).
 - **Regressão completa**: todos os 35 arquivos de teste do projeto rodados de novo, todos passando.
+
+## 24. Exclusão em massa em Entradas e Saídas
+
+Pedido: "Eu gostaria de ter a opção de apagar vários na entrada e saída." Mesmo recurso que já existia em Produtos desde o ponto 7 acima ("quero... a opção de excluir vários de uma vez só"), agora também em Entradas e Saídas.
+
+### 24.1 O que rodar
+
+Nenhum SQL novo — usa os mesmos `Store.removeEntrada`/`Store.removeSaida` de sempre (o botão de excluir uma entrada/saída por vez, que já existia). Basta subir os arquivos alterados.
+
+### 24.2 O que mudou
+
+Nas tabelas de **Entradas** e de **Saídas**, apareceu uma coluna de seleção (checkbox) em cada linha, mais um checkbox "Selecionar todas" no cabeçalho da tabela — mesmo padrão visual e de comportamento já usado em Produtos. Ao marcar pelo menos uma linha, aparece uma barra com a contagem de selecionados e dois botões: "Cancelar seleção" (desmarca tudo sem excluir nada) e "🗑️ Excluir selecionados" (pede confirmação, mostrando um resumo das primeiras linhas marcadas, e exclui todas de uma vez).
+
+Alguns detalhes importantes de comportamento:
+
+- **"Selecionar todas" respeita o filtro de mês/ano da tela** — só marca as linhas que estão sendo exibidas no período selecionado. Uma entrada ou saída de outro mês nunca é tocada, mesmo com "Selecionar todas" marcado.
+- **A seleção nunca sobrevive a uma nova visita à tela** — sair de Entradas e voltar (ou trocar o filtro de mês/ano) sempre começa com nada selecionado, pra nunca excluir por engano algo que ficou marcado de uma visita anterior.
+- Diferente da exclusão em massa de Produtos (que bloqueia excluir um produto já vendido), Entradas e Saídas não têm essa trava — qualquer lançamento selecionado pode ser excluído, igual já era na exclusão individual (um por um) que já existia.
+
+### 24.3 Testes realizados
+
+- **Automatizado, num navegador real** (`tests/test-exclusao-massa-entradas-saidas-render.js`, novo, 21 checks): coluna de seleção presente nas duas telas; barra de seleção começa escondida e aparece ao marcar linhas; selecionar 2 entradas e excluir remove só essas 2 (a terceira continua); a confirmação mostra a quantidade certa; a seleção é reiniciada ao trocar de tela e voltar; "Selecionar todas" em Saídas marca só as linhas do mês atual (uma saída de um mês anterior, fora do filtro, nunca aparece nem é afetada); "Cancelar seleção" desfaz a marcação sem excluir nada; excluir com "todas" marcadas remove só as do mês corrente, mantendo intacta a de outro mês.
+- **Regressão completa**: todos os 36 arquivos de teste do projeto rodados de novo, todos passando.
+
+## 25. Importar relatório não duplica mais — substitui (Fluxo de Caixa e Insumos)
+
+Pedido: "quero que quando eu colocar relatorios ele não duplique, substitua. nos insumos tbm (igual dos produtos)."
+
+**No Fluxo de Caixa (Entradas/Saídas), o comportamento mudou de verdade:** até esta entrega, quando você importava um relatório e uma linha já tinha sido importada antes (mesmo ID/referência do relatório de origem), essa linha era simplesmente PULADA — o que impedia, por exemplo, reimportar uma versão corrigida do relatório do dia pra consertar um valor errado. Agora, se a referência já existe, o lançamento existente é **atualizado** com os dados da nova linha (data, valor, forma de pagamento, cliente/fornecedor), em vez de ser ignorado. Nada é duplicado: continua existindo só um lançamento por referência.
+
+**Em Produtos e em Insumos, esse comportamento já era exatamente esse desde que a importação por planilha foi criada** — nome repetido sempre sobrepôs o cadastro existente (nunca duplicou). Não precisou de nenhuma mudança de código nessas duas telas; é só uma confirmação de que já funcionam do jeito que você pediu.
+
+### 25.1 O que rodar
+
+Nenhum SQL novo. Basta subir os arquivos alterados.
+
+### 25.2 O que mudou
+
+Na tela de conferência da importação de Fluxo de Caixa: uma linha cuja referência já existe no sistema agora vem **marcada por padrão** (antes vinha desmarcada, porque seria pulada) e ganha um selo "🔄 será atualizado" em vez do antigo "já importado". Um aviso no topo da tela explica: essas linhas, ao confirmar, atualizam o lançamento existente em vez de criar um novo. Na tela de resultado, em vez de "X linha(s) pulada(s) por já terem sido importadas antes", agora aparece "X entrada(s)/saída(s) já existente(s) foram atualizada(s) com os dados do relatório".
+
+Por baixo, `Store.importarLancamentosFluxoCaixa` passou a procurar, pra cada linha com referência externa, se já existe uma entrada/saída com essa referência — se existir, chama `Store.updateEntrada`/`Store.updateSaida` (a mesma função usada quando você edita um lançamento manualmente); se não existir, cria um novo como sempre. Duas linhas com a mesma referência dentro do **mesmo** arquivo também se sobrepõem entre si — a última linha lida vence, a mesma regra "sobrepor por nome" já usada em Produtos e Insumos, aqui aplicada à referência externa.
+
+### 25.3 Testes realizados
+
+- **Automatizado, lógica do Store** (`tests/test-importacao-fluxocaixa-store.js`, atualizado): reimportar as mesmas referências com valores corrigidos atualiza os 2 lançamentos existentes (em vez de pular), sem criar nenhum lançamento novo e sem crescer o total cadastrado; o id do lançamento não muda (foi atualizado, não recriado); o mesmo vale contra uma referência que já existia antes de qualquer importação; duas linhas com a mesma referência dentro do mesmo arquivo se sobrepõem, com a última prevalecendo.
+- **Automatizado, num navegador real** (`tests/test-importacao-fluxocaixa-render.js`, atualizado): reimportar um PDF com as mesmas referências (81668 e 81700) mas valores/forma de pagamento/cliente diferentes — simulando a usuária reimportando uma versão corrigida do relatório do dia — mostra as linhas já marcadas na conferência (não desmarcadas), o resultado avisa que 2 entradas foram atualizadas (não "0 importadas" sem explicação), e os valores no sistema realmente viram os novos (não ficam duplicados nem continuam com o valor antigo).
+- **Regressão completa**: todos os 36 arquivos de teste do projeto rodados de novo, todos passando (essa mudança também exigiu ajustar um seletor de um teste mais antigo, `tests/test-relatorio-fluxocaixa-pdf-render.js`, que clicava num botão "Cancelar" sem especificar qual — depois da exclusão em massa da parte 24, o texto "Cancelar" passou a existir em mais de um botão na tela; o teste passou a procurar o botão só dentro do modal certo).
+
+## 26. Leitura automática de foto de Nota Fiscal (em avaliação — ainda não implementado)
+
+Pedido, na mesma mensagem dos dois ajustes acima: "Da pra colocar uma opção de adicionar uma foto da NF nas entradas e saidas, e ler item por item e emputar automatica sem colocar manual item po item". Antes de programar qualquer coisa, perguntei o tipo de nota que você fotografa e se já tem exemplos reais — sua resposta: **cupom fiscal/NFC-e com QR code**, e você ainda não tem uma foto de exemplo pronta, mas vai conseguir.
+
+Essa informação muda bastante a viabilidade: como é NFC-e com QR code, a ideia não é "adivinhar" o texto de uma foto (OCR), que erra bastante com foto torta, papel amassado ou letra pequena — é ler o QR code (ele contém um link de consulta oficial da nota na Sefaz do estado) e buscar os dados oficiais e estruturados dessa nota, que são muito mais confiáveis. Ainda assim, isso é uma funcionalidade nova e de maior porte que uma importação de planilha: envolve decidir como o link do QR code será consultado (idealmente sem expor isso a limitações de navegador entre domínios) e como cada item da nota (nome, quantidade, valor) vai virar um insumo ou um lançamento automaticamente — o tipo de decisão de arquitetura que vale planejar com calma, e principalmente **validar a leitura contra uma foto real antes de qualquer coisa ir pro ar**, seguindo o mesmo princípio já usado com os PDFs de Produtos/Insumos (pontos 17 e 23) e do Fluxo de Caixa (ponto 20): nunca automatizar a entrada de um dado financeiro sem antes conferir que a leitura está correta.
+
+**Próximo passo:** aguardando você mandar uma foto real de uma NF/cupom fiscal (com o QR code visível) pra eu validar a leitura antes de desenhar e construir esse recurso.

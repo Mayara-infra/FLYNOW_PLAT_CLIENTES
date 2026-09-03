@@ -21,9 +21,16 @@ function _mesAnoAtual(){
   return { mes: hoje.getMonth()+1, ano: hoje.getFullYear() };
 }
 window._filtroEntradas = window._filtroEntradas || _mesAnoAtual();
+// Conjunto de ids selecionados para exclusão em massa (pedido da usuária:
+// "eu gostaria de ter a opção de apagar vários na entrada e saída"), mesmo
+// padrão já usado em Produtos (js/render-fichas.js). Reiniciado sempre que a
+// tela é (re)renderizada — inclusive ao trocar o filtro de mês/ano — pra
+// nunca excluir por engano uma entrada que ficou marcada de antes.
+window._entradasSelecionadas = window._entradasSelecionadas || new Set();
 
 function renderEntradas(root){
   const state = Store.get();
+  window._entradasSelecionadas = new Set();
   const { mes, ano } = window._filtroEntradas;
   const doMes = Calc.filtrarPorMes(state.entradas, mes, ano).sort((a,b)=>b.data.localeCompare(a.data));
   const total = Calc.somaLancamentos(doMes);
@@ -66,8 +73,18 @@ function renderEntradas(root){
     <div class="card">
       ${categorias.length===0 ? `<div class="note-box info"><span class="icon">ℹ️</span><span>Você ainda não tem categorias de entrada cadastradas. <a href="#" onclick="App.navigate('categorias');return false;">Cadastre em Categorias</a> antes (ou cadastre a entrada sem categoria e organize depois).</span></div>` : ''}
       ${doMes.length===0 ? `<div class="empty-state"><div class="ic">💵</div><h3>Nenhuma entrada neste período</h3><button class="btn btn-primary" onclick="abrirFormLancamento()">+ Nova entrada</button></div>` : `
+      <div class="toolbar-row" id="ent_barraSelecao" style="display:${window._entradasSelecionadas.size>0?'flex':'none'};align-items:center;justify-content:space-between;background:var(--info-bg);border-radius:10px;padding:8px 14px;margin-bottom:10px;">
+        <span id="ent_contagemSelecao" class="small-muted">${window._entradasSelecionadas.size} selecionado(s)</span>
+        <div class="actions">
+          <button class="btn btn-secondary btn-sm" onclick="_ent_limparSelecao()">Cancelar seleção</button>
+          <button class="btn btn-ghost btn-sm" onclick="excluirEntradasSelecionadas()">🗑️ Excluir selecionados</button>
+        </div>
+      </div>
+      <div style="overflow-x:auto;">
       <table class="data-table">
-        <thead><tr><th>Data</th><th>Semana</th><th>Categoria</th><th>Item</th><th class="num">Qtd</th><th>Cliente</th><th>Forma de pagamento</th><th class="num">Valor</th><th></th></tr></thead>
+        <thead><tr>
+          <th style="width:36px;"><input type="checkbox" id="ent_checkTodas" onchange="_ent_toggleSelecaoTodas(this)" title="Selecionar todas"></th>
+          <th>Data</th><th>Semana</th><th>Categoria</th><th>Item</th><th class="num">Qtd</th><th>Cliente</th><th>Forma de pagamento</th><th class="num">Valor</th><th></th></tr></thead>
         <tbody>
           ${doMes.map(e=>{
             const cat = state.categorias.find(c=>c.id===e.categoriaId);
@@ -80,6 +97,7 @@ function renderEntradas(root){
             const nomeItem = fichaItem ? fichaItem.nome : (servicoItem ? servicoItem.nome : null);
             return `
             <tr>
+              <td data-label="Selecionar"><input type="checkbox" class="ent-check-item" value="${e.id}" ${window._entradasSelecionadas.has(e.id)?'checked':''} onchange="_ent_toggleSelecaoEntrada('${e.id}', this.checked)"></td>
               <td data-label="Data">${fmtData(e.data+'T00:00:00')}</td>
               <td data-label="Semana">${Calc.semanaDoAno(e.data) ?? '—'}</td>
               <td data-label="Categoria">${cat?`<span class="badge badge-verde">${escapeHtml(cat.nome)}</span>`:'<span class="small-muted">—</span>'}</td>
@@ -95,7 +113,8 @@ function renderEntradas(root){
             </tr>
           `;}).join('')}
         </tbody>
-      </table>`}
+      </table>
+      </div>`}
     </div>
 
     <div class="card" id="cardVendasFiadoPendentes">
@@ -212,5 +231,50 @@ function salvarEntrada(id){
 function excluirEntrada(id){
   if(!confirmar('Excluir esta entrada?')) return;
   Store.removeEntrada(id);
+  App.rerender();
+}
+
+/** Marca/desmarca uma entrada para exclusão em massa (mesmo padrão de Produtos, js/render-fichas.js). */
+function _ent_toggleSelecaoEntrada(id, checked){
+  if(checked) window._entradasSelecionadas.add(id); else window._entradasSelecionadas.delete(id);
+  if(!checked){ const checkTodas = document.getElementById('ent_checkTodas'); if(checkTodas) checkTodas.checked = false; }
+  _ent_atualizarBarraSelecao();
+}
+
+/** Marca/desmarca todas as entradas atualmente visíveis (respeitando o filtro de mês/ano aplicado). */
+function _ent_toggleSelecaoTodas(checkboxTodas){
+  const marcado = checkboxTodas.checked;
+  document.querySelectorAll('.ent-check-item').forEach(el=>{
+    el.checked = marcado;
+    if(marcado) window._entradasSelecionadas.add(el.value); else window._entradasSelecionadas.delete(el.value);
+  });
+  _ent_atualizarBarraSelecao();
+}
+
+function _ent_limparSelecao(){
+  window._entradasSelecionadas.clear();
+  document.querySelectorAll('.ent-check-item').forEach(el=>{ el.checked = false; });
+  const checkTodas = document.getElementById('ent_checkTodas');
+  if(checkTodas) checkTodas.checked = false;
+  _ent_atualizarBarraSelecao();
+}
+
+function _ent_atualizarBarraSelecao(){
+  const n = window._entradasSelecionadas.size;
+  const barra = document.getElementById('ent_barraSelecao');
+  if(barra) barra.style.display = n>0 ? 'flex' : 'none';
+  const contagem = document.getElementById('ent_contagemSelecao');
+  if(contagem) contagem.textContent = `${n} selecionado(s)`;
+}
+
+/** Exclui de uma vez todas as entradas marcadas (pedido da usuária: "opção de apagar vários na entrada e saída"). */
+function excluirEntradasSelecionadas(){
+  const ids = Array.from(window._entradasSelecionadas);
+  if(ids.length===0) return;
+  const resumo = ids.slice(0,5).map(id=>{ const e=Store.getEntrada(id); return e?`${fmtData(e.data+'T00:00:00')} (${fmtBRL(e.valor)})`:id; }).join(', ') + (ids.length>5?` e mais ${ids.length-5}`:'');
+  if(!confirmar(`Excluir ${ids.length} entrada(s) selecionada(s)? ${resumo}. Esta ação não pode ser desfeita.`)) return;
+  ids.forEach(id=>Store.removeEntrada(id));
+  window._entradasSelecionadas.clear();
+  showToast(`${ids.length} entrada(s) excluída(s).`);
   App.rerender();
 }

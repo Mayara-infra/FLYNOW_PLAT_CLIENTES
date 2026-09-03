@@ -1113,23 +1113,30 @@ const Store = {
    * lançamento, com `tipo` 'entrada' ou 'saida' já definido linha a linha —
    * ela pediu para o sistema "analisar se é entrada ou saída" em vez de
    * assumir um tipo fixo pro arquivo inteiro) e usa exatamente as mesmas
-   * funções do cadastro manual (addEntrada/addSaida), pra nenhuma regra de
-   * negócio (persistência, RLS, formato dos campos) ser duplicada aqui.
+   * funções do cadastro manual (addEntrada/addSaida/updateEntrada/
+   * updateSaida), pra nenhuma regra de negócio (persistência, RLS, formato
+   * dos campos) ser duplicada aqui.
    *
-   * Duplicidade (pedido dela: "detectar pelo ID e pular os repetidos"): se
-   * o item já traz uma `referenciaExterna` (o ID/código da linha no
-   * relatório de origem) e essa referência já existe entre as entradas (ou
-   * saídas, conforme o tipo) já cadastradas, a linha é pulada — assim
-   * reimportar o mesmo arquivo (ou um arquivo com datas que já entraram)
-   * nunca duplica lançamento. Essa é a mesma trava "tanto na tela quanto no
-   * banco" usada em outras partes do sistema: aqui cobre a tela/memória, e
-   * o índice único parcial (company_id, referencia_externa) do
-   * sql/018_importacao_fluxo_caixa.sql cobre o banco.
+   * Ajuste — "quando eu colocar relatorios ele não duplique, substitua":
+   * até esta entrega, uma linha cuja `referenciaExterna` já existia era
+   * simplesmente PULADA — o que impedia, por exemplo, corrigir um
+   * lançamento reimportando uma versão corrigida do mesmo relatório do dia.
+   * Agora, se a referência já existe (entre entradas ou saídas, conforme o
+   * tipo da linha), o lançamento existente é ATUALIZADO com os dados da
+   * nova linha — nunca cria um segundo lançamento pra mesma referência.
+   * Este é o mesmo princípio de "sobrepor" já usado nas importações de
+   * Produtos e Insumos (lá por nome; aqui pela referência externa, que é a
+   * identidade mais confiável quando ela existe). Duas linhas com a mesma
+   * referência dentro do MESMO arquivo também se sobrepõem entre si — a
+   * última linha lida vence, mesma regra de sempre. O índice único parcial
+   * (company_id, referencia_externa) do sql/018_importacao_fluxo_caixa.sql
+   * continua garantindo, no banco, que nunca existam dois lançamentos com a
+   * mesma referência.
    */
   importarLancamentosFluxoCaixa(itens){
-    const refsEntrada = new Set(this._state.entradas.filter(e=>e.referenciaExterna).map(e=>e.referenciaExterna));
-    const refsSaida = new Set(this._state.saidas.filter(s=>s.referenciaExterna).map(s=>s.referenciaExterna));
-    let importadosEntrada = 0, importadosSaida = 0, duplicadosPulados = 0;
+    const mapaEntradaPorRef = new Map(this._state.entradas.filter(e=>e.referenciaExterna).map(e=>[e.referenciaExterna, e]));
+    const mapaSaidaPorRef = new Map(this._state.saidas.filter(s=>s.referenciaExterna).map(s=>[s.referenciaExterna, s]));
+    let importadosEntrada = 0, importadosSaida = 0, atualizadosEntrada = 0, atualizadosSaida = 0;
     const erros = [];
     (itens||[]).forEach((it, i)=>{
       if(!it || !it.data || !(Number(it.valor)>0)){
@@ -1137,29 +1144,43 @@ const Store = {
         return;
       }
       const ehSaida = it.tipo === 'saida';
-      const refs = ehSaida ? refsSaida : refsEntrada;
-      if(it.referenciaExterna && refs.has(it.referenciaExterna)){
-        duplicadosPulados++;
+      const mapa = ehSaida ? mapaSaidaPorRef : mapaEntradaPorRef;
+      const existente = it.referenciaExterna ? mapa.get(it.referenciaExterna) : null;
+      if(existente){
+        if(ehSaida){
+          this.updateSaida(existente.id, {
+            data: it.data, valor: Number(it.valor), formaPagamento: it.formaPagamento || '',
+            fornecedor: it.clienteNome || '(não informado)', descricao: it.descricao || ''
+          });
+          atualizadosSaida++;
+        }else{
+          this.updateEntrada(existente.id, {
+            data: it.data, valor: Number(it.valor), formaPagamento: it.formaPagamento || '',
+            clienteNome: it.clienteNome || '(não informado)', descricao: it.descricao || ''
+          });
+          atualizadosEntrada++;
+        }
         return;
       }
+      let novo;
       if(ehSaida){
-        this.addSaida({
+        novo = this.addSaida({
           data: it.data, valor: Number(it.valor), formaPagamento: it.formaPagamento || '',
           fornecedor: it.clienteNome || '(não informado)', descricao: it.descricao || '',
           referenciaExterna: it.referenciaExterna || null
         });
         importadosSaida++;
       }else{
-        this.addEntrada({
+        novo = this.addEntrada({
           data: it.data, valor: Number(it.valor), formaPagamento: it.formaPagamento || '',
           clienteNome: it.clienteNome || '(não informado)', descricao: it.descricao || '',
           referenciaExterna: it.referenciaExterna || null
         });
         importadosEntrada++;
       }
-      if(it.referenciaExterna) refs.add(it.referenciaExterna);
+      if(it.referenciaExterna) mapa.set(it.referenciaExterna, novo);
     });
-    return { importadosEntrada, importadosSaida, duplicadosPulados, erros };
+    return { importadosEntrada, importadosSaida, atualizadosEntrada, atualizadosSaida, erros };
   },
 
   /* ---------------- ETAPA 2: PLANEJADO (estimado por categoria/mês) ---------------- */

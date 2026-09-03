@@ -272,7 +272,17 @@ function _extrairLayoutListagemDiaria(linhasTexto){
   };
 }
 
-/** Decora as linhas normalizadas com `duplicado` (já existe essa referência no cadastro?) e `incluir` (marcada por padrão?). */
+/**
+ * Decora as linhas normalizadas com `duplicado` (já existe essa referência no
+ * cadastro?) e `incluir` (marcada por padrão?).
+ *
+ * Ajuste — "quando eu colocar relatorios ele não duplique, substitua": uma
+ * linha `duplicado` (mesma referência externa já cadastrada) agora vem
+ * MARCADA por padrão (igual a qualquer outra), porque confirmar a
+ * importação vai ATUALIZAR o lançamento existente em vez de pulá-lo — ver
+ * Store.importarLancamentosFluxoCaixa. O flag `duplicado` continua existindo
+ * só pra mostrar o aviso "será atualizado" na tela de conferência.
+ */
 function _prepararLinhasParaConferencia(linhasBrutas){
   const state = Store.get();
   const refsEntrada = new Set(state.entradas.filter(e=>e.referenciaExterna).map(e=>e.referenciaExterna));
@@ -281,7 +291,7 @@ function _prepararLinhasParaConferencia(linhasBrutas){
     const duplicado = !!l.referenciaExterna && (l.tipo==='saida' ? refsSaida.has(l.referenciaExterna) : refsEntrada.has(l.referenciaExterna));
     const statusNorm = _normalizarTextoImportacao(l.status||'');
     const statusOk = !l.status || /paga|conclu|finaliz/.test(statusNorm);
-    return { ...l, idx, duplicado, incluir: !duplicado && statusOk };
+    return { ...l, idx, duplicado, incluir: statusOk };
   });
 }
 
@@ -539,14 +549,14 @@ function _htmlImportarFluxoCaixaConferencia(){
     ${bannerChecksum('entradas', st.declaredTotalEntrada, somaEntradas)}
     ${bannerChecksum('saídas', st.declaredTotalSaida, somaSaidas)}
     ${st.linhasIgnoradasControle>0?`<div class="note-box info"><span class="icon">ℹ️</span><span><b>${st.linhasIgnoradasControle}</b> linha(s) de abertura/fechamento de caixa foram ignoradas — são só um marcador do caixa físico, não um lançamento financeiro.</span></div>`:''}
-    ${duplicados>0?`<div class="note-box warn"><span class="icon">⚠️</span><span><b>${duplicados}</b> linha(s) já foram importadas antes (mesmo ID/referência) e vêm desmarcadas para não duplicar.</span></div>`:''}
+    ${duplicados>0?`<div class="note-box info"><span class="icon">🔄</span><span><b>${duplicados}</b> linha(s) já existem no sistema (mesmo ID/referência) — vêm marcadas e, ao confirmar, o lançamento existente é ATUALIZADO com os dados desta linha, sem criar um lançamento duplicado.</span></div>`:''}
     ${naoPagas>0?`<div class="note-box warn"><span class="icon">⚠️</span><span><b>${naoPagas}</b> linha(s) têm status diferente de "Paga"/concluída e vêm desmarcadas por padrão — marque manualmente se quiser importar mesmo assim.</span></div>`:''}
     <div style="overflow-x:auto;max-height:360px;overflow-y:auto;">
       <table class="data-table">
         <thead><tr><th>Importar</th><th>Data</th><th>Cliente/Fornecedor</th><th>Descrição</th><th>Forma pgto</th><th class="num">Valor</th><th>Tipo</th><th>Status</th><th>Ref.</th></tr></thead>
         <tbody>
           ${linhas.map(l=>`
-            <tr style="${l.duplicado?'opacity:0.55;':''}">
+            <tr>
               <td data-label="Importar"><input type="checkbox" ${l.incluir?'checked':''} onchange="_importarFluxoCaixa_mudarIncluir(${l.idx}, this.checked)"></td>
               <td data-label="Data">${fmtData(l.data+'T00:00:00')}</td>
               <td data-label="Cliente/Fornecedor">${escapeHtml(l.nome)}</td>
@@ -560,7 +570,7 @@ function _htmlImportarFluxoCaixaConferencia(){
                 </select>
               </td>
               <td data-label="Status">${l.status?escapeHtml(l.status):'<span class="small-muted">—</span>'}</td>
-              <td data-label="Ref.">${l.referenciaExterna?escapeHtml(l.referenciaExterna):'—'}${l.duplicado?'<div><span class="badge badge-alerta">já importado</span></div>':''}</td>
+              <td data-label="Ref.">${l.referenciaExterna?escapeHtml(l.referenciaExterna):'—'}${l.duplicado?'<div><span class="badge badge-neutro" title="Já existe um lançamento com esta referência — será atualizado, não duplicado">🔄 será atualizado</span></div>':''}</td>
             </tr>
           `).join('')}
         </tbody>
@@ -609,20 +619,22 @@ function _importarFluxoCaixa_confirmarImportacao(){
 
 function _htmlImportarFluxoCaixaResultado(r){
   const totalOk = r.importadosEntrada + r.importadosSaida;
+  const totalAtualizados = (r.atualizadosEntrada||0) + (r.atualizadosSaida||0);
   // Volta pra tela de onde a importação foi aberta (Entradas ou Saídas) — nunca
   // sempre pra Entradas, senão um relatório importado a partir de Saídas (ou que
   // só trouxe saída) faz parecer que nada foi importado.
   const telaOrigem = (window._importarFluxoCaixa && window._importarFluxoCaixa.telaOrigem) || 'entradas';
   return `
-    <div class="note-box ${totalOk>0?'info':'error'}">
-      <span class="icon">${totalOk>0?'✅':'⚠️'}</span>
+    <div class="note-box ${(totalOk>0||totalAtualizados>0)?'info':'error'}">
+      <span class="icon">${(totalOk>0||totalAtualizados>0)?'✅':'⚠️'}</span>
       <span>
         ${r.importadosEntrada>0?`<b>${r.importadosEntrada}</b> entrada(s) importada(s). `:''}
         ${r.importadosSaida>0?`<b>${r.importadosSaida}</b> saída(s) importada(s). `:''}
-        ${r.duplicadosPulados>0?`<b>${r.duplicadosPulados}</b> linha(s) pulada(s) por já terem sido importadas antes (mesma referência). `:''}
+        ${r.atualizadosEntrada>0?`<b>${r.atualizadosEntrada}</b> entrada(s) já existente(s) foram ATUALIZADA(S) com os dados do relatório (mesma referência). `:''}
+        ${r.atualizadosSaida>0?`<b>${r.atualizadosSaida}</b> saída(s) já existente(s) foram ATUALIZADA(S) com os dados do relatório (mesma referência). `:''}
         ${r.naoSelecionadas>0?`<b>${r.naoSelecionadas}</b> linha(s) ficaram de fora por não estarem marcadas para importar. `:''}
         ${r.erros && r.erros.length>0?`<b>${r.erros.length}</b> linha(s) com erro (data ou valor inválido) não foram importadas. `:''}
-        ${totalOk===0 && r.duplicadosPulados===0 ? 'Nenhum lançamento foi importado.' : ''}
+        ${totalOk===0 && totalAtualizados===0 ? 'Nenhum lançamento foi importado.' : ''}
       </span>
     </div>
     <div class="modal-actions">

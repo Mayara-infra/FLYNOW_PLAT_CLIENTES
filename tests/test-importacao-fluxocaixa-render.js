@@ -23,8 +23,10 @@
    4. Confirmar a importação cria só as entradas marcadas, com data,
       valor, forma de pagamento e cliente ("(não informado)" quando o
       relatório não identifica) corretos.
-   5. Reimportar o MESMO PDF detecta as linhas já importadas pelo ID
-      (referenciaExterna) e não duplica.
+   5. Reimportar um PDF com as MESMAS referências (ID), mas valores
+      corrigidos, detecta as linhas já cadastradas, vem marcadas por
+      padrão (ajuste: "não duplique, substitua") e ATUALIZA os
+      lançamentos existentes com os dados novos, sem duplicar nada.
    6. Upload de CSV com coluna "Tipo" cai na tela de mapeamento, com
       auto-mapeamento correto; a conferência já usa o Tipo de cada
       linha (entrada/saída) em vez de assumir um tipo fixo pro arquivo.
@@ -55,6 +57,21 @@ const { jsPDF } = require(path.join(__dirname, '..', 'vendor', 'jspdf.umd.min.js
   doc.text('Total em Vendas: R$ 225,40', 10, 60);
   const pdfPath = path.join(tmpDir, 'relatorio-vendas-teste.pdf');
   fs.writeFileSync(pdfPath, Buffer.from(doc.output('arraybuffer')));
+
+  // ---- PDF "corrigido" (ajuste "não duplique, substitua"): MESMAS referências
+  //      (81668 e 81700) do relatório acima, mas com valor/forma/cliente
+  //      DIFERENTES — simula a usuária reimportando uma versão corrigida do
+  //      mesmo relatório do dia. A linha 81750 (Cancelada) não aparece de novo
+  //      de propósito, pra provar que a atualização não depende de reimportar
+  //      o arquivo inteiro linha por linha. ----
+  const docCorrigido = new jsPDF();
+  docCorrigido.text('Relatorio de Vendas', 10, 10);
+  docCorrigido.text('ID Data Hora Cliente Forma de pagamento Total Itens Status', 10, 20);
+  docCorrigido.text('81668 30/08/2026 00:03 N.I. Dinheiro R$ 65,00 1 Paga', 10, 30);
+  docCorrigido.text('81700 31/08/2026 12:00 Maria Souza Correa PIX R$ 125,00 2 Paga', 10, 40);
+  docCorrigido.text('Total em Vendas: R$ 190,00', 10, 50);
+  const pdfCorrigidoPath = path.join(tmpDir, 'relatorio-vendas-corrigido-teste.pdf');
+  fs.writeFileSync(pdfCorrigidoPath, Buffer.from(docCorrigido.output('arraybuffer')));
 
   // ---- Gera um PDF sintético no layout "Entradas e Saídas Listagem"
   //      (extrato do dia, entrada e saída juntas, saída com valor NEGATIVO
@@ -213,26 +230,31 @@ const { jsPDF } = require(path.join(__dirname, '..', 'vendor', 'jspdf.umd.min.js
   check('Store: entrada com cliente identificado tem os dados corretos', entradaComNome && entradaComNome.data==='2026-08-31' && entradaComNome.valor===120 && entradaComNome.clienteNome==='Maria Souza');
   check('Store: a linha "Cancelada" não virou entrada', !entradasAposPdf.some(e=>e.ref==='81750'));
 
-  /* ============ (5) Reimportar o MESMO PDF — dedup por referência ============ */
+  /* ============ (5) Reimportar um PDF CORRIGIDO com as mesmas referências — ajuste "não duplique, substitua" ============ */
   await page.evaluate(() => abrirImportarFluxoCaixa());
   await page.waitForTimeout(100);
-  await page.setInputFiles('#imp_fc_arquivo', pdfPath);
+  await page.setInputFiles('#imp_fc_arquivo', pdfCorrigidoPath);
   await page.waitForFunction(() => window._importarFluxoCaixa && window._importarFluxoCaixa.etapa === 'conferencia', { timeout: 10000 });
   const conferenciaReimport = await page.evaluate(() => window._importarFluxoCaixa.linhasNormalizadas.map(l=>({ ref:l.referenciaExterna, duplicado:l.duplicado, incluir:l.incluir })));
   const dup1 = conferenciaReimport.find(l=>l.ref==='81668');
   const dup2 = conferenciaReimport.find(l=>l.ref==='81700');
-  check('Reimportação: linhas já importadas antes vêm marcadas como duplicado e desmarcadas', dup1 && dup1.duplicado===true && dup1.incluir===false && dup2 && dup2.duplicado===true && dup2.incluir===false);
+  check('Reimportação: linhas já cadastradas vêm marcadas como "duplicado" mas MARCADAS pra importar (serão atualizadas, não puladas)', dup1 && dup1.duplicado===true && dup1.incluir===true && dup2 && dup2.duplicado===true && dup2.incluir===true);
   const textoReimport = await page.locator('#modalGeralBox').innerText();
-  check('Tela de conferência avisa sobre linhas já importadas antes', /já foram importadas antes/i.test(textoReimport));
+  check('Tela de conferência avisa que as linhas já existentes serão atualizadas (não duplicadas)', /já existem no sistema/i.test(textoReimport) && /ser[aá] atualizado/i.test(textoReimport));
 
   await page.click('button:has-text("Importar linhas marcadas")');
   await page.waitForTimeout(150);
   const textoResultadoReimport = await page.locator('#modalGeralBox').innerText();
-  check('Reimportação: nenhuma entrada nova foi importada (0 marcada)', !/\d+\s*entrada\(s\) importada/i.test(textoResultadoReimport));
+  check('Reimportação: nenhuma entrada NOVA foi criada (0 importada)', !/\d+\s*entrada\(s\) importada/i.test(textoResultadoReimport));
+  check('Reimportação: o resultado avisa que 2 entradas existentes foram atualizadas', /2\s*entrada\(s\) já existente\(s\) foram ATUALIZADA/i.test(textoResultadoReimport));
   await page.click('button:has-text("Concluir")');
   await page.waitForTimeout(150);
-  const totalEntradasFinal = await page.evaluate(() => Store.get().entradas.length);
-  check('Reimportar o mesmo PDF não duplicou nenhum lançamento', totalEntradasFinal === 2);
+  const entradasAposReimport = await page.evaluate(() => Store.get().entradas.map(e=>({ ref:e.referenciaExterna, valor:e.valor, formaPagamento:e.formaPagamento, clienteNome:e.clienteNome })));
+  check('Reimportar com referências repetidas não duplicou nenhum lançamento (continua só 2)', entradasAposReimport.length === 2);
+  const entrada81668Corrigida = entradasAposReimport.find(e=>e.ref==='81668');
+  const entrada81700Corrigida = entradasAposReimport.find(e=>e.ref==='81700');
+  check('A entrada 81668 foi SUBSTITUÍDA pelos dados do relatório corrigido (valor novo)', entrada81668Corrigida && entrada81668Corrigida.valor===65 && entrada81668Corrigida.formaPagamento==='Dinheiro');
+  check('A entrada 81700 foi SUBSTITUÍDA pelos dados do relatório corrigido (valor e nome do cliente novos)', entrada81700Corrigida && entrada81700Corrigida.valor===125 && entrada81700Corrigida.clienteNome==='Maria Souza Correa');
 
   /* ============ (6) Upload de CSV com coluna Tipo — mapeamento + roteamento por linha ============ */
   await page.evaluate(() => abrirImportarFluxoCaixa());

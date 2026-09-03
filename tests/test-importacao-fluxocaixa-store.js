@@ -5,10 +5,15 @@
    addEntrada/addSaida persistindo referenciaExterna, o carregamento do
    Supabase mapeando referencia_externa de volta, e
    Store.importarLancamentosFluxoCaixa: roteamento entrada x saída,
-   dedup por referenciaExterna (a mesma referência não pode virar dois
-   lançamentos, mesmo entre chamadas separadas — simula reimportar o
-   mesmo arquivo), validação de data/valor, e lançamentos manuais (sem
-   referenciaExterna) nunca sendo tratados como duplicados entre si.
+   validação de data/valor, e lançamentos manuais (sem referenciaExterna)
+   nunca sendo tratados como duplicados entre si.
+
+   Ajuste — "quando eu colocar relatorios ele não duplique, substitua":
+   reimportar a mesma referenciaExterna (mesmo entre chamadas separadas,
+   simulando reimportar o mesmo arquivo ou uma versão corrigida dele) não
+   duplica o lançamento — em vez disso ATUALIZA o lançamento existente com
+   os dados novos. Testado também: duas linhas com a mesma referência
+   dentro do MESMO arquivo se sobrepõem entre si (a última vence).
    ===================================================================== */
 const fs = require('fs');
 const path = require('path');
@@ -153,7 +158,7 @@ const testBody = `
   await flush();
   check('importarLancamentosFluxoCaixa importa 1 entrada', r1.importadosEntrada===1);
   check('importarLancamentosFluxoCaixa importa 1 saída', r1.importadosSaida===1);
-  check('nenhum duplicado pulado na primeira importação', r1.duplicadosPulados===0);
+  check('nenhum atualizado na primeira importação (nada existia antes com essas referências)', r1.atualizadosEntrada===0 && r1.atualizadosSaida===0);
   check('nenhum erro na primeira importação', r1.erros.length===0);
   check('a entrada nova realmente entrou no estado', Store.get().entradas.length===antesEntradas+1);
   check('a saída nova realmente entrou no estado', Store.get().saidas.length===antesSaidas+1);
@@ -161,24 +166,43 @@ const testBody = `
   check('entrada importada guarda a referenciaExterna certa', !!entradaImportada);
   check('entrada importada guarda o valor certo', entradaImportada && entradaImportada.valor===100);
 
-  // ---------------- dedup: reimportar o MESMO arquivo (mesmas referências) não duplica ----------------
+  // ---------------- Ajuste "não duplique, substitua": reimportar as MESMAS referências, com valores CORRIGIDOS, atualiza em vez de duplicar ----------------
   const r2 = Store.importarLancamentosFluxoCaixa([
-    { referenciaExterna:'90001', data:'2026-08-26', valor:100, tipo:'entrada', formaPagamento:'PIX', clienteNome:'(não informado)' },
-    { referenciaExterna:'90002', data:'2026-08-26', valor:45, tipo:'saida', formaPagamento:'Dinheiro', clienteNome:'Fornecedor Y' }
+    { referenciaExterna:'90001', data:'2026-08-26', valor:150, tipo:'entrada', formaPagamento:'Cartão', clienteNome:'Cliente Corrigido' },
+    { referenciaExterna:'90002', data:'2026-08-26', valor:60, tipo:'saida', formaPagamento:'PIX', clienteNome:'Fornecedor Corrigido' }
   ]);
   await flush();
-  check('reimportar as mesmas referências pula os 2 lançamentos', r2.duplicadosPulados===2);
-  check('reimportar as mesmas referências não importa nada de novo', r2.importadosEntrada===0 && r2.importadosSaida===0);
-  check('o total de entradas não mudou depois da reimportação', Store.get().entradas.length===antesEntradas+1);
-  check('o total de saídas não mudou depois da reimportação', Store.get().saidas.length===antesSaidas+1);
+  check('reimportar as mesmas referências não cria lançamento novo', r2.importadosEntrada===0 && r2.importadosSaida===0);
+  check('reimportar as mesmas referências ATUALIZA os 2 lançamentos existentes', r2.atualizadosEntrada===1 && r2.atualizadosSaida===1);
+  check('o total de entradas NÃO cresceu depois da reimportação (substituiu, não duplicou)', Store.get().entradas.length===antesEntradas+1);
+  check('o total de saídas NÃO cresceu depois da reimportação (substituiu, não duplicou)', Store.get().saidas.length===antesSaidas+1);
+  const entradaAtualizada = Store.get().entradas.find(e=>e.referenciaExterna==='90001');
+  check('a entrada existente foi realmente atualizada com o valor novo', entradaAtualizada && entradaAtualizada.valor===150 && entradaAtualizada.formaPagamento==='Cartão' && entradaAtualizada.clienteNome==='Cliente Corrigido');
+  const saidaAtualizada = Store.get().saidas.find(s=>s.referenciaExterna==='90002');
+  check('a saída existente foi realmente atualizada com o valor novo', saidaAtualizada && saidaAtualizada.valor===60 && saidaAtualizada.formaPagamento==='PIX' && saidaAtualizada.fornecedor==='Fornecedor Corrigido');
+  check('o id da entrada não mudou (foi atualizada, não recriada)', entradaAtualizada && entradaAtualizada.id===entradaImportada.id);
 
-  // dedup também detecta contra o que já existia ANTES de qualquer chamada a importarLancamentosFluxoCaixa
+  // a mesma lógica vale contra o que já existia ANTES de qualquer chamada a importarLancamentosFluxoCaixa
   // (ex: '81668' foi criada via addEntrada direto, simulando uma importação anterior)
   const r3 = Store.importarLancamentosFluxoCaixa([
-    { referenciaExterna:'81668', data:'2026-08-30', valor:59.9, tipo:'entrada', formaPagamento:'Dinheiro', clienteNome:'(não informado)' }
+    { referenciaExterna:'81668', data:'2026-08-30', valor:70, tipo:'entrada', formaPagamento:'Dinheiro', clienteNome:'Cliente Novo' }
   ]);
   await flush();
-  check('dedup também pega referência que já existia antes desta chamada', r3.duplicadosPulados===1 && r3.importadosEntrada===0);
+  check('atualiza referência que já existia antes desta chamada, em vez de pular', r3.atualizadosEntrada===1 && r3.importadosEntrada===0);
+  const entrada81668 = Store.get().entradas.find(e=>e.referenciaExterna==='81668');
+  check('a entrada 81668 (criada fora da importação) foi atualizada com o valor novo', entrada81668 && entrada81668.valor===70 && entrada81668.clienteNome==='Cliente Novo');
+
+  // ---------------- duas linhas com a MESMA referência dentro do MESMO arquivo se sobrepõem (a última vence) ----------------
+  const antesEntradasDupInterna = Store.get().entradas.length;
+  const r3b = Store.importarLancamentosFluxoCaixa([
+    { referenciaExterna:'dup-interna-1', data:'2026-08-31', valor:10, tipo:'entrada', formaPagamento:'Dinheiro', clienteNome:'Primeira leitura' },
+    { referenciaExterna:'dup-interna-1', data:'2026-08-31', valor:99, tipo:'entrada', formaPagamento:'PIX', clienteNome:'Segunda leitura (vence)' }
+  ]);
+  await flush();
+  check('linha 1 do arquivo cria o lançamento, linha 2 (mesma referência) atualiza em vez de duplicar', r3b.importadosEntrada===1 && r3b.atualizadosEntrada===1);
+  check('só 1 lançamento novo entrou no estado (não 2)', Store.get().entradas.length===antesEntradasDupInterna+1);
+  const dupInterna = Store.get().entradas.find(e=>e.referenciaExterna==='dup-interna-1');
+  check('a última linha do arquivo é a que prevaleceu', dupInterna && dupInterna.valor===99 && dupInterna.clienteNome==='Segunda leitura (vence)');
 
   // ---------------- lançamentos SEM referenciaExterna nunca são tratados como duplicados entre si ----------------
   const r4 = Store.importarLancamentosFluxoCaixa([
@@ -186,7 +210,7 @@ const testBody = `
     { data:'2026-08-27', valor:20, tipo:'entrada', formaPagamento:'Dinheiro', clienteNome:'(não informado)' }
   ]);
   await flush();
-  check('linhas sem referenciaExterna nunca são consideradas duplicadas entre si', r4.importadosEntrada===2 && r4.duplicadosPulados===0);
+  check('linhas sem referenciaExterna nunca são consideradas duplicadas entre si', r4.importadosEntrada===2 && r4.atualizadosEntrada===0);
 
   // ---------------- validação: data ou valor inválido vira erro, não lançamento fantasma ----------------
   const antesEntradas2 = Store.get().entradas.length;
