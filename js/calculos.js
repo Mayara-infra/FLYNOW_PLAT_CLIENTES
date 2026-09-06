@@ -187,12 +187,26 @@ const Calc = {
    * Ajuste de metodologia (ver sql/020) — antes o custo fixo rateado era
    * só uma INDICAÇÃO separada (nunca entrava na fórmula); agora entra
    * automaticamente no custo-base da margem (editável por produto via
-   * ficha.custoFixoRateado; null = usa o rateio automático, mesma conta
-   * de custoFixoSugeridoPorUnidade). Por isso o 5º parâmetro
-   * `todasFichas` — necessário para o rateio automático (ele soma o
-   * volume vendido mensal de TODOS os produtos, não só deste). O
+   * ficha.custoFixoRateado; null = usa o rateio automático). Por isso o
+   * 5º parâmetro `todasFichas` — necessário para o rateio automático (ele
+   * usa o preço e o volume de TODOS os produtos, não só deste). O
    * posicionamento (ficha.posicionamentoPct) ajusta o preço já com
    * margem, por cima.
+   *
+   * Ajuste de metodologia 2 (rateio por FATURAMENTO, não mais por volume
+   * de unidades) — a usuária notou que o rateio por volume (ver
+   * custoFixoSugeridoPorUnidade, mantida abaixo só para compatibilidade
+   * com o Ajuste 19) dava números "fora da realidade": ele tratava toda
+   * unidade vendida como se pesasse o mesmo no custo fixo, então um
+   * produto caro e um barato absorviam exatamente a mesma fatia por
+   * unidade, e a taxa toda explodia se poucos produtos tivessem volume
+   * cadastrado. `custoFixoRateadoPorFaturamento` (nova) rateia
+   * proporcional ao FATURAMENTO ESPERADO (preço × volume) de cada
+   * produto — confirmado com a usuária. Isso significa que um produto
+   * sem preço de venda E volume vendido mensal PRÓPRIOS não recebe rateio
+   * automático (precisa dos dois para estimar sua própria fatia) — antes,
+   * pelo método uniforme, todo produto recebia a mesma taxa mesmo sem
+   * dados próprios.
    *
    * "Margem de contribuição" (usada no Ponto de Equilíbrio) continua
    * definida do jeito contábil padrão — preço menos CUSTO VARIÁVEL
@@ -205,8 +219,11 @@ const Calc = {
     const custoFicha = this.calcularCustoFicha(ficha, insumosPorId);
     const percentuaisSoma = this.somaPercentuaisTaxas(taxas);
 
-    const rateioAutomatico = this.custoFixoSugeridoPorUnidade(todasFichas || [], custosFixosMensaisTotal);
-    const custoFixoRateadoAutomatico = rateioAutomatico ? rateioAutomatico.taxaPorUnidade : 0;
+    const itensParaRateio = (todasFichas||[]).map(f=>({ volumeVendidoMensal: f.volumeVendidoMensal, precoReferencia: f.precoAtual }));
+    const rateioAutomatico = this.custoFixoRateadoPorFaturamento(itensParaRateio, custosFixosMensaisTotal);
+    const custoFixoRateadoAutomatico = rateioAutomatico
+      ? (rateioAutomatico.taxaPorUnidade({ volumeVendidoMensal: ficha.volumeVendidoMensal, precoReferencia: ficha.precoAtual }) ?? 0)
+      : 0;
     const custoFixoRateadoEfetivo = (ficha.custoFixoRateado!=null) ? Number(ficha.custoFixoRateado) : custoFixoRateadoAutomatico;
     const custoBaseParaMargem = custoFicha.custoVariavelUnitario + custoFixoRateadoEfetivo;
 
@@ -310,8 +327,15 @@ const Calc = {
     const custoServico = this.calcularCustoServico(servico, insumosPorId);
     const percentuaisSoma = this.somaPercentuaisTaxas(taxas);
 
-    const rateioAutomatico = this.custoFixoSugeridoPorUnidade(todosServicos || [], custosFixosMensaisTotal);
-    const custoFixoRateadoAutomatico = rateioAutomatico ? rateioAutomatico.taxaPorUnidade : 0;
+    // Ajuste de metodologia 2 (rateio por faturamento, ver comentário em
+    // calcularPrecificacaoFicha) — mesmo pool PRÓPRIO de serviços de
+    // antes, só que a conta agora é por faturamento esperado (valor de
+    // venda × volume), não por volume de execuções.
+    const itensParaRateio = (todosServicos||[]).map(s=>({ volumeVendidoMensal: s.volumeVendidoMensal, precoReferencia: s.valor }));
+    const rateioAutomatico = this.custoFixoRateadoPorFaturamento(itensParaRateio, custosFixosMensaisTotal);
+    const custoFixoRateadoAutomatico = rateioAutomatico
+      ? (rateioAutomatico.taxaPorUnidade({ volumeVendidoMensal: servico.volumeVendidoMensal, precoReferencia: servico.valor }) ?? 0)
+      : 0;
     const custoFixoRateadoEfetivo = (servico.custoFixoRateado!=null) ? Number(servico.custoFixoRateado) : custoFixoRateadoAutomatico;
     const custoBaseParaMargem = custoServico.custoVariavelUnitario + custoFixoRateadoEfetivo;
 
@@ -415,19 +439,15 @@ const Calc = {
    * item com volume mensal > 0) — nunca inventa um volume nem assume
    * igualdade entre itens sem volume informado.
    *
-   * Ajuste de metodologia (ver sql/020) — esta função tem DOIS usos
-   * agora: (1) preenchimento automático do custo-base da margem em
-   * calcularPrecificacaoFicha/calcularPrecificacaoServico, quando a
-   * usuária não sobrescreveu manualmente (ficha/servico.custoFixoRateado
-   * = null); (2) mesma conta, chamada direta pela tela de Precificação
-   * só para mostrar de onde veio o número sugerido. Nos dois casos NUNCA
-   * entra no Ponto de Equilíbrio (que já usa o custo fixo total na
-   * íntegra, numa conta separada, para não contar o fixo em dobro) — ver
-   * comentário em calcularPrecificacaoFicha. Chamar com `fichas` para o
-   * pool de produtos e com `servicos` para o pool de serviços — são
-   * pools SEPARADOS por decisão explícita da usuária (cada um calcula
-   * seu próprio rateio, mesmo que isso conte o custo fixo da empresa
-   * duas vezes no total).
+   * ⚠️ SUBSTITUÍDA como método automático padrão pelo ajuste de
+   * metodologia 2, logo abaixo (`custoFixoRateadoPorFaturamento`) — a
+   * usuária notou que ratear por volume de UNIDADES tratava um produto
+   * caro e um barato como se pesassem o mesmo no custo fixo, gerando
+   * números "fora da realidade" quando poucos produtos tinham volume
+   * cadastrado. Mantida aqui, sem alterações, só por compatibilidade com
+   * o Ajuste 19 (a tela de Precificação e `calcularPrecificacaoFicha`/
+   * `calcularPrecificacaoServico` não chamam mais esta função — chamam
+   * `custoFixoRateadoPorFaturamento`).
    */
   custoFixoSugeridoPorUnidade(fichas, custosFixosMensaisTotal){
     const comVolume = (fichas||[]).filter(f=>f.volumeVendidoMensal!=null && f.volumeVendidoMensal>0);
@@ -437,6 +457,57 @@ const Calc = {
       taxaPorUnidade: custosFixosMensaisTotal / somaVolumes,
       somaVolumes,
       produtosConsiderados: comVolume.length
+    };
+  },
+
+  /**
+   * Ajuste de metodologia 2 — rateio de custo fixo por FATURAMENTO
+   * ESPERADO (preço de venda × volume vendido mensal), substituindo o
+   * rateio por volume de unidades (`custoFixoSugeridoPorUnidade`, acima)
+   * como método automático padrão. Pedido direto da usuária depois de ver
+   * um número "muito fora da realidade": dividir pela quantidade de
+   * unidades faz um produto caro e um barato absorverem exatamente a
+   * mesma fatia por unidade — aqui, cada item absorve uma fatia
+   * proporcional ao quanto ele CONTRIBUI para o faturamento total
+   * esperado da empresa (produto mais caro ou mais vendido absorve mais).
+   *
+   * `itens`: array de `{ volumeVendidoMensal, precoReferencia }` — quem
+   * chama monta esse formato a partir de fichas (precoReferencia =
+   * ficha.precoAtual) ou serviços (precoReferencia = servico.valor); ver
+   * calcularPrecificacaoFicha/calcularPrecificacaoServico. Só considera
+   * itens com AMBOS os campos preenchidos e > 0 — sem os dois não dá pra
+   * estimar o faturamento esperado daquele item.
+   *
+   * Devolve null quando não há base suficiente (mesmo princípio de
+   * sempre: nunca inventa um número). Quando há, devolve quantos itens
+   * entraram na conta, a soma do faturamento considerado, e uma função
+   * `taxaPorUnidade(item)` — diferente do método antigo (uma taxa ÚNICA
+   * pra todo mundo), aqui cada item tem sua própria taxa por unidade,
+   * proporcional ao seu próprio preço. Um item sem `volumeVendidoMensal`
+   * e `precoReferencia` PRÓPRIOS preenchidos não recebe uma taxa
+   * automática (a função devolve null pra ele) — sem saber o preço/volume
+   * dele, não dá pra estimar a fatia justa que cabe a ele.
+   *
+   * Mesmo princípio de sempre sobre o Ponto de Equilíbrio: NUNCA entra
+   * nele (que usa o custo fixo total na íntegra, numa conta separada,
+   * pra não contar o fixo em dobro) — ver comentário em
+   * calcularPrecificacaoFicha. Chamar com os itens de `fichas` para o
+   * pool de produtos e de `servicos` para o pool de serviços — pools
+   * SEPARADOS por decisão explícita da usuária.
+   */
+  custoFixoRateadoPorFaturamento(itens, custosFixosMensaisTotal){
+    const comDados = (itens||[]).filter(it => it.volumeVendidoMensal!=null && it.volumeVendidoMensal>0 && it.precoReferencia!=null && it.precoReferencia>0);
+    const somaFaturamento = comDados.reduce((s,it)=>s + it.precoReferencia*it.volumeVendidoMensal, 0);
+    if(!(custosFixosMensaisTotal>0) || somaFaturamento<=0) return null;
+    return {
+      somaFaturamento,
+      itensConsiderados: comDados.length,
+      taxaPorUnidade(item){
+        if(!item || !(item.volumeVendidoMensal>0) || !(item.precoReferencia>0)) return null;
+        const faturamentoItem = item.precoReferencia * item.volumeVendidoMensal;
+        const fatia = custosFixosMensaisTotal * (faturamentoItem / somaFaturamento);
+        return fatia / item.volumeVendidoMensal;
+      }
     };
   },
 

@@ -94,8 +94,11 @@ const path = require('path');
   check('Tela de Precificação do produto mostra o campo "Custo fixo rateado"', /Custo fixo rateado/i.test(texto));
   check('Tela de Precificação do produto mostra o campo "Posicionamento"', /Posicionamento/i.test(texto));
   check('Tela de Precificação do produto mostra a seção "Análise de mercado"', /Análise de mercado/i.test(texto));
-  // custo fixo total 1000, volume da própria ficha = 100 (única com volume) => rateio automático = 10.
-  check('Rateio automático mostrado é 1000/100 = 10,00 (única ficha com volume)', /10,00/.test(texto));
+  // Rateio por faturamento esperado (ajuste de metodologia 2): custo fixo total
+  // 1000, fichaBolo é a ÚNICA ficha com preço+volume preenchidos, então sua
+  // fatia do faturamento é 100% => rateio automático = 1000/100 = 10 (mesmo
+  // resultado do método antigo neste caso de uma única ficha).
+  check('Rateio automático mostrado é 1000/100 = 10,00 (única ficha com preço e volume)', /10,00/.test(texto));
   // custoBaseParaMargem = 8 (custosAdicionais.outros) + 10 (fixo automático) = 18; margem 50% => 27.
   check('Preço sugerido inicial (custo 8 + fixo automático 10, margem 50%) = R$ 27,00', /27,00/.test(texto));
 

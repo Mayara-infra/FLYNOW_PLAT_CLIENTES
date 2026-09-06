@@ -8,9 +8,12 @@
    1. Calc.calcularPrecoSugerido aceita posicionamentoPct (novo) e
       continua funcionando sem ele (compatibilidade com chamadas antigas).
    2. Calc.calcularPrecificacaoFicha passa a somar automaticamente o
-      custo fixo rateado (via Calc.custoFixoSugeridoPorUnidade, usando o
-      5º parâmetro `todasFichas`) ao custo-base da margem — editável por
-      produto (ficha.custoFixoRateado sobrescreve o automático).
+      custo fixo rateado — desde o ajuste de metodologia 2, via
+      Calc.custoFixoRateadoPorFaturamento (rateio proporcional ao
+      faturamento esperado: preço de venda × volume vendido mensal — não
+      mais por volume de unidades), usando o 5º parâmetro `todasFichas` —
+      ao custo-base da margem — editável por produto (ficha.custoFixoRateado
+      sobrescreve o automático).
    3. ficha.posicionamentoPct ajusta o preço final (por cima da margem).
    4. Sem `todasFichas` (chamada antiga) e sem custoFixoRateado definido,
       o resultado é IDÊNTICO ao da fórmula anterior (compatibilidade).
@@ -58,12 +61,17 @@ const testBody = `
   resultados.posicionamentoNegativo = Calc.calcularPrecoSugerido({ custoVariavelUnitario: 100, margemDesejadaPct: 50, percentuaisSobrePrecoPct: 0, posicionamentoPct: -10 });
 
   /* ---------------- 2/3/5. calcularPrecificacaoFicha com rateio automático ---------------- */
-  const fichaA = { id:'fa', itens:[], custosAdicionais:{embalagem:0,frete:0,taxas:0,outros:0}, margemDesejadaPct:50, posicionamentoPct:0, custoFixoRateado:null, volumeVendidoMensal:100, precoAtual:null };
-  const fichaB = { id:'fb', itens:[], custosAdicionais:{embalagem:0,frete:0,taxas:0,outros:0}, margemDesejadaPct:50, posicionamentoPct:0, custoFixoRateado:null, volumeVendidoMensal:400, precoAtual:null };
+  // Ajuste de metodologia 2: rateio por FATURAMENTO ESPERADO (preço × volume),
+  // não mais por volume de unidades — por isso cada ficha precisa de preçoAtual
+  // além do volumeVendidoMensal para entrar na conta.
+  const fichaA = { id:'fa', itens:[], custosAdicionais:{embalagem:0,frete:0,taxas:0,outros:0}, margemDesejadaPct:50, posicionamentoPct:0, custoFixoRateado:null, volumeVendidoMensal:100, precoAtual:30 };
+  const fichaB = { id:'fb', itens:[], custosAdicionais:{embalagem:0,frete:0,taxas:0,outros:0}, margemDesejadaPct:50, posicionamentoPct:0, custoFixoRateado:null, volumeVendidoMensal:400, precoAtual:5 };
   // custoVariavelUnitario de fichaA = 8 (sem insumos, custosAdicionais.outros usado abaixo)
   fichaA.custosAdicionais.outros = 8;
   const insumosPorId = {};
-  const custosFixosMensaisTotal = 1000; // + fichaB.volumeVendidoMensal(400) => rateio = 1000/500 = 2
+  // faturamento fichaA = 30×100=3000; faturamento fichaB = 5×400=2000; soma=5000.
+  // fatia de fichaA = 1000×(3000/5000)=600; taxa = 600/100 = 6 por unidade.
+  const custosFixosMensaisTotal = 1000;
   const todasFichas = [fichaA, fichaB];
 
   resultados.precificacaoAutomatica = Calc.calcularPrecificacaoFicha(fichaA, insumosPorId, [], custosFixosMensaisTotal, todasFichas);
@@ -73,6 +81,16 @@ const testBody = `
 
   // Sem todasFichas (chamada "antiga") e sem custoFixoRateado => idêntico à fórmula anterior.
   resultados.precificacaoSemTodasFichas = Calc.calcularPrecificacaoFicha(fichaA, insumosPorId, [], custosFixosMensaisTotal);
+
+  // Produto SEM preço de venda/volume próprios: desde o ajuste de metodologia 2,
+  // não recebe NENHUM valor automático (mesmo estando na lista todasFichas) —
+  // diferença deliberada em relação ao método antigo (que dava a mesma taxa
+  // pra todo mundo). Também não deve afetar a taxa dos outros (fica de fora
+  // da soma do faturamento).
+  const fichaSemDados = { id:'fc', itens:[], custosAdicionais:{embalagem:0,frete:0,taxas:0,outros:3}, margemDesejadaPct:50, posicionamentoPct:0, custoFixoRateado:null, volumeVendidoMensal:null, precoAtual:null };
+  const todasFichasComSemDados = [fichaA, fichaB, fichaSemDados];
+  resultados.precificacaoSemDadosProprios = Calc.calcularPrecificacaoFicha(fichaSemDados, insumosPorId, [], custosFixosMensaisTotal, todasFichasComSemDados);
+  resultados.precificacaoAutomaticaComSemDadosNaLista = Calc.calcularPrecificacaoFicha(fichaA, insumosPorId, [], custosFixosMensaisTotal, todasFichasComSemDados);
 
   /* ---------------- 3. posicionamento na ficha ---------------- */
   const fichaPosicionamento = { ...fichaA, posicionamentoPct: 20 };
@@ -91,8 +109,13 @@ const testBody = `
   resultados.precificacaoServico = Calc.calcularPrecificacaoServico(servico, insumosPorIdServ, [], 0, []);
 
   /* ---------------- 9. Pool separado de rateio (produtos x serviços) ---------------- */
-  const servicoComVolume = { id:'srv-vol', itens:[], tempoEstimadoHoras:null, valorHora:null, custoDeslocamento:0, custoFixoRateado:null, margemDesejadaPct:50, posicionamentoPct:0, volumeVendidoMensal:100, valor:null };
-  // custo fixo total 1000, só ESTE serviço com volume (100) => rateio de serviços = 10 (pool próprio, NUNCA misturado com fichaA/fichaB acima).
+  // valor precisa estar preenchido (além do volume) para entrar na conta do
+  // rateio por faturamento — mas como é o ÚNICO serviço no pool, sua fatia do
+  // faturamento é sempre 100%, então o valor exato do preço não muda o
+  // resultado: custo fixo total 1000, só ESTE serviço com dado completo (volume
+  // 100 e valor 50) => rateio de serviços = 1000/100 = 10 (pool próprio, NUNCA
+  // misturado com fichaA/fichaB acima).
+  const servicoComVolume = { id:'srv-vol', itens:[], tempoEstimadoHoras:null, valorHora:null, custoDeslocamento:0, custoFixoRateado:null, margemDesejadaPct:50, posicionamentoPct:0, volumeVendidoMensal:100, valor:50 };
   resultados.precificacaoServicoComPool = Calc.calcularPrecificacaoServico(servicoComVolume, {}, [], 1000, [servicoComVolume]);
   // rateio automático de PRODUTOS não deve enxergar o serviço (chamando com todasFichas de novo, mesma conta de antes).
   resultados.rateioSoProdutos = Calc.custoFixoSugeridoPorUnidade(todasFichas, custosFixosMensaisTotal);
@@ -112,17 +135,22 @@ check('Posicionamento +20%: 150 * 1,2 = 180', arred(r.posicionamentoPositivo.pre
 check('Posicionamento -10%: 150 * 0,9 = 135', arred(r.posicionamentoNegativo.preco) === 135);
 check('precoComMargem exposto separadamente (antes do posicionamento)', arred(r.posicionamentoPositivo.precoComMargem) === 150);
 
-/* ---------------------- 2. Rateio automático embutido na margem ---------------------- */
-check('Rateio automático calculado certo (1000/500 = 2)', arred(r.precificacaoAutomatica.custoFixoRateadoAutomatico) === 2);
-check('custoFixoRateadoEfetivo usa o automático quando ficha.custoFixoRateado é null', arred(r.precificacaoAutomatica.custoFixoRateadoEfetivo) === 2);
-check('custoBaseParaMargem = custo variável (8) + fixo rateado (2) = 10', arred(r.precificacaoAutomatica.custoBaseParaMargem) === 10);
-check('Preço sugerido = 10 * 1,5 = 15 (margem 50% sobre o custo JÁ com o fixo embutido)', arred(r.precificacaoAutomatica.preco) === 15);
+/* ---------------------- 2. Rateio automático embutido na margem (por faturamento esperado) ---------------------- */
+check('Rateio automático calculado certo (faturamento: 1000×(3000/5000)/100 = 6)', arred(r.precificacaoAutomatica.custoFixoRateadoAutomatico) === 6);
+check('custoFixoRateadoEfetivo usa o automático quando ficha.custoFixoRateado é null', arred(r.precificacaoAutomatica.custoFixoRateadoEfetivo) === 6);
+check('custoBaseParaMargem = custo variável (8) + fixo rateado (6) = 14', arred(r.precificacaoAutomatica.custoBaseParaMargem) === 14);
+check('Preço sugerido = 14 * 1,5 = 21 (margem 50% sobre o custo JÁ com o fixo embutido)', arred(r.precificacaoAutomatica.preco) === 21);
 check('margemPct calculado bate com a margem configurada (50%) — confirma que a base usada é custoBaseParaMargem', arred(r.precificacaoAutomatica.margemPct) === 50);
-check('custoTotalUnitario agora inclui o fixo rateado (10, sem percentuais)', arred(r.precificacaoAutomatica.custoTotalUnitario) === 10);
-check('lucroUnit = preco(15) - custoTotalUnitario(10) = 5', arred(r.precificacaoAutomatica.lucroUnit) === 5);
+check('custoTotalUnitario agora inclui o fixo rateado (14, sem percentuais)', arred(r.precificacaoAutomatica.custoTotalUnitario) === 14);
+check('lucroUnit = preco(21) - custoTotalUnitario(14) = 7', arred(r.precificacaoAutomatica.lucroUnit) === 7);
+
+/* ---------------------- Produto sem preço/volume próprios não recebe rateio automático ---------------------- */
+check('Produto SEM preço de venda/volume próprios: rateio automático é 0 (não inventa valor)', arred(r.precificacaoSemDadosProprios.custoFixoRateadoAutomatico) === 0);
+check('Produto SEM preço de venda/volume próprios: custoFixoRateadoEfetivo também é 0', arred(r.precificacaoSemDadosProprios.custoFixoRateadoEfetivo) === 0);
+check('Um produto sem dados próprios na lista NÃO muda a taxa dos outros produtos (fichaA continua com automático = 6)', arred(r.precificacaoAutomaticaComSemDadosNaLista.custoFixoRateadoAutomatico) === 6);
 
 /* ---------------------- ficha.custoFixoRateado sobrescreve o automático ---------------------- */
-check('Valor manual (5) sobrescreve o automático (2)', arred(r.precificacaoManual.custoFixoRateadoEfetivo) === 5);
+check('Valor manual (5) sobrescreve o automático (6)', arred(r.precificacaoManual.custoFixoRateadoEfetivo) === 5);
 check('custoBaseParaMargem com valor manual = 8 + 5 = 13', arred(r.precificacaoManual.custoBaseParaMargem) === 13);
 check('Preço sugerido com custo fixo manual = 13 * 1,5 = 19,5', arred(r.precificacaoManual.preco) === 19.5);
 
@@ -131,11 +159,11 @@ check('Sem todasFichas (chamada antiga) o rateio automático é 0 (nunca inventa
 check('Sem todasFichas, o preço é IDÊNTICO ao da fórmula anterior (8 * 1,5 = 12)', arred(r.precificacaoSemTodasFichas.preco) === 12);
 
 /* ---------------------- 3. Posicionamento na ficha ---------------------- */
-check('Posicionamento de +20% na ficha: preço sugerido 15 * 1,2 = 18', arred(r.precificacaoComPosicionamento.preco) === 18);
+check('Posicionamento de +20% na ficha: preço sugerido 21 * 1,2 = 25,2', arred(r.precificacaoComPosicionamento.preco) === 25.2);
 
 /* ---------------------- 5. margem de contribuição/ponto de equilíbrio sem contar o fixo em dobro ---------------------- */
-check('margemContribuicaoUnit usa só o custo VARIÁVEL (preco 15 - variável 8 = 7), não o custo-base com o fixo', arred(r.precificacaoAutomatica.margemContribuicaoUnit) === 7);
-check('pontoEquilibrioUnidades = custosFixosMensaisTotal(1000) / margemContribuicaoUnit(7), sem contar o fixo 2x', arred(r.precificacaoAutomatica.pontoEquilibrioUnidades) === arred(1000/7));
+check('margemContribuicaoUnit usa só o custo VARIÁVEL (preco 21 - variável 8 = 13), não o custo-base com o fixo', arred(r.precificacaoAutomatica.margemContribuicaoUnit) === 13);
+check('pontoEquilibrioUnidades = custosFixosMensaisTotal(1000) / margemContribuicaoUnit(13), sem contar o fixo 2x', arred(r.precificacaoAutomatica.pontoEquilibrioUnidades) === arred(1000/13));
 
 /* ---------------------- 7. calcularCustoServico ---------------------- */
 check('Custo dos insumos do serviço = R$10', arred(r.custoServico.custoInsumos) === 10);

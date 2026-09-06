@@ -234,23 +234,27 @@ const path = require('path');
   check('A mesma entrada também soma a quantidade no estoque, como sempre', fichaAtualizada.estoqueQtd === 5);
 
   /* ============================================================
-     PONTO 5 — Rateio de custo fixo por volume, agora embutido
-     automaticamente no cálculo (ajuste de metodologia, ver sql/020) — o
-     rateio é um número GLOBAL (custo fixo total / soma do volume de
-     TODOS os produtos com volume preenchido), então se aplica também a
-     um produto que não tem o próprio volume preenchido.
+     PONTO 5 — Rateio de custo fixo, agora embutido automaticamente no
+     cálculo (ajuste de metodologia, ver sql/020) e, desde o ajuste de
+     metodologia 2 (rateio por FATURAMENTO ESPERADO — preço × volume —
+     em vez de por volume de unidades), cada produto tem sua PRÓPRIA
+     taxa. Um produto sem preço de venda ou sem volume vendido mensal
+     cadastrado não entra na conta e NÃO recebe rateio automático (teria
+     que informar um valor manual).
      ============================================================ */
   await page.evaluate(() => { location.hash = '#/precificacao/ficha-sem-volume'; });
   await page.waitForTimeout(150);
   const textoSemVolume = await page.locator('.card').first().innerText();
-  check('Produto SEM volume vendido mensal ainda recebe o rateio automático (calculado com base nos outros produtos)', /Autom[aá]tico/i.test(textoSemVolume) && /2,00/.test(textoSemVolume));
+  check('Produto SEM volume vendido mensal NÃO recebe rateio automático (falta dado próprio)', !/Autom[aá]tico:/i.test(textoSemVolume) && /volume vendido mensal/i.test(textoSemVolume));
 
   await page.evaluate(() => { location.hash = '#/precificacao/ficha-perto'; });
   await page.waitForTimeout(150);
   const textoComVolume = await page.locator('.card').first().innerText();
   check('Produto COM volume mostra o campo "Custo fixo rateado" com o valor automático', /Custo fixo rateado/i.test(textoComVolume));
-  // Custo fixo total = 800+200=1000; soma de volumes = 100 (ficha-perto) + 400 (ficha-longe) = 500; taxa = 2,00.
-  check('Card mostra a taxa de custo fixo por unidade calculada certa (R$ 2,00)', /2,00/.test(textoComVolume));
+  // Custo fixo total = 800+200=1000. Faturamento esperado: ficha-perto = 6×100=600,
+  // ficha-longe = 5×400=2000 (ficha-sem-volume fica de fora, sem volume). Soma = 2600.
+  // Fatia da ficha-perto = 1000×(600/2600) = 230,77; taxa = 230,77/100 = R$ 2,31/unidade.
+  check('Card mostra a taxa de custo fixo por unidade calculada certa (R$ 2,31, proporcional ao faturamento)', /2,31/.test(textoComVolume));
 
   check('Nenhum erro de JS disparado durante todo o teste', pageErrors.length === 0);
 

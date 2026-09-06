@@ -120,10 +120,16 @@ function renderPrecificacaoDetalhe(root, id){
   const insumosPorId = Object.fromEntries(state.insumos.map(i=>[i.id,i]));
   const custosFixosTotal = Calc.totalCustosFixos(state.custosFixos);
   const resultado = Calc.calcularPrecificacaoFicha(ficha, insumosPorId, state.taxas, custosFixosTotal, state.fichas);
-  // Rateio automático — usado tanto para preencher resultado.custoFixoRateadoEfetivo
-  // (quando ficha.custoFixoRateado é null) quanto para mostrar de onde veio o
-  // número no placeholder/texto de ajuda do campo editável abaixo.
-  const rateioFixo = Calc.custoFixoSugeridoPorUnidade(state.fichas, custosFixosTotal);
+  // Rateio automático por FATURAMENTO ESPERADO (ajuste de metodologia 2 —
+  // substitui o rateio por volume de unidades, ver Calc.custoFixoRateadoPorFaturamento)
+  // — usado tanto para preencher resultado.custoFixoRateadoEfetivo (quando
+  // ficha.custoFixoRateado é null) quanto para mostrar de onde veio o
+  // número no placeholder/texto de ajuda do campo editável abaixo. Cada
+  // produto tem sua PRÓPRIA taxa (proporcional ao seu preço), por isso
+  // calculamos a taxa espeficamente para esta ficha.
+  const itensParaRateio = state.fichas.map(f=>({ volumeVendidoMensal: f.volumeVendidoMensal, precoReferencia: f.precoAtual }));
+  const rateioFixo = Calc.custoFixoRateadoPorFaturamento(itensParaRateio, custosFixosTotal);
+  const taxaAutomaticaDesteProduto = rateioFixo ? rateioFixo.taxaPorUnidade({ volumeVendidoMensal: ficha.volumeVendidoMensal, precoReferencia: ficha.precoAtual }) : null;
 
   root.innerHTML = `
     <div class="link-back" onclick="App.navigate('precificacao')">← Voltar para precificação</div>
@@ -149,11 +155,13 @@ function renderPrecificacaoDetalhe(root, id){
         </div>
         <div class="field">
           <label>Custo fixo rateado <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
-          <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="pf_custofixo" value="${ficha.custoFixoRateado??''}" placeholder="${rateioFixo?fmtNum(rateioFixo.taxaPorUnidade,2):'automático'}" onchange="atualizarCustoFixoRateadoFicha('${ficha.id}', this.value)"></div>
+          <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="pf_custofixo" value="${ficha.custoFixoRateado??''}" placeholder="${taxaAutomaticaDesteProduto!=null?fmtNum(taxaAutomaticaDesteProduto,2):'automático'}" onchange="atualizarCustoFixoRateadoFicha('${ficha.id}', this.value)"></div>
           <span class="help">
-            ${rateioFixo
-              ? `Automático: ${fmtBRL(rateioFixo.taxaPorUnidade)} por unidade (custo fixo total dividido pelo volume vendido mensal de todos os produtos com esse dado preenchido). Preencha para usar um valor próprio deste produto${ficha.custoFixoRateado!=null?` — <a href="#" onclick="atualizarCustoFixoRateadoFicha('${ficha.id}','');return false;">voltar a usar o automático</a>`:''}.`
-              : 'Cadastre custos fixos (em Custos Fixos) e o volume vendido mensal deste produto (em "Editar dados do produto") para calcular automaticamente, ou informe um valor aqui.'}
+            ${taxaAutomaticaDesteProduto!=null
+              ? `Automático: ${fmtBRL(taxaAutomaticaDesteProduto)} por unidade (custo fixo total rateado proporcionalmente ao faturamento esperado deste produto — preço de venda × volume vendido mensal — em relação ao faturamento esperado de todos os produtos com esses dados preenchidos). Preencha para usar um valor próprio deste produto${ficha.custoFixoRateado!=null?` — <a href="#" onclick="atualizarCustoFixoRateadoFicha('${ficha.id}','');return false;">voltar a usar o automático</a>`:''}.`
+              : rateioFixo
+                ? 'Preencha o preço de venda e o volume vendido mensal deste produto (em "Editar dados do produto") para calcular automaticamente o rateio proporcional ao faturamento esperado, ou informe um valor aqui.'
+                : 'Cadastre custos fixos (em Custos Fixos) e o preço de venda e volume vendido mensal de ao menos um produto (em "Editar dados do produto") para calcular automaticamente, ou informe um valor aqui.'}
           </span>
         </div>
         <div class="field">

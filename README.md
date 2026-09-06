@@ -931,7 +931,7 @@ Você trouxe a metodologia oficial da FLYNOW usada com os clientes ("O que forma
 
 **Em Produtos (Precificação):**
 
-- **Custo fixo rateado passa a entrar automaticamente no preço sugerido** (antes era só uma indicação separada, mostrada num card à parte — ver seção 30 — e nunca influenciava o cálculo). Agora o rateio automático (mesma conta de antes: custo fixo total dividido pela soma do volume vendido mensal de todos os produtos com esse dado preenchido) é somado ao custo variável ANTES de aplicar a margem. **Continua editável por produto**: um campo "Custo fixo rateado" na tela de Precificação aceita um valor manual que sobrescreve o automático para aquele produto específico, com um link para voltar a usar o automático a qualquer momento.
+- **Custo fixo rateado passa a entrar automaticamente no preço sugerido** (antes era só uma indicação separada, mostrada num card à parte — ver seção 30 — e nunca influenciava o cálculo). O rateio automático é somado ao custo variável ANTES de aplicar a margem — **veja a seção 32.3 para a conta exata usada hoje (rateio por faturamento esperado)**. **Continua editável por produto**: um campo "Custo fixo rateado" na tela de Precificação aceita um valor manual que sobrescreve o automático para aquele produto específico, com um link para voltar a usar o automático a qualquer momento.
 - **Posicionamento (%), opcional e livre**: um novo campo ajusta o preço já calculado com a margem — percentual positivo para um posicionamento premium, negativo para um posicionamento mais econômico. Sem limite mínimo ou máximo, por decisão sua.
 - **Análise de mercado**: dois campos novos (menor e maior preço encontrado na concorrência) só para referência e comparação visual — uma frase abaixo diz se o preço sugerido está dentro, abaixo ou acima da faixa informada. **Nunca entra na fórmula do preço sugerido.**
 
@@ -952,7 +952,7 @@ Você pediu para incluir um método de precificação de serviços com: custos f
 - **Valor da hora**: um valor por serviço (não um valor único fixo da empresa) — serviços diferentes podem ter profissionais ou complexidades com custos de hora diferentes.
 - **Insumos**: serviços podem usar insumos, reaproveitando exatamente a mesma tela de "Adicionar insumo" de Produtos (a mesma lista, o mesmo atalho de cadastrar um insumo novo sem perder o lugar).
 - **Deslocamento**: valor fixo em R$ por execução (não por km rodado).
-- **Custo fixo rateado**: cada um calcula separado — Serviços têm um pool PRÓPRIO de rateio (nunca somado ao de Produtos), por decisão sua, mesmo sabendo que isso significa que o custo fixo total da empresa é considerado duas vezes (uma no rateio de produtos, outra no de serviços).
+- **Custo fixo rateado**: cada um calcula separado — Serviços têm um pool PRÓPRIO de rateio (nunca somado ao de Produtos), por decisão sua, mesmo sabendo que isso significa que o custo fixo total da empresa é considerado duas vezes (uma no rateio de produtos, outra no de serviços). **A conta do rateio automático — por faturamento esperado — está na seção 32.3.**
 
 A fórmula do preço sugerido de um serviço:
 
@@ -977,3 +977,30 @@ Rode `sql/020_precificacao_custofixo_posicionamento_mercado_servicos.sql` no SQL
 - **Automatizado, na lógica do sistema** (novo arquivo `tests/test-metodologia-precificacao-produtos-servicos-calculos.js`, 30 verificações): o posicionamento ajusta o preço corretamente (positivo e negativo); o custo fixo rateado automático é calculado certo e embutido no custo-base da margem; um valor manual sobrescreve o automático; sem os dados novos (chamada como era antes), o resultado é idêntico ao da fórmula anterior (nada quebrou para quem ainda não usa a novidade); a margem de contribuição e o ponto de equilíbrio continuam sem contar o custo fixo em dobro; o cálculo de Serviços reproduz o exemplo numérico que validamos juntas (insumos R$10 + mão de obra 2h×R$25 + deslocamento R$15 + custo fixo R$8 = R$83 de custo, margem 40% = R$116,20, posicionamento +20% = R$139,44); o pool de rateio de custo fixo de Serviços não se mistura com o de Produtos.
 - **Automatizado, num navegador real** (novo arquivo `tests/test-metodologia-precificacao-produtos-servicos-render.js`, 29 verificações): os campos novos aparecem na tela de Precificação de um produto; editar o custo fixo, o posicionamento e a análise de mercado atualiza o Store e o preço sugerido na tela; limpar o custo fixo volta para o automático; o cadastro de Serviço tem os campos novos; a página de detalhe do serviço mostra "Insumos deste serviço" e reaproveita o mesmo modal de Produtos (inclusive salvando no serviço, não na ficha); a tela de Precificação lista produtos e serviços em seções separadas; o detalhe de Precificação de um serviço calcula o preço sugerido certo.
 - **Regressão completa**: 42 arquivos de teste (a suíte ganhou 2 arquivos novos; os 40 já existentes continuam passando sem alteração de comportamento — só 2 verificações num teste antigo precisaram ser atualizadas, `test-ajuste19-transferencia-vencimento-rateio-render.js`, porque checavam o texto do antigo card "⚠️ indicação provisória" que foi substituído pelo campo editável).
+
+### 32.3 Ajuste de metodologia: rateio automático agora é por faturamento esperado (não mais por volume de unidades)
+
+Depois de ver a tela funcionando com dados reais da Donana, você notou que o rateio automático (custo fixo total ÷ soma do volume vendido mensal de todos os produtos) dava números fora da realidade — um produto de R$55 recebendo R$129,35 de custo fixo rateado, mais do que o próprio preço de venda. O problema: dividir o custo fixo pela **quantidade de unidades vendidas** trata um produto caro e um produto barato como se pesassem igual no rateio — um produto vendido em poucas unidades mas de ticket alto acaba puxando pouco custo fixo, e um produto vendido em muitas unidades baratas acaba puxando demais.
+
+Você validou a alternativa de **ratear pelo faturamento esperado** (preço de venda × volume vendido mensal) em vez da quantidade de unidades — assim, cada produto paga uma fatia do custo fixo proporcional ao quanto ele fatura, não a quantas unidades ele vende. E pediu para aplicar em Produtos e em Serviços (cada um com seu pool próprio, sem misturar).
+
+**Nova conta do rateio automático:**
+
+```
+faturamento esperado do item = preço de venda (ou valor do serviço) × volume vendido mensal
+fatia do custo fixo do item = custo fixo total × (faturamento esperado do item ÷ soma do faturamento esperado de todos os itens com preço E volume preenchidos)
+taxa de rateio por unidade = fatia do custo fixo do item ÷ volume vendido mensal do item
+```
+
+Cada produto (ou serviço) passa a ter sua PRÓPRIA taxa de rateio, proporcional ao seu próprio preço — diferente do método antigo, que dava a mesma taxa para todo mundo. Uma consequência direta e esperada: **um produto sem preço de venda e volume vendido mensal cadastrados (os dois, ao mesmo tempo) não recebe mais nenhum valor automático** — antes ele recebia a mesma taxa dos demais produtos mesmo sem ter seus próprios dados; agora a tela pede para preencher esses dois campos (ou informar um valor manual) antes de mostrar um automático. Isso também vale para os campos "Custo fixo rateado" tanto em Produtos quanto em Serviços — a tela explica a situação em cada um dos três casos (sem custos fixos cadastrados / sem preço e volume deste item / valor automático calculado).
+
+A fórmula do preço sugerido continua exatamente a mesma (`custo-base = custo variável + custo fixo rateado; preço com margem = custo-base × margem; preço final = preço com margem × posicionamento`) — só a CONTA do "custo fixo rateado automático" mudou. Um valor manual no campo "Custo fixo rateado" continua sobrescrevendo o automático normalmente, em Produtos e em Serviços. O método antigo (rateio por volume de unidades) continua existindo no código (`Calc.custoFixoSugeridoPorUnidade`) só por compatibilidade interna, mas não é mais usado como padrão em nenhuma tela.
+
+**O que rodar:** nada — esta é uma mudança só de cálculo e de tela, não mexe no banco de dados (o `sql/020` já rodado continua valendo, nenhuma coluna nova).
+
+**Testes atualizados:**
+
+- `tests/test-metodologia-precificacao-produtos-servicos-calculos.js` ganhou 3 verificações novas (agora 33) confirmando que um produto sem preço/volume próprios não recebe rateio automático e não afeta a taxa dos demais produtos; as verificações existentes foram recalculadas para a nova fórmula (exemplo: com custo fixo total R$1.000 e dois produtos — um de R$30×100un e outro de R$5×400un — o produto de R$30 passa a receber R$6/unidade de rateio automático, não mais R$2/unidade).
+- `tests/test-ajuste19-transferencia-vencimento-rateio-render.js`: as 2 verificações de rateio (já reescritas uma vez na seção 32) foram reescritas de novo — o produto sem volume cadastrado agora corretamente NÃO recebe automático, e o produto com dados próprios mostra a nova taxa proporcional ao faturamento (R$2,31, não mais R$2,00).
+- `tests/test-metodologia-precificacao-produtos-servicos-render.js`: sem mudança necessária — no cenário de teste (uma só ficha com preço e volume cadastrados) a nova fórmula dá o mesmo resultado numérico do método antigo, porque com um único item a fatia do faturamento é sempre 100%.
+- Suíte completa (42 arquivos) voltou a passar 100% depois dos ajustes acima.

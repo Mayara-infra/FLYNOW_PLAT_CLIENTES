@@ -213,10 +213,14 @@ function renderPrecificacaoDetalheServico(root, id){
   const insumosPorId = Object.fromEntries(state.insumos.map(i=>[i.id,i]));
   const custosFixosTotal = Calc.totalCustosFixos(state.custosFixos);
   const resultado = Calc.calcularPrecificacaoServico(servico, insumosPorId, state.taxas, custosFixosTotal, state.servicos);
-  // Rateio automático — pool PRÓPRIO de serviços (nunca inclui produtos),
-  // por decisão explícita da usuária. Ver comentário em
-  // Calc.custoFixoSugeridoPorUnidade.
-  const rateioFixo = Calc.custoFixoSugeridoPorUnidade(state.servicos, custosFixosTotal);
+  // Rateio automático por FATURAMENTO ESPERADO — pool PRÓPRIO de serviços
+  // (nunca inclui produtos), por decisão explícita da usuária. Ver
+  // comentário em Calc.custoFixoRateadoPorFaturamento. Cada serviço tem
+  // sua PRÓPRIA taxa (proporcional ao seu valor), por isso calculamos a
+  // taxa especificamente para este serviço.
+  const itensParaRateioServico = state.servicos.map(s=>({ volumeVendidoMensal: s.volumeVendidoMensal, precoReferencia: s.valor }));
+  const rateioFixo = Calc.custoFixoRateadoPorFaturamento(itensParaRateioServico, custosFixosTotal);
+  const taxaAutomaticaDesteServico = rateioFixo ? rateioFixo.taxaPorUnidade({ volumeVendidoMensal: servico.volumeVendidoMensal, precoReferencia: servico.valor }) : null;
 
   root.innerHTML = `
     <div class="link-back" onclick="App.navigate('precificacao')">← Voltar para precificação</div>
@@ -241,11 +245,13 @@ function renderPrecificacaoDetalheServico(root, id){
         </div>
         <div class="field">
           <label>Custo fixo rateado <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
-          <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="pfs_custofixo" value="${servico.custoFixoRateado??''}" placeholder="${rateioFixo?fmtNum(rateioFixo.taxaPorUnidade,2):'automático'}" onchange="atualizarCustoFixoRateadoServico('${servico.id}', this.value)"></div>
+          <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="pfs_custofixo" value="${servico.custoFixoRateado??''}" placeholder="${taxaAutomaticaDesteServico!=null?fmtNum(taxaAutomaticaDesteServico,2):'automático'}" onchange="atualizarCustoFixoRateadoServico('${servico.id}', this.value)"></div>
           <span class="help">
-            ${rateioFixo
-              ? `Automático: ${fmtBRL(rateioFixo.taxaPorUnidade)} por execução (custo fixo total dividido pelo volume vendido mensal de todos os serviços com esse dado preenchido — pool próprio de serviços, separado do de produtos). Preencha para usar um valor próprio${servico.custoFixoRateado!=null?` — <a href="#" onclick="atualizarCustoFixoRateadoServico('${servico.id}','');return false;">voltar a usar o automático</a>`:''}.`
-              : 'Cadastre custos fixos (em Custos Fixos) e o volume vendido mensal deste serviço (em "Editar serviço") para calcular automaticamente, ou informe um valor aqui.'}
+            ${taxaAutomaticaDesteServico!=null
+              ? `Automático: ${fmtBRL(taxaAutomaticaDesteServico)} por execução (custo fixo total rateado proporcionalmente ao faturamento esperado deste serviço — valor cobrado × volume vendido mensal — em relação ao faturamento esperado de todos os serviços com esses dados preenchidos — pool próprio de serviços, separado do de produtos). Preencha para usar um valor próprio${servico.custoFixoRateado!=null?` — <a href="#" onclick="atualizarCustoFixoRateadoServico('${servico.id}','');return false;">voltar a usar o automático</a>`:''}.`
+              : rateioFixo
+                ? 'Preencha o valor cobrado e o volume vendido mensal deste serviço (em "Editar serviço") para calcular automaticamente o rateio proporcional ao faturamento esperado, ou informe um valor aqui.'
+                : 'Cadastre custos fixos (em Custos Fixos) e o valor cobrado e volume vendido mensal de ao menos um serviço (em "Editar serviço") para calcular automaticamente, ou informe um valor aqui.'}
           </span>
         </div>
         <div class="field">
