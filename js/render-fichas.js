@@ -69,12 +69,16 @@ function renderListaFichas(){
     .sort((a,b)=>a.nome.localeCompare(b.nome, 'pt-BR', {sensitivity:'base'}));
   const insumosPorId = Object.fromEntries(state.insumos.map(i=>[i.id,i]));
   const baixoEstoque = Calc.produtosComEstoqueBaixo(state.fichas);
+  // Ajuste 19, ponto 3 — "alerta quando tiver com 15 dias próximo do
+  // vencimento" (mesmo princípio já usado acima para estoque baixo).
+  const vencimentoProximo = Calc.produtosComVencimentoProximo(state.fichas);
   const selecionados = window._fichasSelecionadas;
   const badgeTipoProduto = (tipo)=> tipo==='revenda'
     ? '<span class="badge badge-neutro" title="Comprado pronto, sem receita">Revenda</span>'
     : '<span class="badge badge-neutro" title="Tem receita, usa insumos">Fabricado</span>';
   card.innerHTML = `
     ${baixoEstoque.length>0 ? `<div class="note-box warn"><span class="icon">⚠️</span><span>${baixoEstoque.length} produto(s) no estoque mínimo ou abaixo dele: ${baixoEstoque.map(f=>escapeHtml(f.nome)).join(', ')}.</span></div>` : ''}
+    ${vencimentoProximo.length>0 ? `<div class="note-box warn"><span class="icon">⏰</span><span>${vencimentoProximo.length} produto(s) perto do vencimento (ou já vencido): ${vencimentoProximo.map(f=>escapeHtml(f.nome)).join(', ')}.</span></div>` : ''}
     <div class="toolbar-row" id="fi_barraSelecao" style="display:${selecionados.size>0?'flex':'none'};align-items:center;justify-content:space-between;background:var(--info-bg);border-radius:10px;padding:8px 14px;margin-bottom:10px;">
       <span id="fi_contagemSelecao" class="small-muted">${selecionados.size} selecionado(s)</span>
       <div class="actions">
@@ -89,7 +93,7 @@ function renderListaFichas(){
         <th style="width:36px;"><input type="checkbox" id="fi_checkTodas" onchange="_fi_toggleSelecaoTodas(this)" title="Selecionar todos"></th>
         <th>Produto</th><th>Tipo</th><th>Código</th><th>Categoria</th>
         <th class="num">Preço de custo</th><th class="num">Preço de venda</th><th class="num">Lucro</th>
-        <th class="num">Estoque atual</th><th class="num">Estoque mínimo</th><th class="num">Estoque máximo</th>
+        <th class="num">Estoque atual</th><th class="num">Estoque mínimo</th><th class="num">Estoque máximo</th><th>Vencimento</th>
         <th></th><th></th>
       </tr></thead>
       <tbody>
@@ -100,6 +104,8 @@ function renderListaFichas(){
           const custoUnitario = f.tipoProduto==='revenda' ? f.precoCompra : c.custoVariavelUnitario;
           const lucro = Calc.lucroRevenda({precoCompra:custoUnitario, precoVenda:f.precoAtual});
           const cor = corCategoria(f.categoria);
+          const diasVenc = Calc.diasParaVencer(f.dataVencimento);
+          const vencPerto = diasVenc!=null && diasVenc<=15;
           return `
           <tr style="cursor:pointer;" onclick="App.navigate('fichas','${f.id}')">
             <td data-label="Selecionar" onclick="event.stopPropagation();"><input type="checkbox" class="fi-check-item" value="${f.id}" ${selecionados.has(f.id)?'checked':''} onchange="_fi_toggleSelecaoFicha('${f.id}', this.checked)"></td>
@@ -113,6 +119,7 @@ function renderListaFichas(){
             <td data-label="Estoque atual" class="num">${f.estoqueQtd!=null ? `${fmtNum(f.estoqueQtd,f.estoqueQtd%1?2:0)} ${estoqueBaixo?'<span class=\"badge badge-alerta\" title=\"No estoque mínimo ou abaixo\">baixo</span>':''}` : '<span class="small-muted">não controlado</span>'}</td>
             <td data-label="Estoque mínimo" class="num" style="background:var(--erro-bg);">${minimo!=null ? fmtNum(minimo, minimo%1?2:0) : '<span class="small-muted">—</span>'}</td>
             <td data-label="Estoque máximo" class="num" style="background:var(--ok-bg);">${f.estoqueMaximo!=null ? fmtNum(f.estoqueMaximo, f.estoqueMaximo%1?2:0) : '<span class="small-muted">—</span>'}</td>
+            <td data-label="Vencimento">${f.dataVencimento ? `${fmtData(f.dataVencimento+'T00:00:00')} ${vencPerto?`<span class="badge ${diasVenc<0?'badge-erro':'badge-alerta'}" title="Alerta de vencimento">${diasVenc<0?'vencido':'perto'}</span>`:''}` : '<span class="small-muted">—</span>'}</td>
             <td data-label="" style="text-align:right;" onclick="event.stopPropagation();"><button class="btn btn-secondary btn-sm" onclick="App.navigate('fichas','${f.id}')">Abrir</button></td>
             <td data-label="" style="text-align:right;" onclick="event.stopPropagation();"><button class="btn-icon" title="Excluir" onclick="excluirFicha('${f.id}')">🗑️</button></td>
           </tr>
@@ -228,6 +235,7 @@ function abrirFormNovaFicha(){
       <div class="field">
         <label>Unidade de venda</label>
         <input type="text" id="nf_unidade" placeholder="Ex: 1 unidade" value="1 unidade">
+        <span class="help">Como este produto é vendido (ex: "1 unidade", "300g", "porção") — não confundir com a unidade de compra dos insumos, usada só no cálculo do custo.</span>
       </div>
       <div class="field">
         <label>Tipo de produto</label>
@@ -251,16 +259,21 @@ function abrirFormNovaFicha(){
     </div>
     <div class="modal-actions">
       <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
-      <button class="btn btn-primary" onclick="salvarNovaFicha()">Criar e adicionar insumos</button>
+      <button class="btn btn-primary" id="nf_btnCriar" onclick="salvarNovaFicha()">Criar e adicionar insumos</button>
     </div>
   `;
   Modal.openCustom(html);
 }
-/** Mostra os campos de preço de compra/venda só quando o tipo é "revenda" — produto fabricado tem custo vindo da ficha técnica, não de um preço de compra. */
+/** Mostra os campos de preço de compra/venda só quando o tipo é "revenda" — produto fabricado tem custo vindo da ficha técnica, não de um preço de compra.
+ * Também troca o texto do botão principal: revenda não tem insumos para
+ * adicionar depois (pedido da análise de UX: o botão "Criar e adicionar
+ * insumos" confundia quem estava cadastrando um produto de revenda). */
 function _nfToggleCamposRevenda(){
   const tipo = document.getElementById('nf_tipoProduto').value;
   const box = document.getElementById('nf_camposRevenda');
   if(box) box.style.display = tipo==='revenda' ? '' : 'none';
+  const btn = document.getElementById('nf_btnCriar');
+  if(btn) btn.textContent = tipo==='revenda' ? 'Criar produto' : 'Criar e adicionar insumos';
 }
 function salvarNovaFicha(){
   const nome = txtInput('nf_nome');
@@ -350,12 +363,13 @@ function renderFichaDetalhe(root, id){
       `}
 
       <div class="card-header" style="margin-top:20px;"><h2 style="font-size:15px;">Custos adicionais do produto</h2></div>
-      ${ficha.tipoProduto==='revenda' ? `<p class="small-muted" style="margin-top:-4px;margin-bottom:10px;">Produto de revenda: só taxas e outros custos eventuais (o custo de compra já está em "Compra e venda").</p>` : ''}
+      ${ficha.tipoProduto==='revenda' ? `<p class="small-muted" style="margin-top:-4px;margin-bottom:10px;">Produto de revenda: só taxas específicas e outros custos eventuais (o custo de compra já está em "Compra e venda").</p>` : ''}
       <div class="form-grid cols-3">
         ${(ficha.tipoProduto==='revenda' ? ['taxas','outros'] : ['embalagem','frete','taxas','outros']).map(campo=>`
           <div class="field">
-            <label>${{embalagem:'Embalagem',frete:'Frete',taxas:'Taxas',outros:'Outros'}[campo]}</label>
+            <label>${{embalagem:'Embalagem',frete:'Frete',taxas:'Taxas específicas deste produto',outros:'Outros'}[campo]}</label>
             <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" value="${ficha.custosAdicionais[campo]||0}" onchange="atualizarCustoAdicional('${ficha.id}','${campo}',this.value)"></div>
+            ${campo==='taxas' ? `<span class="help">Valor em R$ só deste produto (ex: uma taxa extra de um marketplace). Diferente das taxas em % aplicadas a todos os produtos, cadastradas em "Taxas e Despesas".</span>` : ''}
           </div>
         `).join('')}
       </div>
@@ -382,6 +396,12 @@ function renderFichaDetalhe(root, id){
         ${baixo ? `<div class="note-box warn" style="margin-top:8px;"><span class="icon">⚠️</span><span>Estoque no mínimo ou abaixo dele${comprar!=null?` — sugestão: comprar ${fmtNum(comprar, comprar%1?2:0)} para chegar ao máximo`:''}.</span></div>` : ''}
         <p class="small-muted" style="margin-top:6px;">O estoque é descontado automaticamente a cada venda deste produto, e devolvido se a venda for excluída.</p>
       `;})()}
+      ${(()=>{
+        const diasVenc = Calc.diasParaVencer(ficha.dataVencimento);
+        if(diasVenc==null) return '';
+        const vencPerto = diasVenc<=15;
+        return `<div class="note-box ${vencPerto?'warn':''}" style="margin-top:8px;"><span class="icon">${vencPerto?'⏰':'ℹ️'}</span><span>Vencimento cadastrado: ${fmtData(ficha.dataVencimento+'T00:00:00')}${vencPerto?` — ${diasVenc<0?`vencido há ${Math.abs(diasVenc)} dia(s)`:(diasVenc===0?'vence hoje':`vence em ${diasVenc} dia(s)`)}`:''}.</span></div>`;
+      })()}
 
       <hr class="divider">
       <div class="actions" style="flex-wrap:wrap;">
@@ -459,7 +479,11 @@ function abrirEditarFicha(id){
         <label>Categoria</label>
         <select id="ef_categoria">${_opcoesCategoriaProdutoHtml(ficha.categoria)}</select>
       </div>
-      <div class="field"><label>Unidade de venda</label><input type="text" id="ef_unidade" value="${escapeHtml(ficha.unidadeVenda)}"></div>
+      <div class="field">
+        <label>Unidade de venda</label>
+        <input type="text" id="ef_unidade" value="${escapeHtml(ficha.unidadeVenda)}">
+        <span class="help">Como este produto é vendido (ex: "1 unidade", "300g", "porção") — não confundir com a unidade de compra dos insumos, usada só no cálculo do custo.</span>
+      </div>
       <div class="field">
         <label>Volume vendido por mês <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
         <input type="number" min="0" step="1" id="ef_volume" value="${ficha.volumeVendidoMensal??''}" placeholder="Ex: 120">
@@ -501,6 +525,11 @@ function abrirEditarFicha(id){
         <input type="number" min="0" step="0.01" id="ef_estoqueMaximo" value="${ficha.estoqueMaximo??''}" placeholder="Ex: 50">
         <span class="help">Usado para calcular quanto comprar quando o estoque estiver baixo.</span>
       </div>
+      <div class="field">
+        <label>Data de vencimento <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+        <input type="date" id="ef_dataVencimento" value="${ficha.dataVencimento||''}">
+        <span class="help">Avisa quando faltar 15 dias ou menos. Sem controle de lote: também dá pra atualizar registrando uma entrada em Movimentações.</span>
+      </div>
     </div>
     <div class="modal-actions">
       <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
@@ -532,6 +561,7 @@ function salvarEdicaoFicha(id){
     estoqueQtd: estoque==='' ? null : parseFloat(estoque),
     estoqueMinimo: estoqueMinimo==='' ? null : parseFloat(estoqueMinimo),
     estoqueMaximo: estoqueMaximo==='' ? null : parseFloat(estoqueMaximo),
+    dataVencimento: document.getElementById('ef_dataVencimento').value || null,
     precoCompra: precoCompra==='' ? null : parseFloat(precoCompra),
     precoAtual: precoVenda==='' ? null : parseFloat(precoVenda)
   });
@@ -549,7 +579,49 @@ function atualizarCustoAdicional(fichaId, campo, valor){
   App.rerender();
 }
 
-function abrirAdicionarInsumoFicha(fichaId){
+/**
+ * HTML da lista de insumos já adicionados a uma ficha técnica — mostrada no
+ * TOPO do modal "Adicionar insumo" (mesmo padrão de _htmlListaItensPreparo,
+ * em render-insumos.js). Pedido da análise de UX: dava para adicionar só um
+ * insumo por vez sem ver os que já tinham entrado, sem fechar o modal e
+ * reabrir a ficha — agora a lista some junto com o modal, sempre à vista.
+ */
+function _htmlListaItensFichaModal(fichaId){
+  const ficha = Store.getFicha(fichaId);
+  if(!ficha) return '';
+  const state = Store.get();
+  const insumosPorId = Object.fromEntries(state.insumos.map(i=>[i.id,i]));
+  const custo = Calc.calcularCustoFicha(ficha, insumosPorId);
+  if(custo.itens.length===0) return '<p class="small-muted">Nenhum insumo adicionado ainda.</p>';
+  return `
+    <div class="item-row header"><div>Insumo</div><div>Quantidade</div><div class="num">Custo</div><div></div><div></div></div>
+    ${custo.itens.map(({item, insumo, custo:c, erro, compativel})=>`
+      <div class="item-row">
+        <div>${insumo?escapeHtml(insumo.nome):'<span style="color:var(--erro)">Insumo removido</span>'}</div>
+        <div>${fmtNum(item.qtdUtilizada,3)} ${item.unidadeUso}</div>
+        <div class="num">${erro?'—':fmtBRL(c)}</div>
+        <div>${!compativel?'<span class="badge badge-alerta" title="Unidades incompatíveis, verifique">⚠ unidade</span>':''}</div>
+        <div style="text-align:right;"><button class="btn-icon" onclick="_aiRemoverItemModal('${fichaId}','${item.id}')">🗑️</button></div>
+      </div>
+    `).join('')}
+  `;
+}
+
+/**
+ * Modal "Adicionar insumo" — pedido da análise de UX: reaproveita aqui o
+ * mesmo comportamento já usado em Insumos > preparo (_piConfirmarAdicionar):
+ * em vez de fechar a cada insumo adicionado, o modal permanece aberto (já
+ * mostrando o item que acabou de entrar na lista do topo) para o usuário
+ * seguir adicionando vários insumos seguidos sem reabrir manualmente. Quem
+ * fecha de vez é o botão "Concluir" (ou o ×), que aí sim atualiza a tela por
+ * trás com App.rerender() — evita deixar a ficha técnica com dado
+ * desatualizado até a próxima navegação.
+ *
+ * preselectInsumoId (opcional): usado ao voltar de "+ Cadastrar novo
+ * insumo" (ver salvarInsumo em render-insumos.js), para já vir com o insumo
+ * recém-criado selecionado.
+ */
+function abrirAdicionarInsumoFicha(fichaId, preselectInsumoId){
   const state = Store.get();
   if(state.insumos.length===0){
     Modal.openCustom(`
@@ -560,16 +632,21 @@ function abrirAdicionarInsumoFicha(fichaId){
     `);
     return;
   }
+  const ficha = Store.getFicha(fichaId);
   const html = `
-    <button class="modal-close" onclick="Modal.closeCustom()">×</button>
-    <h3>Adicionar insumo</h3>
+    <button class="modal-close" onclick="Modal.closeCustom();App.rerender();">×</button>
+    <h3>Adicionar insumo${ficha?` — ${escapeHtml(ficha.nome)}`:''}</h3>
+    <p class="small-muted" style="margin-top:-6px;">Adicione quantos insumos precisar, um de cada vez — o modal continua aberto para o próximo. Quando terminar, clique em "Concluir".</p>
+    <div id="ai_listaAdicionados">${_htmlListaItensFichaModal(fichaId)}</div>
+    <div class="card-header" style="margin-top:14px;"><h2 style="font-size:13px;">Adicionar insumo</h2></div>
     <div class="form-grid single">
       <div class="field">
         <label>Insumo <span class="req">*</span></label>
         <input type="text" id="ai_busca" placeholder="Buscar insumo..." oninput="filtrarSelectInsumo()">
         <select id="ai_insumo" size="6" onchange="atualizarUnidadesUso()">
-          ${state.insumos.map(i=>`<option value="${i.id}" data-nome="${escapeHtml(i.nome.toLowerCase())}">${escapeHtml(i.nome)} — ${fmtBRL(Calc.custoPorUnidadeCompra(i))}/${i.unidadeCompra}</option>`).join('')}
+          ${state.insumos.map(i=>`<option value="${i.id}" data-nome="${escapeHtml(i.nome.toLowerCase())}" ${preselectInsumoId===i.id?'selected':''}>${escapeHtml(i.nome)} — ${fmtBRL(Calc.custoPorUnidadeCompra(i))}/${i.unidadeCompra}</option>`).join('')}
         </select>
+        <span class="help">Não encontrou o insumo? <a href="#" onclick="window._fichaAguardandoInsumo='${fichaId}';Modal.closeCustom();abrirFormInsumo();return false;">+ Cadastrar novo insumo</a></span>
       </div>
       <div class="field">
         <label>Quantidade utilizada na ficha <span class="req">*</span></label>
@@ -581,9 +658,9 @@ function abrirAdicionarInsumoFicha(fichaId){
       </div>
     </div>
     <div class="note-box" id="ai_preview">Selecione um insumo e informe a quantidade.</div>
+    <div class="actions" style="margin-top:8px;"><button class="btn btn-secondary btn-sm" onclick="confirmarAdicionarInsumo('${fichaId}')">+ Adicionar à lista</button></div>
     <div class="modal-actions">
-      <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
-      <button class="btn btn-primary" onclick="confirmarAdicionarInsumo('${fichaId}')">Adicionar</button>
+      <button class="btn btn-primary" onclick="Modal.closeCustom();App.rerender();">Concluir</button>
     </div>
   `;
   Modal.openCustom(html);
@@ -634,9 +711,19 @@ function confirmarAdicionarInsumo(fichaId){
   const unidadeUso = document.getElementById('ai_unidade').value;
   if(!insumoId || qtd<=0){ showToast('Selecione um insumo e informe uma quantidade maior que zero.', 'erro'); return; }
   Store.addItemFicha(fichaId, { insumoId, qtdUtilizada: qtd, unidadeUso });
-  Modal.closeCustom();
-  App.rerender();
   showToast('Insumo adicionado à ficha técnica.');
+  // Reabre o mesmo modal (já atualizado, com o item novo na lista do topo)
+  // em vez de fechar — ver comentário em abrirAdicionarInsumoFicha.
+  abrirAdicionarInsumoFicha(fichaId);
+}
+
+/** Remove um insumo de dentro do próprio modal "Adicionar insumo", sem
+ * fechá-lo (mesmo padrão de _piRemoverItem em render-insumos.js). Usado só
+ * pela lista mostrada dentro do modal — a lista da página de detalhe do
+ * produto continua usando removerItemFicha diretamente, abaixo. */
+function _aiRemoverItemModal(fichaId, itemId){
+  Store.removeItemFicha(fichaId, itemId);
+  abrirAdicionarInsumoFicha(fichaId);
 }
 
 function removerItemFicha(fichaId, itemId){

@@ -53,6 +53,9 @@ function renderPrecificacaoDetalhe(root, id){
   const insumosPorId = Object.fromEntries(state.insumos.map(i=>[i.id,i]));
   const custosFixosTotal = Calc.totalCustosFixos(state.custosFixos);
   const resultado = Calc.calcularPrecificacaoFicha(ficha, insumosPorId, state.taxas, custosFixosTotal);
+  // Ajuste 19, ponto 5 — indicação (provisória) de quanto do custo fixo
+  // cabe a este produto, rateado pelo volume vendido mensal.
+  const rateioFixo = Calc.custoFixoSugeridoPorUnidade(state.fichas, custosFixosTotal);
 
   root.innerHTML = `
     <div class="link-back" onclick="App.navigate('precificacao')">← Voltar para precificação</div>
@@ -72,8 +75,9 @@ function renderPrecificacaoDetalhe(root, id){
           <span class="help">Percentual sobre o custo estimado deste produto (custo dos insumos + custos adicionais).</span>
         </div>
         <div class="field">
-          <label>Quanto você cobra atualmente? <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+          <label>Preço de venda <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
           <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="pf_precoatual" value="${ficha.precoAtual??''}" onchange="atualizarPrecoAtualFicha('${ficha.id}', this.value)"></div>
+          <span class="help">É o mesmo campo "Preço de venda" da tela de Produtos — muda em um lugar, atualiza no outro.</span>
         </div>
       </div>
 
@@ -116,7 +120,19 @@ function renderPrecificacaoDetalhe(root, id){
             <div class="sub">${resultado.comparacaoPrecoAtual.diferencaPct>=0?'+':''}${fmtPct(resultado.comparacaoPrecoAtual.diferencaPct)} · lucro atual estimado ${fmtBRL(resultado.comparacaoPrecoAtual.lucroAtualEstimado)}</div>
           </div>
         </div>
-      ` : `<div class="note-box" style="margin-top:16px;"><span class="icon">ℹ️</span><span>Informe "quanto você cobra atualmente" para comparar com o preço sugerido.</span></div>`}
+      ` : `<div class="note-box" style="margin-top:16px;"><span class="icon">ℹ️</span><span>Informe o "Preço de venda" para comparar com o preço sugerido.</span></div>`}
+
+      <div class="card-header" style="margin-top:20px;"><h2 style="font-size:15px;">Custo fixo por produto <span class="badge badge-neutro" title="A FLYNOW ainda não validou uma metodologia oficial de rateio de custos fixos — este valor é só uma indicação, calculado à parte, e nunca altera o preço sugerido nem o Ponto de Equilíbrio acima.">⚠️ indicação provisória</span></h2></div>
+      ${!rateioFixo ? `<div class="note-box info"><span class="icon">ℹ️</span><span>Para ver quanto do seu custo fixo cabe a este produto, cadastre custos fixos (em Custos Fixos) e preencha "Volume vendido por mês" em pelo menos um produto (em "Editar dados do produto").</span></div>`
+        : (ficha.volumeVendidoMensal==null ? `<div class="note-box info"><span class="icon">ℹ️</span><span>Preencha "Volume vendido por mês" em "Editar dados do produto" para ver esta indicação para "${escapeHtml(ficha.nome)}" (${rateioFixo.produtosConsiderados} produto(s) já têm o volume preenchido).</span></div>`
+        : `
+      <div class="result-grid">
+        <div class="kpi-tile"><div class="lbl">Custo fixo sugerido por unidade</div><div class="val">${fmtBRL(rateioFixo.taxaPorUnidade)}</div><div class="sub">mesmo valor para todo produto com volume informado</div></div>
+        <div class="kpi-tile"><div class="lbl">Custo total por unidade (com o fixo)</div><div class="val">${fmtBRL(resultado.custoTotalUnitario + rateioFixo.taxaPorUnidade)}</div></div>
+        <div class="kpi-tile ${(resultado.lucroUnit - rateioFixo.taxaPorUnidade)<0?'warn':''}"><div class="lbl">Lucro por unidade (com o fixo)</div><div class="val">${fmtBRL(resultado.lucroUnit - rateioFixo.taxaPorUnidade)}</div></div>
+      </div>
+      <p class="small-muted" style="margin-top:6px;">Rateio proporcional ao volume: o custo fixo total (${fmtBRL(custosFixosTotal)}) dividido pela soma do volume vendido mensal de todos os produtos com esse dado preenchido (${fmtNum(rateioFixo.somaVolumes, rateioFixo.somaVolumes%1?2:0)} unidades/mês) — cada unidade vendida, de qualquer produto, absorve a mesma fatia. Não muda o preço sugerido nem o cálculo do Ponto de Equilíbrio.</p>
+      `)}
 
       <div class="card-header" style="margin-top:20px;"><h2 style="font-size:15px;">Análise FLYNOW</h2></div>
       ${Analise.analisarFicha(ficha, resultado).map(f=>`<div class="sentence-box">${escapeHtml(f)}</div>`).join('')}

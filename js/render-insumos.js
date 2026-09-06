@@ -60,17 +60,23 @@ function renderListaInsumos(){
     .sort((a,b)=>a.nome.localeCompare(b.nome, 'pt-BR', {sensitivity:'base'}));
 
   const baixoEstoque = Calc.insumosComEstoqueBaixo(state.insumos);
+  // Ajuste 19, ponto 3 — "alerta quando tiver com 15 dias próximo do
+  // vencimento" (mesmo princípio já usado acima para estoque baixo).
+  const vencimentoProximo = Calc.insumosComVencimentoProximo(state.insumos);
   card.innerHTML = `
     ${baixoEstoque.length>0 ? `<div class="note-box warn"><span class="icon">⚠️</span><span>${baixoEstoque.length} insumo(s) no estoque mínimo ou abaixo dele: ${baixoEstoque.map(i=>escapeHtml(i.nome)).join(', ')}.</span></div>` : ''}
+    ${vencimentoProximo.length>0 ? `<div class="note-box warn"><span class="icon">⏰</span><span>${vencimentoProximo.length} insumo(s) perto do vencimento (ou já vencido): ${vencimentoProximo.map(i=>escapeHtml(i.nome)).join(', ')}.</span></div>` : ''}
     ${insumosOrdenados.length===0 ? `<p class="small-muted">Nenhum insumo encontrado para "${escapeHtml(window._buscaInsumos)}".</p>` : `
     <table class="data-table">
-      <thead><tr><th>Nome</th><th>Categoria</th><th>Compra</th><th class="num">Custo unitário</th><th class="num">Estoque</th><th>Fornecedor</th><th></th></tr></thead>
+      <thead><tr><th>Nome</th><th>Categoria</th><th>Compra</th><th class="num">Custo unitário</th><th class="num">Estoque</th><th>Vencimento</th><th>Fornecedor</th><th></th></tr></thead>
       <tbody>
         ${insumosOrdenados.map(i=>{
           const custo = Calc.custoPorUnidadeCompra(i);
           const emUso = state.fichas.some(f=>f.itens.some(it=>it.insumoId===i.id));
           const estoqueBaixo = i.estoqueQtd!=null && i.estoqueMinimo!=null && i.estoqueQtd<=i.estoqueMinimo;
           const ehPreparado = i.tipoOrigem==='preparado';
+          const diasVenc = Calc.diasParaVencer(i.dataVencimento);
+          const vencPerto = diasVenc!=null && diasVenc<=15;
           return `
           <tr>
             <td data-label="Nome"><b>${escapeHtml(i.nome)}</b> ${ehPreparado?'<span class="badge badge-neutro" title="Preparo interno — receita própria feita por vocês, não é comprado pronto">🔁 Preparado</span>':''}</td>
@@ -78,6 +84,7 @@ function renderListaInsumos(){
             <td data-label="Compra">${ehPreparado ? `rende ${fmtNum(i.qtdComprada,3)} ${i.unidadeCompra}` : `${fmtNum(i.qtdComprada,3)} ${i.unidadeCompra} por ${fmtBRL(i.valorPago)}`}</td>
             <td data-label="Custo unitário" class="num"><b>${fmtBRL(custo)}</b> /${i.unidadeCompra}</td>
             <td data-label="Estoque" class="num">${i.estoqueQtd!=null ? `${fmtNum(i.estoqueQtd,i.estoqueQtd%1?2:0)} ${estoqueBaixo?'<span class=\"badge badge-alerta\" title=\"No estoque mínimo ou abaixo\">baixo</span>':''}` : '<span class="small-muted">não controlado</span>'}</td>
+            <td data-label="Vencimento">${i.dataVencimento ? `${fmtData(i.dataVencimento+'T00:00:00')} ${vencPerto?`<span class="badge ${diasVenc<0?'badge-erro':'badge-alerta'}" title="Alerta de vencimento">${diasVenc<0?'vencido':'perto'}</span>`:''}` : '<span class="small-muted">—</span>'}</td>
             <td data-label="Fornecedor">${ehPreparado ? '<span class="small-muted">—</span>' : (escapeHtml(i.fornecedor)||'—')}</td>
             <td data-label="Ações" style="text-align:right;white-space:nowrap;">
               <button class="btn-icon" title="Histórico de preços" onclick="abrirHistoricoInsumo('${i.id}')">📈</button>
@@ -98,6 +105,15 @@ function abrirFormInsumo(id){
   const insumo = id ? Store.getInsumo(id) : null;
   const ehPreparado = insumo ? insumo.tipoOrigem==='preparado' : null; // null = ainda não escolhido (novo insumo)
   const state = Store.get();
+  // Ajuste de UX (Produtos > Adicionar insumo > "+ Cadastrar novo insumo"):
+  // se chegamos aqui com essa flag marcada, é porque o usuário estava no
+  // meio do cadastro de uma ficha técnica e precisou cadastrar um insumo
+  // novo sem perder o lugar. Só vale para um insumo NOVO (id vazio) — ao
+  // cancelar ou fechar este modal, a flag precisa ser limpa também, senão
+  // um cadastro de insumo futuro e sem relação nenhuma acabaria voltando
+  // para essa ficha por engano.
+  const fichaAguardando = (!insumo && window._fichaAguardandoInsumo) ? window._fichaAguardandoInsumo : null;
+  const fecharModalJs = fichaAguardando ? "window._fichaAguardandoInsumo=null;Modal.closeCustom();" : "Modal.closeCustom();";
   // Ingredientes que NÃO podem ser escolhidos na receita deste preparo: o
   // próprio insumo (não pode se referenciar) e qualquer outro preparado que
   // já usa este insumo como ingrediente direto (evita criar um ciclo de 1
@@ -109,8 +125,9 @@ function abrirFormInsumo(id){
   const ingredientesDisponiveis = state.insumos.filter(i=>!idsExcluidosPreparo.has(i.id));
 
   const html = `
-    <button class="modal-close" onclick="Modal.closeCustom()">×</button>
+    <button class="modal-close" onclick="${fecharModalJs}">×</button>
     <h3>${insumo ? 'Editar insumo' : 'Novo insumo'}</h3>
+    ${fichaAguardando ? `<div class="note-box info"><span class="icon">ℹ️</span><span>Depois de salvar, você volta direto para o produto de onde saiu, com este insumo já selecionado.</span></div>` : ''}
     <p class="small-muted">Informe quanto você comprou e quanto pagou. O sistema calcula o custo por unidade automaticamente.</p>
     <div class="form-grid">
       ${insumo ? `
@@ -179,6 +196,11 @@ function abrirFormInsumo(id){
         <label>Estoque máximo</label>
         <input type="number" min="0" step="0.001" id="fi_estoqueMaximo" value="${insumo&&insumo.estoqueMaximo!=null?insumo.estoqueMaximo:''}" placeholder="Ex: 50">
       </div>
+      <div class="field">
+        <label>Data de vencimento <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+        <input type="date" id="fi_dataVencimento" value="${insumo&&insumo.dataVencimento?insumo.dataVencimento:''}">
+        <span class="help">Avisa quando faltar 15 dias ou menos. Sem controle de lote: também dá pra atualizar registrando uma entrada em Movimentações.</span>
+      </div>
     </div>
     <div class="note-box" id="fi_preview" style="margin-top:6px;">Preencha quantidade e valor para ver o custo calculado.</div>
     ${insumo && ehPreparado ? `
@@ -212,7 +234,7 @@ function abrirFormInsumo(id){
     ` : ''}
     ${!insumo ? `<div class="note-box info" id="fi_novoPreparadoNota" style="margin-top:6px;display:none;">Depois de salvar, esta mesma tela reabre para você adicionar os ingredientes da receita.</div>` : ''}
     <div class="modal-actions">
-      <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
+      <button class="btn btn-secondary" onclick="${fecharModalJs}">Cancelar</button>
       <button class="btn btn-primary" onclick="salvarInsumo(${insumo?`'${insumo.id}'`:'null'})">Salvar insumo</button>
     </div>
   `;
@@ -376,7 +398,8 @@ function salvarInsumo(id){
     observacoes: txtInput('fi_obs'),
     estoqueQtd: estoqueQtd==='' ? null : parseFloat(estoqueQtd),
     estoqueMinimo: estoqueMinimo==='' ? null : parseFloat(estoqueMinimo),
-    estoqueMaximo: estoqueMaximo==='' ? null : parseFloat(estoqueMaximo)
+    estoqueMaximo: estoqueMaximo==='' ? null : parseFloat(estoqueMaximo),
+    dataVencimento: document.getElementById('fi_dataVencimento').value || null
   };
   // Fornecedor/valor pago/data da compra só existem para "comprado" — num
   // preparado eles não fazem sentido (valorPago é sempre calculado a partir
@@ -401,9 +424,19 @@ function salvarInsumo(id){
     if(ehPreparado){
       // Preparo novo: reabre o mesmo modal, já no novo insumo, para o
       // usuário adicionar os ingredientes da receita sem precisar reabrir
-      // manualmente pela lista.
+      // manualmente pela lista. Fora do escopo (por ora) voltar direto para
+      // a ficha técnica neste caso — o foco passa a ser montar a receita do
+      // preparo, então a flag é limpa em vez de usada.
+      window._fichaAguardandoInsumo = null;
       showToast('Insumo cadastrado. Agora adicione os ingredientes da receita.');
       abrirFormInsumo(novo.id);
+    } else if(window._fichaAguardandoInsumo){
+      // Veio do botão "+ Cadastrar novo insumo" dentro de Produtos >
+      // Adicionar insumo — volta para lá com este insumo já selecionado.
+      const fichaId = window._fichaAguardandoInsumo;
+      window._fichaAguardandoInsumo = null;
+      showToast('Insumo cadastrado.');
+      abrirAdicionarInsumoFicha(fichaId, novo.id);
     } else {
       showToast('Insumo cadastrado.');
       Modal.closeCustom();

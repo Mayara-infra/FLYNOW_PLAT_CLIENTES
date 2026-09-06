@@ -108,14 +108,14 @@ const path = require('path');
   check('Ficha de revenda mostra a mensagem de que não usa insumos', /não usam insumos/i.test(textoRevenda));
   check('Ficha de revenda NÃO tem o botão de adicionar insumo', await page.evaluate(() => !document.querySelector('button[onclick*="abrirAdicionarInsumoFicha"]')));
   const camposCustoRevenda = await page.evaluate(() => [...document.querySelectorAll('.form-grid.cols-3 .field label')].map(l=>l.textContent));
-  check('Custos adicionais da revenda mostram só Taxas e Outros (sem Embalagem/Frete)', JSON.stringify(camposCustoRevenda)===JSON.stringify(['Taxas','Outros']));
+  check('Custos adicionais da revenda mostram só Taxas e Outros (sem Embalagem/Frete)', JSON.stringify(camposCustoRevenda)===JSON.stringify(['Taxas específicas deste produto','Outros']));
 
   await page.evaluate(() => { location.hash = '#/fichas/ficha-espetinho'; });
   await page.waitForTimeout(200);
   let textoFabricado = await page.locator('#viewRoot').innerText();
   check('Ficha fabricada continua mostrando a seção de Insumos normalmente', /Insumos deste produto/i.test(textoFabricado) && !/não usam insumos/i.test(textoFabricado));
   const camposCustoFabricado = await page.evaluate(() => [...document.querySelectorAll('.form-grid.cols-3 .field label')].map(l=>l.textContent));
-  check('Custos adicionais do fabricado continuam com os 4 campos', JSON.stringify(camposCustoFabricado)===JSON.stringify(['Embalagem','Frete','Taxas','Outros']));
+  check('Custos adicionais do fabricado continuam com os 4 campos', JSON.stringify(camposCustoFabricado)===JSON.stringify(['Embalagem','Frete','Taxas específicas deste produto','Outros']));
 
   /* ============ (3) Filtro por tipo na lista de Produtos ============ */
   await page.evaluate(() => { location.hash = '#/fichas'; });
