@@ -112,8 +112,13 @@ function abrirFormInsumo(id){
   // cancelar ou fechar este modal, a flag precisa ser limpa também, senão
   // um cadastro de insumo futuro e sem relação nenhuma acabaria voltando
   // para essa ficha por engano.
-  const fichaAguardando = (!insumo && window._fichaAguardandoInsumo) ? window._fichaAguardandoInsumo : null;
-  const fecharModalJs = fichaAguardando ? "window._fichaAguardandoInsumo=null;Modal.closeCustom();" : "Modal.closeCustom();";
+  // Ajuste de metodologia (Precificação de Serviços — ver sql/020): o mesmo
+  // atalho "+ Cadastrar novo insumo" agora também é usado a partir de
+  // Serviços, com uma flag irmã (_servicoAguardandoInsumo) — nunca as duas
+  // marcadas ao mesmo tempo, mas checamos as duas por segurança.
+  const fichaAguardando = (!insumo && (window._fichaAguardandoInsumo || window._servicoAguardandoInsumo))
+    ? (window._fichaAguardandoInsumo || window._servicoAguardandoInsumo) : null;
+  const fecharModalJs = fichaAguardando ? "window._fichaAguardandoInsumo=null;window._servicoAguardandoInsumo=null;Modal.closeCustom();" : "Modal.closeCustom();";
   // Ingredientes que NÃO podem ser escolhidos na receita deste preparo: o
   // próprio insumo (não pode se referenciar) e qualquer outro preparado que
   // já usa este insumo como ingrediente direto (evita criar um ciclo de 1
@@ -127,7 +132,7 @@ function abrirFormInsumo(id){
   const html = `
     <button class="modal-close" onclick="${fecharModalJs}">×</button>
     <h3>${insumo ? 'Editar insumo' : 'Novo insumo'}</h3>
-    ${fichaAguardando ? `<div class="note-box info"><span class="icon">ℹ️</span><span>Depois de salvar, você volta direto para o produto de onde saiu, com este insumo já selecionado.</span></div>` : ''}
+    ${fichaAguardando ? `<div class="note-box info"><span class="icon">ℹ️</span><span>Depois de salvar, você volta direto para ${window._servicoAguardandoInsumo ? 'o serviço' : 'o produto'} de onde saiu, com este insumo já selecionado.</span></div>` : ''}
     <p class="small-muted">Informe quanto você comprou e quanto pagou. O sistema calcula o custo por unidade automaticamente.</p>
     <div class="form-grid">
       ${insumo ? `
@@ -425,18 +430,22 @@ function salvarInsumo(id){
       // Preparo novo: reabre o mesmo modal, já no novo insumo, para o
       // usuário adicionar os ingredientes da receita sem precisar reabrir
       // manualmente pela lista. Fora do escopo (por ora) voltar direto para
-      // a ficha técnica neste caso — o foco passa a ser montar a receita do
-      // preparo, então a flag é limpa em vez de usada.
+      // a ficha técnica/serviço neste caso — o foco passa a ser montar a
+      // receita do preparo, então as flags são limpas em vez de usadas.
       window._fichaAguardandoInsumo = null;
+      window._servicoAguardandoInsumo = null;
       showToast('Insumo cadastrado. Agora adicione os ingredientes da receita.');
       abrirFormInsumo(novo.id);
-    } else if(window._fichaAguardandoInsumo){
-      // Veio do botão "+ Cadastrar novo insumo" dentro de Produtos >
-      // Adicionar insumo — volta para lá com este insumo já selecionado.
-      const fichaId = window._fichaAguardandoInsumo;
+    } else if(window._fichaAguardandoInsumo || window._servicoAguardandoInsumo){
+      // Veio do botão "+ Cadastrar novo insumo" dentro de Produtos ou
+      // Serviços > Adicionar insumo — volta para lá com este insumo já
+      // selecionado (ver _tipoInsumoConfig em render-fichas.js).
+      const tipo = window._servicoAguardandoInsumo ? 'servico' : 'ficha';
+      const itemId = window._fichaAguardandoInsumo || window._servicoAguardandoInsumo;
       window._fichaAguardandoInsumo = null;
+      window._servicoAguardandoInsumo = null;
       showToast('Insumo cadastrado.');
-      abrirAdicionarInsumoFicha(fichaId, novo.id);
+      abrirAdicionarInsumoFicha(itemId, novo.id, tipo);
     } else {
       showToast('Insumo cadastrado.');
       Modal.closeCustom();

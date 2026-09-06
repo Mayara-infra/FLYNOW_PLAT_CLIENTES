@@ -23,7 +23,7 @@ function renderSimulador(root, fichaId){
   const ficha = Store.getFicha(fichaId);
   const insumosPorId = Object.fromEntries(state.insumos.map(i=>[i.id,i]));
   const custosFixosTotal = Calc.totalCustosFixos(state.custosFixos);
-  const resultado = Calc.calcularPrecificacaoFicha(ficha, insumosPorId, state.taxas, custosFixosTotal);
+  const resultado = Calc.calcularPrecificacaoFicha(ficha, insumosPorId, state.taxas, custosFixosTotal, state.fichas);
 
   if(resultado.erro){
     root.innerHTML = `

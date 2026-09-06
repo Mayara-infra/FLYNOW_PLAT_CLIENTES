@@ -108,7 +108,7 @@ function abrirFormVenda(){
 function _precoSugeridoOuAtual(ficha){
   const state = Store.get();
   const insumosPorId = Object.fromEntries(state.insumos.map(i=>[i.id,i]));
-  const r = Calc.calcularPrecificacaoFicha(ficha, insumosPorId, state.taxas, Calc.totalCustosFixos(state.custosFixos));
+  const r = Calc.calcularPrecificacaoFicha(ficha, insumosPorId, state.taxas, Calc.totalCustosFixos(state.custosFixos), state.fichas);
   if(!r.erro) return Calc.arredonda(r.preco);
   return ficha.precoAtual || 0;
 }

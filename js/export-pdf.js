@@ -8,7 +8,7 @@ function gerarPDFRelatorio(fichaId){
     const state = Store.get();
     const insumosPorId = Object.fromEntries(state.insumos.map(i=>[i.id,i]));
     const custosFixosTotal = Calc.totalCustosFixos(state.custosFixos);
-    const resultado = Calc.calcularPrecificacaoFicha(ficha, insumosPorId, state.taxas, custosFixosTotal);
+    const resultado = Calc.calcularPrecificacaoFicha(ficha, insumosPorId, state.taxas, custosFixosTotal, state.fichas);
 
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({unit:'pt', format:'a4'});

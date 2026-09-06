@@ -170,10 +170,10 @@ const TITULOS = {
   'movimentacoes-estoque':['Movimentações do Estoque','Histórico de entradas, saídas, ajustes e transferências de estoque'],
   'controle-estoque':['Controle de Estoque','Quantidade atual, status e custo do estoque parado de cada produto/insumo'],
   'lista-compras':['Lista de Compras','O que comprar e quanto, para voltar ao estoque máximo de cada item'],
-  'servicos':['Serviços','Cadastre serviços vendidos — sem insumo, sem estoque'],
+  'servicos':['Serviços','Cadastre serviços vendidos — pode usar insumos e ter preço sugerido próprio, sem controle de estoque'],
   'custos-fixos':['Custos Fixos','Seus custos mensais que não variam com o volume de vendas'],
   'taxas':['Taxas e Despesas','Impostos, taxas de cartão, delivery, comissões e marketplace'],
-  'precificacao':['Precificação','Custo, margem e preço sugerido de cada produto'],
+  'precificacao':['Precificação','Custo, margem e preço sugerido de cada produto ou serviço'],
   'simulador':['Simulador','Simule cenários de preço, margem e quantidade'],
   'analise':['Análise Gerencial de Produtos','Comparação entre produtos e alertas inteligentes'],
   'relatorios':['Relatórios','Relatório profissional pronto para exportar'],
@@ -342,7 +342,7 @@ const App = {
         case 'movimentacoes-estoque': renderMovimentacoesEstoque(root); break;
         case 'controle-estoque': renderControleEstoque(root); break;
         case 'lista-compras': renderListaCompras(root); break;
-        case 'servicos': renderServicos(root); break;
+        case 'servicos': param ? renderServicoDetalhe(root, param) : renderServicos(root); break;
         case 'custos-fixos': renderCustosFixos(root); break;
         case 'taxas': renderTaxas(root); break;
         case 'precificacao': param ? renderPrecificacaoDetalhe(root, param) : renderPrecificacao(root); break;
@@ -481,7 +481,27 @@ function obterPrecificacoesTodasFichas(){
   const custosFixosTotal = Calc.totalCustosFixos(state.custosFixos);
   return state.fichas.map(ficha=>({
     ficha,
-    resultado: Calc.calcularPrecificacaoFicha(ficha, insumosPorId, state.taxas, custosFixosTotal)
+    resultado: Calc.calcularPrecificacaoFicha(ficha, insumosPorId, state.taxas, custosFixosTotal, state.fichas)
+  }));
+}
+
+/**
+ * Mesmo papel de obterPrecificacoesTodasFichas, mas para Serviços (ajuste de
+ * metodologia — Precificação de Serviços, ver sql/020). Fica separada (não
+ * misturada na função acima) de propósito: Dashboard, Análise, Alertas e
+ * Excel completo já esperam `{ficha, resultado}` só de produtos — misturar
+ * serviços ali exigiria adaptar cada uma dessas telas, fora do escopo deste
+ * ajuste (que pediu só a precificação de serviços em si). Por ora, só a
+ * tela de Precificação usa isto (ver render-precificacao.js).
+ */
+function obterPrecificacoesTodosServicos(){
+  const state = Store.get();
+  const insumosPorId = {};
+  state.insumos.forEach(i=>{ insumosPorId[i.id] = i; });
+  const custosFixosTotal = Calc.totalCustosFixos(state.custosFixos);
+  return state.servicos.map(servico=>({
+    servico,
+    resultado: Calc.calcularPrecificacaoServico(servico, insumosPorId, state.taxas, custosFixosTotal, state.servicos)
   }));
 }
 

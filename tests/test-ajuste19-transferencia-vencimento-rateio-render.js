@@ -234,17 +234,21 @@ const path = require('path');
   check('A mesma entrada também soma a quantidade no estoque, como sempre', fichaAtualizada.estoqueQtd === 5);
 
   /* ============================================================
-     PONTO 5 — Rateio de custo fixo por volume (indicação provisória)
+     PONTO 5 — Rateio de custo fixo por volume, agora embutido
+     automaticamente no cálculo (ajuste de metodologia, ver sql/020) — o
+     rateio é um número GLOBAL (custo fixo total / soma do volume de
+     TODOS os produtos com volume preenchido), então se aplica também a
+     um produto que não tem o próprio volume preenchido.
      ============================================================ */
   await page.evaluate(() => { location.hash = '#/precificacao/ficha-sem-volume'; });
   await page.waitForTimeout(150);
   const textoSemVolume = await page.locator('.card').first().innerText();
-  check('Produto SEM volume vendido mensal mostra aviso pedindo pra preencher o volume', /preencha.*volume vendido/i.test(textoSemVolume));
+  check('Produto SEM volume vendido mensal ainda recebe o rateio automático (calculado com base nos outros produtos)', /Autom[aá]tico/i.test(textoSemVolume) && /2,00/.test(textoSemVolume));
 
   await page.evaluate(() => { location.hash = '#/precificacao/ficha-perto'; });
   await page.waitForTimeout(150);
   const textoComVolume = await page.locator('.card').first().innerText();
-  check('Produto COM volume mostra o título "indicação provisória"', /indicação provisória/i.test(textoComVolume));
+  check('Produto COM volume mostra o campo "Custo fixo rateado" com o valor automático', /Custo fixo rateado/i.test(textoComVolume));
   // Custo fixo total = 800+200=1000; soma de volumes = 100 (ficha-perto) + 400 (ficha-longe) = 500; taxa = 2,00.
   check('Card mostra a taxa de custo fixo por unidade calculada certa (R$ 2,00)', /2,00/.test(textoComVolume));
 

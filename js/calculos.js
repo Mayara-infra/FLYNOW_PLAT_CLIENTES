@@ -129,34 +129,48 @@ const Calc = {
   },
 
   /* ---------------------------------------------------------------
-     PRECIFICAÇÃO — FÓRMULA PROVISÓRIA (⚠️ substituir quando a FLYNOW
-     validar a metodologia oficial). Está isolada nesta única função.
+     PRECIFICAÇÃO — metodologia oficial FLYNOW ("O que forma um
+     preço?" / "Precificação de Serviços/Produtos"), incorporada no
+     Ajuste de metodologia (ver sql/020): o custo-base aqui já pode vir
+     com o custo fixo rateado embutido (decisão da usuária — antes era
+     só uma indicação separada), e o preço com margem passa por um
+     ajuste final de posicionamento (%, livre, pode ser negativo).
 
      Ajuste pedido pela usuária (ponto 4 da lista de ajustes pós-Etapa
-     7): "a margem de lucro desejada deve ser em cima do custo
-     estimado". Antes a margem incidia sobre o PREÇO DE VENDA (fórmula
-     de margem "de trás para frente"); agora incide sobre o CUSTO
-     VARIÁVEL (uma espécie de markup, embora a usuária continue
-     chamando de "margem"). Os percentuais (impostos/taxas/comissões)
+     7, mantido): "a margem de lucro desejada deve ser em cima do
+     custo estimado" — incide sobre o CUSTO (uma espécie de markup,
+     embora a usuária continue chamando de "margem"), não sobre o
+     preço de venda. Os percentuais (impostos/taxas/comissões)
      continuam incidindo sobre o preço de venda final, embutidos por
      divisão — é assim que eles ficam garantidos no preço, mesmo sendo
-     cobrados "por fora" do custo.
+     cobrados "por fora" do custo. Por fim, o posicionamento (%) ajusta
+     o preço já com margem e percentuais embutidos.
 
-         Preço sugerido = Custo variável unitário × (1 + margem desejada %)
-                           ──────────────────────────────────────────────────
-                                    1 − percentuais %
+         Preço com margem = Custo base unitário × (1 + margem desejada %)
+                             ──────────────────────────────────────────────
+                                      1 − percentuais %
+
+         Preço final = Preço com margem × (1 + posicionamento %)
+
+     "Custo base unitário" (parâmetro custoVariavelUnitario, nome
+     mantido por compatibilidade) pode ser só o custo variável (caso de
+     uso genérico, ex: tests/simulador) ou já vir somado ao custo fixo
+     rateado — quem decide isso é quem chama esta função
+     (calcularPrecificacaoFicha/calcularPrecificacaoServico).
   --------------------------------------------------------------- */
-  calcularPrecoSugerido({custoVariavelUnitario, margemDesejadaPct, percentuaisSobrePrecoPct}){
+  calcularPrecoSugerido({custoVariavelUnitario, margemDesejadaPct, percentuaisSobrePrecoPct, posicionamentoPct}){
     const m = (Number(margemDesejadaPct)||0) / 100;
     const p = (Number(percentuaisSobrePrecoPct)||0) / 100;
+    const pos = (Number(posicionamentoPct)||0) / 100;
     if(p >= 1){
-      return { erro:true, mensagem:'A soma dos percentuais informados (impostos, taxas, comissões) é igual ou maior que 100%. Não é possível calcular um preço válido com esta fórmula provisória — reduza os percentuais.' };
+      return { erro:true, mensagem:'A soma dos percentuais informados (impostos, taxas, comissões) é igual ou maior que 100%. Não é possível calcular um preço válido com esta fórmula — reduza os percentuais.' };
     }
     if(custoVariavelUnitario <= 0){
-      return { erro:true, mensagem:'Este produto ainda não tem custo (adicione insumos na ficha técnica) ou o custo está zerado.' };
+      return { erro:true, mensagem:'Este item ainda não tem custo (adicione insumos, tempo ou outros custos) ou o custo está zerado.' };
     }
     const precoAntesPercentuais = custoVariavelUnitario * (1 + m);
-    return { erro:false, preco: precoAntesPercentuais / (1 - p) };
+    const precoComMargem = precoAntesPercentuais / (1 - p);
+    return { erro:false, preco: precoComMargem * (1 + pos), precoComMargem };
   },
 
   /** Soma dos percentuais de taxas/despesas cadastrados (impostos, cartão, delivery, comissão...). */
@@ -169,30 +183,58 @@ const Calc = {
    * sugerido, lucro, margem de contribuição e ponto de equilíbrio.
    * Função "de mais alto nível" que orquestra as funções acima — é a
    * que as telas devem chamar.
+   *
+   * Ajuste de metodologia (ver sql/020) — antes o custo fixo rateado era
+   * só uma INDICAÇÃO separada (nunca entrava na fórmula); agora entra
+   * automaticamente no custo-base da margem (editável por produto via
+   * ficha.custoFixoRateado; null = usa o rateio automático, mesma conta
+   * de custoFixoSugeridoPorUnidade). Por isso o 5º parâmetro
+   * `todasFichas` — necessário para o rateio automático (ele soma o
+   * volume vendido mensal de TODOS os produtos, não só deste). O
+   * posicionamento (ficha.posicionamentoPct) ajusta o preço já com
+   * margem, por cima.
+   *
+   * "Margem de contribuição" (usada no Ponto de Equilíbrio) continua
+   * definida do jeito contábil padrão — preço menos CUSTO VARIÁVEL
+   * (sem o fixo rateado) menos percentuais — de propósito: o Ponto de
+   * Equilíbrio já divide o custo fixo TOTAL por essa margem; se ela
+   * também descontasse o rateio por unidade, o custo fixo seria
+   * contado em dobro.
    */
-  calcularPrecificacaoFicha(ficha, insumosPorId, taxas, custosFixosMensaisTotal){
+  calcularPrecificacaoFicha(ficha, insumosPorId, taxas, custosFixosMensaisTotal, todasFichas){
     const custoFicha = this.calcularCustoFicha(ficha, insumosPorId);
     const percentuaisSoma = this.somaPercentuaisTaxas(taxas);
+
+    const rateioAutomatico = this.custoFixoSugeridoPorUnidade(todasFichas || [], custosFixosMensaisTotal);
+    const custoFixoRateadoAutomatico = rateioAutomatico ? rateioAutomatico.taxaPorUnidade : 0;
+    const custoFixoRateadoEfetivo = (ficha.custoFixoRateado!=null) ? Number(ficha.custoFixoRateado) : custoFixoRateadoAutomatico;
+    const custoBaseParaMargem = custoFicha.custoVariavelUnitario + custoFixoRateadoEfetivo;
+
     const resultadoPreco = this.calcularPrecoSugerido({
-      custoVariavelUnitario: custoFicha.custoVariavelUnitario,
+      custoVariavelUnitario: custoBaseParaMargem,
       margemDesejadaPct: ficha.margemDesejadaPct,
-      percentuaisSobrePrecoPct: percentuaisSoma
+      percentuaisSobrePrecoPct: percentuaisSoma,
+      posicionamentoPct: ficha.posicionamentoPct
     });
 
     if(resultadoPreco.erro){
-      return { ...custoFicha, percentuaisSoma, erro:true, mensagem: resultadoPreco.mensagem };
+      return { ...custoFicha, percentuaisSoma, custoFixoRateadoEfetivo, custoFixoRateadoAutomatico, custoBaseParaMargem, erro:true, mensagem: resultadoPreco.mensagem };
     }
 
     const preco = resultadoPreco.preco;
     const valorPercentuaisRS = preco * (percentuaisSoma/100);
-    const custoTotalUnitario = custoFicha.custoVariavelUnitario + valorPercentuaisRS;
+    // custoTotalUnitario/lucroUnit/margemPct passam a refletir o custo-base
+    // COM o fixo rateado embutido (ajuste de metodologia) — antes só
+    // consideravam o custo variável.
+    const custoTotalUnitario = custoBaseParaMargem + valorPercentuaisRS;
     const lucroUnit = preco - custoTotalUnitario;
     const margemContribuicaoUnit = preco - custoFicha.custoVariavelUnitario - valorPercentuaisRS;
-    // Ajuste pós-7.2 — "margem" sempre em cima do custo (variável) do produto,
-    // nunca sobre o preço de venda. Calculada aqui uma única vez para todas as
-    // telas (Precificação, Análise, Dashboard, Excel) usarem o mesmo número em
-    // vez de recalcular (e possivelmente divergir) cada uma por conta própria.
-    const margemPct = custoFicha.custoVariavelUnitario>0 ? (lucroUnit/custoFicha.custoVariavelUnitario)*100 : 0;
+    // Ajuste pós-7.2 — "margem" sempre em cima do custo do produto (agora com
+    // o fixo rateado embutido), nunca sobre o preço de venda. Calculada aqui
+    // uma única vez para todas as telas (Precificação, Análise, Dashboard,
+    // Excel) usarem o mesmo número em vez de recalcular (e possivelmente
+    // divergir) cada uma por conta própria.
+    const margemPct = custoBaseParaMargem>0 ? (lucroUnit/custoBaseParaMargem)*100 : 0;
 
     let pontoEquilibrioUnidades = null, pontoEquilibrioReceita = null;
     if(custosFixosMensaisTotal>0 && margemContribuicaoUnit>0){
@@ -205,12 +247,12 @@ const Calc = {
       const diff = preco - ficha.precoAtual;
       // custo total unitário pode variar ligeiramente com o preço atual (percentuais incidem sobre o preço);
       // recalculamos o custo total "no preço atual" para a margem atual ficar coerente.
-      const custoTotalNoPrecoAtual = custoFicha.custoVariavelUnitario + (ficha.precoAtual*(percentuaisSoma/100));
+      const custoTotalNoPrecoAtual = custoBaseParaMargem + (ficha.precoAtual*(percentuaisSoma/100));
       const lucroAtualEstimado = ficha.precoAtual - custoTotalNoPrecoAtual;
-      // Mesma base do ajuste acima: margem atual também em cima do custo, para
-      // poder ser comparada de forma coerente com a margem desejada (ambas na
-      // mesma unidade — % sobre o custo).
-      const margemAtualPct = custoFicha.custoVariavelUnitario>0 ? (lucroAtualEstimado/custoFicha.custoVariavelUnitario)*100 : 0;
+      // Mesma base do ajuste acima: margem atual também em cima do custo-base
+      // (com o fixo rateado), para poder ser comparada de forma coerente com
+      // a margem desejada (ambas na mesma unidade — % sobre o custo-base).
+      const margemAtualPct = custoBaseParaMargem>0 ? (lucroAtualEstimado/custoBaseParaMargem)*100 : 0;
       comparacaoPrecoAtual = {
         precoAtual: ficha.precoAtual,
         diferencaRS: diff,
@@ -223,6 +265,101 @@ const Calc = {
     return {
       ...custoFicha,
       percentuaisSoma, erro:false,
+      custoFixoRateadoEfetivo, custoFixoRateadoAutomatico, custoBaseParaMargem,
+      preco, valorPercentuaisRS, custoTotalUnitario, lucroUnit, margemContribuicaoUnit, margemPct,
+      pontoEquilibrioUnidades, pontoEquilibrioReceita,
+      comparacaoPrecoAtual
+    };
+  },
+
+  /* ---------------------------------------------------------------
+     PRECIFICAÇÃO DE SERVIÇOS — módulo novo (ver sql/020). Antes,
+     `servicos` só tinha nome e valor, sem nenhum cálculo de custo. A
+     usuária pediu para incluir: insumos usados (mesma interface de
+     "Adicionar insumo" de Produtos), tempo estimado de execução × valor
+     da hora (por serviço, não um valor único da empresa — decisão
+     explícita dela), deslocamento (valor fixo em R$ por execução) e
+     custo fixo rateado — com um pool PRÓPRIO de serviços, nunca somado
+     ao pool de produtos (decisão explícita: "cada um calcula
+     separado"), mesmo que isso signifique que o custo fixo total da
+     empresa seja considerado duas vezes (uma no rateio de produtos,
+     outra no de serviços) — risco já avisado e aceito pela usuária.
+  --------------------------------------------------------------- */
+  calcularCustoServico(servico, insumosPorId){
+    const itens = (servico.itens||[]).map(item=>{
+      const insumo = insumosPorId[item.insumoId];
+      const r = this.calcularItemFicha(item, insumo);
+      return { item, insumo, custo: r.custo, erro: r.erro, compativel: r.compativel };
+    });
+    const custoInsumos = itens.reduce((soma,i)=>soma + (i.custo||0), 0);
+    const custoMaoDeObra = (Number(servico.tempoEstimadoHoras)||0) * (Number(servico.valorHora)||0);
+    const custoDeslocamento = Number(servico.custoDeslocamento)||0;
+    const custoVariavelUnitario = custoInsumos + custoMaoDeObra + custoDeslocamento;
+    return { itens, custoInsumos, custoMaoDeObra, custoDeslocamento, custoVariavelUnitario };
+  },
+
+  /**
+   * Monta a precificação completa de um serviço: mesma estrutura de
+   * calcularPrecificacaoFicha (custo, preço sugerido, lucro, margem de
+   * contribuição, ponto de equilíbrio), só que a partir do custo de
+   * serviço (insumos + mão de obra + deslocamento) em vez do custo de
+   * ficha técnica. `todosServicos` é o pool PRÓPRIO de serviços para o
+   * rateio automático de custo fixo (nunca inclui produtos).
+   */
+  calcularPrecificacaoServico(servico, insumosPorId, taxas, custosFixosMensaisTotal, todosServicos){
+    const custoServico = this.calcularCustoServico(servico, insumosPorId);
+    const percentuaisSoma = this.somaPercentuaisTaxas(taxas);
+
+    const rateioAutomatico = this.custoFixoSugeridoPorUnidade(todosServicos || [], custosFixosMensaisTotal);
+    const custoFixoRateadoAutomatico = rateioAutomatico ? rateioAutomatico.taxaPorUnidade : 0;
+    const custoFixoRateadoEfetivo = (servico.custoFixoRateado!=null) ? Number(servico.custoFixoRateado) : custoFixoRateadoAutomatico;
+    const custoBaseParaMargem = custoServico.custoVariavelUnitario + custoFixoRateadoEfetivo;
+
+    const resultadoPreco = this.calcularPrecoSugerido({
+      custoVariavelUnitario: custoBaseParaMargem,
+      margemDesejadaPct: servico.margemDesejadaPct,
+      percentuaisSobrePrecoPct: percentuaisSoma,
+      posicionamentoPct: servico.posicionamentoPct
+    });
+
+    if(resultadoPreco.erro){
+      return { ...custoServico, percentuaisSoma, custoFixoRateadoEfetivo, custoFixoRateadoAutomatico, custoBaseParaMargem, erro:true, mensagem: resultadoPreco.mensagem };
+    }
+
+    const preco = resultadoPreco.preco;
+    const valorPercentuaisRS = preco * (percentuaisSoma/100);
+    const custoTotalUnitario = custoBaseParaMargem + valorPercentuaisRS;
+    const lucroUnit = preco - custoTotalUnitario;
+    const margemContribuicaoUnit = preco - custoServico.custoVariavelUnitario - valorPercentuaisRS;
+    const margemPct = custoBaseParaMargem>0 ? (lucroUnit/custoBaseParaMargem)*100 : 0;
+
+    let pontoEquilibrioUnidades = null, pontoEquilibrioReceita = null;
+    if(custosFixosMensaisTotal>0 && margemContribuicaoUnit>0){
+      pontoEquilibrioUnidades = custosFixosMensaisTotal / margemContribuicaoUnit;
+      pontoEquilibrioReceita = pontoEquilibrioUnidades * preco;
+    }
+
+    // servicos.valor já existia (Etapa 4) e funciona como "preço de venda
+    // atual" para esta comparação, mesmo papel de fichas_tecnicas.preco_atual.
+    let comparacaoPrecoAtual = null;
+    if(servico.valor && servico.valor>0){
+      const diff = preco - servico.valor;
+      const custoTotalNoPrecoAtual = custoBaseParaMargem + (servico.valor*(percentuaisSoma/100));
+      const lucroAtualEstimado = servico.valor - custoTotalNoPrecoAtual;
+      const margemAtualPct = custoBaseParaMargem>0 ? (lucroAtualEstimado/custoBaseParaMargem)*100 : 0;
+      comparacaoPrecoAtual = {
+        precoAtual: servico.valor,
+        diferencaRS: diff,
+        diferencaPct: (diff/servico.valor)*100,
+        margemAtualPct,
+        lucroAtualEstimado
+      };
+    }
+
+    return {
+      ...custoServico,
+      percentuaisSoma, erro:false,
+      custoFixoRateadoEfetivo, custoFixoRateadoAutomatico, custoBaseParaMargem,
       preco, valorPercentuaisRS, custoTotalUnitario, lucroUnit, margemContribuicaoUnit, margemPct,
       pontoEquilibrioUnidades, pontoEquilibrioReceita,
       comparacaoPrecoAtual
@@ -268,24 +405,29 @@ const Calc = {
    * Ajuste 19, ponto 5 — pedido da usuária: "quero que os custos fixos
    * cadastrados seja usado automaticamente dentro das fichas técnicas,
    * que o valor já venha como indicação pra ser usado por produto."
+   * Metodologia: rateio proporcional ao volume vendido mensal — o custo
+   * fixo total é dividido pela soma do volume vendido mensal (campo já
+   * existente na ficha técnica/serviço) de todos os itens que tiverem
+   * esse campo preenchido, resultando numa taxa ÚNICA de custo fixo por
+   * unidade, igual para todo item do grupo (cada unidade vendida absorve
+   * a mesma fatia do fixo). Só devolve um valor quando há base
+   * suficiente pra calcular (custo fixo cadastrado > 0 E pelo menos um
+   * item com volume mensal > 0) — nunca inventa um volume nem assume
+   * igualdade entre itens sem volume informado.
    *
-   * ⚠️ PROVISÓRIO — mesmo status/aviso já usado na fórmula de preço
-   * sugerido (ver o cabeçalho deste arquivo): a FLYNOW ainda não validou
-   * uma metodologia oficial de rateio de custos fixos. Metodologia
-   * confirmada com a usuária para esta indicação: rateio proporcional ao
-   * volume vendido mensal — o custo fixo total é dividido pela soma do
-   * volume vendido mensal (campo já existente na ficha técnica) de todos
-   * os produtos que tiverem esse campo preenchido, resultando numa taxa
-   * ÚNICA de custo fixo por unidade, igual para todo produto (cada
-   * unidade vendida, de qualquer produto, absorve a mesma fatia do fixo).
-   *
-   * Só devolve um valor quando há base suficiente pra calcular (custo
-   * fixo cadastrado > 0 E pelo menos um produto com volume mensal > 0) —
-   * nunca inventa um volume nem assume igualdade entre produtos sem
-   * volume informado. Esta indicação NUNCA entra automaticamente no
-   * cálculo oficial de preço sugerido nem no Ponto de Equilíbrio (que já
-   * usa o custo fixo total na íntegra, por produto individual, numa
-   * conta diferente) — é só mostrada como referência na tela.
+   * Ajuste de metodologia (ver sql/020) — esta função tem DOIS usos
+   * agora: (1) preenchimento automático do custo-base da margem em
+   * calcularPrecificacaoFicha/calcularPrecificacaoServico, quando a
+   * usuária não sobrescreveu manualmente (ficha/servico.custoFixoRateado
+   * = null); (2) mesma conta, chamada direta pela tela de Precificação
+   * só para mostrar de onde veio o número sugerido. Nos dois casos NUNCA
+   * entra no Ponto de Equilíbrio (que já usa o custo fixo total na
+   * íntegra, numa conta separada, para não contar o fixo em dobro) — ver
+   * comentário em calcularPrecificacaoFicha. Chamar com `fichas` para o
+   * pool de produtos e com `servicos` para o pool de serviços — são
+   * pools SEPARADOS por decisão explícita da usuária (cada um calcula
+   * seu próprio rateio, mesmo que isso conte o custo fixo da empresa
+   * duas vezes no total).
    */
   custoFixoSugeridoPorUnidade(fichas, custosFixosMensaisTotal){
     const comVolume = (fichas||[]).filter(f=>f.volumeVendidoMensal!=null && f.volumeVendidoMensal>0);

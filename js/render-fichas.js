@@ -580,18 +580,50 @@ function atualizarCustoAdicional(fichaId, campo, valor){
 }
 
 /**
- * HTML da lista de insumos já adicionados a uma ficha técnica — mostrada no
- * TOPO do modal "Adicionar insumo" (mesmo padrão de _htmlListaItensPreparo,
- * em render-insumos.js). Pedido da análise de UX: dava para adicionar só um
- * insumo por vez sem ver os que já tinham entrado, sem fechar o modal e
- * reabrir a ficha — agora a lista some junto com o modal, sempre à vista.
+ * Ajuste de metodologia (Precificação de Serviços — ver sql/020): a usuária
+ * pediu para reaproveitar a mesma interface de "Adicionar insumo" de
+ * Produtos também em Serviços. Em vez de duplicar as funções abaixo,
+ * generalizamos com um parâmetro `tipo` ('ficha', padrão, ou 'servico') que
+ * escolhe as funções corretas do Store/Calc — o resto da interface é
+ * idêntico. `window._fichaAguardandoInsumo` continua existindo do jeito
+ * exato de antes (compatibilidade); Serviços usa a flag irmã
+ * `window._servicoAguardandoInsumo`, tratada da mesma forma em
+ * render-insumos.js.
  */
-function _htmlListaItensFichaModal(fichaId){
-  const ficha = Store.getFicha(fichaId);
-  if(!ficha) return '';
+function _tipoInsumoConfig(tipo){
+  return tipo==='servico' ? {
+    getItem: (id)=>Store.getServico(id),
+    calcularCusto: (item, insumosPorId)=>Calc.calcularCustoServico(item, insumosPorId),
+    addItem: (id, dados)=>Store.addItemServico(id, dados),
+    removeItem: (id, itemId)=>Store.removeItemServico(id, itemId),
+    flagAguardando: '_servicoAguardandoInsumo',
+    rotulo: 'serviço'
+  } : {
+    getItem: (id)=>Store.getFicha(id),
+    calcularCusto: (item, insumosPorId)=>Calc.calcularCustoFicha(item, insumosPorId),
+    addItem: (id, dados)=>Store.addItemFicha(id, dados),
+    removeItem: (id, itemId)=>Store.removeItemFicha(id, itemId),
+    flagAguardando: '_fichaAguardandoInsumo',
+    rotulo: 'ficha técnica'
+  };
+}
+
+/**
+ * HTML da lista de insumos já adicionados a uma ficha técnica (ou serviço) —
+ * mostrada no TOPO do modal "Adicionar insumo" (mesmo padrão de
+ * _htmlListaItensPreparo, em render-insumos.js). Pedido da análise de UX:
+ * dava para adicionar só um insumo por vez sem ver os que já tinham
+ * entrado, sem fechar o modal e reabrir a ficha — agora a lista some junto
+ * com o modal, sempre à vista.
+ */
+function _htmlListaItensFichaModal(itemId, tipo){
+  tipo = tipo || 'ficha';
+  const cfg = _tipoInsumoConfig(tipo);
+  const dono = cfg.getItem(itemId);
+  if(!dono) return '';
   const state = Store.get();
   const insumosPorId = Object.fromEntries(state.insumos.map(i=>[i.id,i]));
-  const custo = Calc.calcularCustoFicha(ficha, insumosPorId);
+  const custo = cfg.calcularCusto(dono, insumosPorId);
   if(custo.itens.length===0) return '<p class="small-muted">Nenhum insumo adicionado ainda.</p>';
   return `
     <div class="item-row header"><div>Insumo</div><div>Quantidade</div><div class="num">Custo</div><div></div><div></div></div>
@@ -601,7 +633,7 @@ function _htmlListaItensFichaModal(fichaId){
         <div>${fmtNum(item.qtdUtilizada,3)} ${item.unidadeUso}</div>
         <div class="num">${erro?'—':fmtBRL(c)}</div>
         <div>${!compativel?'<span class="badge badge-alerta" title="Unidades incompatíveis, verifique">⚠ unidade</span>':''}</div>
-        <div style="text-align:right;"><button class="btn-icon" onclick="_aiRemoverItemModal('${fichaId}','${item.id}')">🗑️</button></div>
+        <div style="text-align:right;"><button class="btn-icon" onclick="_aiRemoverItemModal('${itemId}','${item.id}','${tipo}')">🗑️</button></div>
       </div>
     `).join('')}
   `;
@@ -614,30 +646,32 @@ function _htmlListaItensFichaModal(fichaId){
  * mostrando o item que acabou de entrar na lista do topo) para o usuário
  * seguir adicionando vários insumos seguidos sem reabrir manualmente. Quem
  * fecha de vez é o botão "Concluir" (ou o ×), que aí sim atualiza a tela por
- * trás com App.rerender() — evita deixar a ficha técnica com dado
- * desatualizado até a próxima navegação.
+ * trás com App.rerender() — evita deixar a ficha técnica (ou o serviço) com
+ * dado desatualizado até a próxima navegação.
  *
  * preselectInsumoId (opcional): usado ao voltar de "+ Cadastrar novo
  * insumo" (ver salvarInsumo em render-insumos.js), para já vir com o insumo
- * recém-criado selecionado.
+ * recém-criado selecionado. `tipo`: 'ficha' (padrão, Produtos) ou 'servico'.
  */
-function abrirAdicionarInsumoFicha(fichaId, preselectInsumoId){
+function abrirAdicionarInsumoFicha(itemId, preselectInsumoId, tipo){
+  tipo = tipo || 'ficha';
+  const cfg = _tipoInsumoConfig(tipo);
   const state = Store.get();
   if(state.insumos.length===0){
     Modal.openCustom(`
       <button class="modal-close" onclick="Modal.closeCustom()">×</button>
       <h3>Nenhum insumo cadastrado</h3>
-      <p class="small-muted">Cadastre insumos na Base de Insumos antes de montar a ficha técnica.</p>
+      <p class="small-muted">Cadastre insumos na Base de Insumos antes de montar a ${cfg.rotulo}.</p>
       <div class="modal-actions"><button class="btn btn-primary" onclick="Modal.closeCustom();App.navigate('insumos');">Ir para Insumos</button></div>
     `);
     return;
   }
-  const ficha = Store.getFicha(fichaId);
+  const dono = cfg.getItem(itemId);
   const html = `
     <button class="modal-close" onclick="Modal.closeCustom();App.rerender();">×</button>
-    <h3>Adicionar insumo${ficha?` — ${escapeHtml(ficha.nome)}`:''}</h3>
+    <h3>Adicionar insumo${dono?` — ${escapeHtml(dono.nome)}`:''}</h3>
     <p class="small-muted" style="margin-top:-6px;">Adicione quantos insumos precisar, um de cada vez — o modal continua aberto para o próximo. Quando terminar, clique em "Concluir".</p>
-    <div id="ai_listaAdicionados">${_htmlListaItensFichaModal(fichaId)}</div>
+    <div id="ai_listaAdicionados">${_htmlListaItensFichaModal(itemId, tipo)}</div>
     <div class="card-header" style="margin-top:14px;"><h2 style="font-size:13px;">Adicionar insumo</h2></div>
     <div class="form-grid single">
       <div class="field">
@@ -646,10 +680,10 @@ function abrirAdicionarInsumoFicha(fichaId, preselectInsumoId){
         <select id="ai_insumo" size="6" onchange="atualizarUnidadesUso()">
           ${state.insumos.map(i=>`<option value="${i.id}" data-nome="${escapeHtml(i.nome.toLowerCase())}" ${preselectInsumoId===i.id?'selected':''}>${escapeHtml(i.nome)} — ${fmtBRL(Calc.custoPorUnidadeCompra(i))}/${i.unidadeCompra}</option>`).join('')}
         </select>
-        <span class="help">Não encontrou o insumo? <a href="#" onclick="window._fichaAguardandoInsumo='${fichaId}';Modal.closeCustom();abrirFormInsumo();return false;">+ Cadastrar novo insumo</a></span>
+        <span class="help">Não encontrou o insumo? <a href="#" onclick="window.${cfg.flagAguardando}='${itemId}';Modal.closeCustom();abrirFormInsumo();return false;">+ Cadastrar novo insumo</a></span>
       </div>
       <div class="field">
-        <label>Quantidade utilizada na ficha <span class="req">*</span></label>
+        <label>Quantidade utilizada${tipo==='servico'?' no serviço':' na ficha'} <span class="req">*</span></label>
         <div style="display:flex;gap:8px;">
           <input type="number" min="0" step="0.001" id="ai_qtd" placeholder="Ex: 500" style="flex:1;">
           <select id="ai_unidade" style="width:110px;"></select>
@@ -658,7 +692,7 @@ function abrirAdicionarInsumoFicha(fichaId, preselectInsumoId){
       </div>
     </div>
     <div class="note-box" id="ai_preview">Selecione um insumo e informe a quantidade.</div>
-    <div class="actions" style="margin-top:8px;"><button class="btn btn-secondary btn-sm" onclick="confirmarAdicionarInsumo('${fichaId}')">+ Adicionar à lista</button></div>
+    <div class="actions" style="margin-top:8px;"><button class="btn btn-secondary btn-sm" onclick="confirmarAdicionarInsumo('${itemId}','${tipo}')">+ Adicionar à lista</button></div>
     <div class="modal-actions">
       <button class="btn btn-primary" onclick="Modal.closeCustom();App.rerender();">Concluir</button>
     </div>
@@ -705,25 +739,29 @@ function atualizarPreviewItemFicha(){
   box.textContent = `Custo calculado: ${fmtBRL(r.custo)}`;
 }
 
-function confirmarAdicionarInsumo(fichaId){
+function confirmarAdicionarInsumo(itemId, tipo){
+  tipo = tipo || 'ficha';
+  const cfg = _tipoInsumoConfig(tipo);
   const insumoId = document.getElementById('ai_insumo').value;
   const qtd = numInput('ai_qtd');
   const unidadeUso = document.getElementById('ai_unidade').value;
   if(!insumoId || qtd<=0){ showToast('Selecione um insumo e informe uma quantidade maior que zero.', 'erro'); return; }
-  Store.addItemFicha(fichaId, { insumoId, qtdUtilizada: qtd, unidadeUso });
-  showToast('Insumo adicionado à ficha técnica.');
+  cfg.addItem(itemId, { insumoId, qtdUtilizada: qtd, unidadeUso });
+  showToast(tipo==='servico' ? 'Insumo adicionado ao serviço.' : 'Insumo adicionado à ficha técnica.');
   // Reabre o mesmo modal (já atualizado, com o item novo na lista do topo)
   // em vez de fechar — ver comentário em abrirAdicionarInsumoFicha.
-  abrirAdicionarInsumoFicha(fichaId);
+  abrirAdicionarInsumoFicha(itemId, undefined, tipo);
 }
 
 /** Remove um insumo de dentro do próprio modal "Adicionar insumo", sem
  * fechá-lo (mesmo padrão de _piRemoverItem em render-insumos.js). Usado só
- * pela lista mostrada dentro do modal — a lista da página de detalhe do
- * produto continua usando removerItemFicha diretamente, abaixo. */
-function _aiRemoverItemModal(fichaId, itemId){
-  Store.removeItemFicha(fichaId, itemId);
-  abrirAdicionarInsumoFicha(fichaId);
+ * pela lista mostrada dentro do modal — as listas das páginas de detalhe
+ * (produto/serviço) continuam usando removerItemFicha/removerItemServico
+ * diretamente. */
+function _aiRemoverItemModal(itemId, filhoId, tipo){
+  tipo = tipo || 'ficha';
+  _tipoInsumoConfig(tipo).removeItem(itemId, filhoId);
+  abrirAdicionarInsumoFicha(itemId, undefined, tipo);
 }
 
 function removerItemFicha(fichaId, itemId){

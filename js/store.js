@@ -118,7 +118,7 @@ const Store = {
     const sb = _sb();
     const estado = estadoPadrao();
 
-    const [empresaRes, insumosRes, histRes, itensPreparoRes, fichasRes, itensRes, custosRes, taxasRes, notifRes, categoriasRes, categoriasProdutoRes, entradasRes, saidasRes, planejadoRes, clientesRes, vendasRes, vendasItensRes, servicosRes, metasRes, reservasRes, contratosRes, contratosParcelasRes, caixinhasRes, caixinhasLancamentosRes, usuariosEmpresaRes, lojasRes, movimentosEstoqueRes] = await Promise.all([
+    const [empresaRes, insumosRes, histRes, itensPreparoRes, fichasRes, itensRes, custosRes, taxasRes, notifRes, categoriasRes, categoriasProdutoRes, entradasRes, saidasRes, planejadoRes, clientesRes, vendasRes, vendasItensRes, servicosRes, servicosItensRes, metasRes, reservasRes, contratosRes, contratosParcelasRes, caixinhasRes, caixinhasLancamentosRes, usuariosEmpresaRes, lojasRes, movimentosEstoqueRes] = await Promise.all([
       sb.from('companies').select('nome, faturamento_medio_mensal, segmento_negocio').eq('id', companyId).single(),
       sb.from('insumos').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
       sb.from('insumos_historico_precos').select('*').eq('company_id', companyId).order('data', {ascending:true}),
@@ -137,6 +137,7 @@ const Store = {
       sb.from('vendas').select('*').eq('company_id', companyId).order('data', {ascending:false}),
       sb.from('vendas_itens').select('*').eq('company_id', companyId),
       sb.from('servicos').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
+      sb.from('servicos_itens').select('*').eq('company_id', companyId),
       sb.from('metas').select('*').eq('company_id', companyId),
       sb.from('reservas').select('*').eq('company_id', companyId),
       sb.from('contratos').select('*').eq('company_id', companyId).order('data', {ascending:false}),
@@ -225,6 +226,14 @@ const Store = {
       precoCompra: f.preco_compra==null ? null : Number(f.preco_compra),
       margemDesejadaPct: f.margem_desejada_pct==null ? 30 : Number(f.margem_desejada_pct),
       volumeVendidoMensal: f.volume_vendido_mensal==null ? null : Number(f.volume_vendido_mensal),
+      // Ajuste de metodologia (custo fixo oficial + posicionamento + análise
+      // de mercado) — ver sql/020. custoFixoRateado: null = usa o rateio
+      // automático (Calc.custoFixoSugeridoPorUnidade); um valor aqui
+      // sobrescreve (edição manual da usuária).
+      custoFixoRateado: f.custo_fixo_rateado==null ? null : Number(f.custo_fixo_rateado),
+      posicionamentoPct: f.posicionamento_pct==null ? 0 : Number(f.posicionamento_pct),
+      precoMercadoMin: f.preco_mercado_min==null ? null : Number(f.preco_mercado_min),
+      precoMercadoMax: f.preco_mercado_max==null ? null : Number(f.preco_mercado_max),
       avisoCustoAlterado: !!f.aviso_custo_alterado,
       codigo: f.codigo || '',
       fornecedor: f.fornecedor || '',
@@ -324,8 +333,29 @@ const Store = {
     }));
 
     // ---------------- Etapa 4 ----------------
+    // Ajuste de metodologia — Precificação de Serviços (ver sql/020):
+    // servicos_itens espelha fichas_tecnicas_itens (mesma estrutura de
+    // insumo/quantidade/unidade), reutilizando a mesma tela de "Adicionar
+    // insumo" de Produtos.
+    const itensPorServico = {};
+    (servicosItensRes.data || []).forEach(it=>{
+      (itensPorServico[it.servico_id] ||= []).push({
+        id: it.id, insumoId: it.insumo_id, qtdUtilizada: Number(it.quantidade), unidadeUso: it.unidade_uso
+      });
+    });
+
     estado.servicos = (servicosRes.data || []).map(s=>({
-      id: s.id, nome: s.nome, valor: Number(s.valor), criadoEm: s.criado_em
+      id: s.id, nome: s.nome, valor: Number(s.valor), criadoEm: s.criado_em,
+      itens: itensPorServico[s.id] || [],
+      tempoEstimadoHoras: s.tempo_estimado_horas==null ? null : Number(s.tempo_estimado_horas),
+      valorHora: s.valor_hora==null ? null : Number(s.valor_hora),
+      custoDeslocamento: s.custo_deslocamento==null ? 0 : Number(s.custo_deslocamento),
+      volumeVendidoMensal: s.volume_vendido_mensal==null ? null : Number(s.volume_vendido_mensal),
+      custoFixoRateado: s.custo_fixo_rateado==null ? null : Number(s.custo_fixo_rateado),
+      margemDesejadaPct: s.margem_desejada_pct==null ? 30 : Number(s.margem_desejada_pct),
+      posicionamentoPct: s.posicionamento_pct==null ? 0 : Number(s.posicionamento_pct),
+      precoMercadoMin: s.preco_mercado_min==null ? null : Number(s.preco_mercado_min),
+      precoMercadoMax: s.preco_mercado_max==null ? null : Number(s.preco_mercado_max)
     }));
 
     estado.metas = (metasRes.data || []).map(m=>({
@@ -765,6 +795,11 @@ const Store = {
       precoCompra: dados.precoCompra ?? null,
       margemDesejadaPct: dados.margemDesejadaPct ?? 30,
       volumeVendidoMensal: null,
+      // Ajuste de metodologia — ver sql/020.
+      custoFixoRateado: dados.custoFixoRateado ?? null,
+      posicionamentoPct: dados.posicionamentoPct ?? 0,
+      precoMercadoMin: dados.precoMercadoMin ?? null,
+      precoMercadoMax: dados.precoMercadoMax ?? null,
       avisoCustoAlterado: false,
       codigo: dados.codigo || '',
       fornecedor: dados.fornecedor || '',
@@ -790,7 +825,9 @@ const Store = {
       estoque_qtd: ficha.estoqueQtd, estoque_repor_em: ficha.estoqueReporEm,
       tipo_produto: ficha.tipoProduto, estoque_minimo: ficha.estoqueMinimo, estoque_maximo: ficha.estoqueMaximo,
       data_vencimento: ficha.dataVencimento,
-      preco_atual: ficha.precoAtual, preco_compra: ficha.precoCompra
+      preco_atual: ficha.precoAtual, preco_compra: ficha.precoCompra,
+      custo_fixo_rateado: ficha.custoFixoRateado, posicionamento_pct: ficha.posicionamentoPct,
+      preco_mercado_min: ficha.precoMercadoMin, preco_mercado_max: ficha.precoMercadoMax
     }), `ficha técnica "${ficha.nome}"`);
     return ficha;
   },
@@ -811,6 +848,11 @@ const Store = {
     if('precoCompra' in dados) patch.preco_compra = ficha.precoCompra;
     if('margemDesejadaPct' in dados) patch.margem_desejada_pct = ficha.margemDesejadaPct;
     if('volumeVendidoMensal' in dados) patch.volume_vendido_mensal = ficha.volumeVendidoMensal;
+    // Ajuste de metodologia — ver sql/020.
+    if('custoFixoRateado' in dados) patch.custo_fixo_rateado = ficha.custoFixoRateado;
+    if('posicionamentoPct' in dados) patch.posicionamento_pct = ficha.posicionamentoPct;
+    if('precoMercadoMin' in dados) patch.preco_mercado_min = ficha.precoMercadoMin;
+    if('precoMercadoMax' in dados) patch.preco_mercado_max = ficha.precoMercadoMax;
     if('avisoCustoAlterado' in dados) patch.aviso_custo_alterado = ficha.avisoCustoAlterado;
     if('custosAdicionais' in dados){
       patch.embalagem = ficha.custosAdicionais.embalagem;
@@ -1464,10 +1506,28 @@ const Store = {
   /* ---------------- ETAPA 4: SERVIÇOS ---------------- */
   addServico(dados){
     const id = uuidv4();
-    const item = { id, nome: dados.nome, valor: Number(dados.valor)||0, criadoEm: new Date().toISOString() };
+    const item = {
+      id, nome: dados.nome, valor: Number(dados.valor)||0, criadoEm: new Date().toISOString(),
+      itens: [],
+      // Ajuste de metodologia — Precificação de Serviços (ver sql/020).
+      tempoEstimadoHoras: dados.tempoEstimadoHoras ?? null,
+      valorHora: dados.valorHora ?? null,
+      custoDeslocamento: Number(dados.custoDeslocamento)||0,
+      volumeVendidoMensal: dados.volumeVendidoMensal ?? null,
+      custoFixoRateado: dados.custoFixoRateado ?? null,
+      margemDesejadaPct: dados.margemDesejadaPct ?? 30,
+      posicionamentoPct: dados.posicionamentoPct ?? 0,
+      precoMercadoMin: dados.precoMercadoMin ?? null,
+      precoMercadoMax: dados.precoMercadoMax ?? null
+    };
     this._state.servicos.push(item);
     _persistir(_sb().from('servicos').insert({
-      id, company_id: this._companyId, nome: item.nome, valor: item.valor
+      id, company_id: this._companyId, nome: item.nome, valor: item.valor,
+      tempo_estimado_horas: item.tempoEstimadoHoras, valor_hora: item.valorHora,
+      custo_deslocamento: item.custoDeslocamento, volume_vendido_mensal: item.volumeVendidoMensal,
+      custo_fixo_rateado: item.custoFixoRateado, margem_desejada_pct: item.margemDesejadaPct,
+      posicionamento_pct: item.posicionamentoPct,
+      preco_mercado_min: item.precoMercadoMin, preco_mercado_max: item.precoMercadoMax
     }), `serviço "${item.nome}"`);
     return item;
   },
@@ -1479,9 +1539,18 @@ const Store = {
     if(!item) return null;
     Object.assign(item, dados);
     if('valor' in dados) item.valor = Number(item.valor)||0;
-    _persistir(_sb().from('servicos').update({
-      nome: item.nome, valor: item.valor
-    }).eq('id', id), `serviço "${item.nome}"`);
+    if('custoDeslocamento' in dados) item.custoDeslocamento = Number(item.custoDeslocamento)||0;
+    const patch = { nome: item.nome, valor: item.valor };
+    if('tempoEstimadoHoras' in dados) patch.tempo_estimado_horas = item.tempoEstimadoHoras;
+    if('valorHora' in dados) patch.valor_hora = item.valorHora;
+    if('custoDeslocamento' in dados) patch.custo_deslocamento = item.custoDeslocamento;
+    if('volumeVendidoMensal' in dados) patch.volume_vendido_mensal = item.volumeVendidoMensal;
+    if('custoFixoRateado' in dados) patch.custo_fixo_rateado = item.custoFixoRateado;
+    if('margemDesejadaPct' in dados) patch.margem_desejada_pct = item.margemDesejadaPct;
+    if('posicionamentoPct' in dados) patch.posicionamento_pct = item.posicionamentoPct;
+    if('precoMercadoMin' in dados) patch.preco_mercado_min = item.precoMercadoMin;
+    if('precoMercadoMax' in dados) patch.preco_mercado_max = item.precoMercadoMax;
+    _persistir(_sb().from('servicos').update(patch).eq('id', id), `serviço "${item.nome}"`);
     return item;
   },
   /** Remove um serviço. Bloqueada se já foi vendido, pelo mesmo motivo de removeFicha. */
@@ -1492,6 +1561,27 @@ const Store = {
     this._state.servicos = this._state.servicos.filter(s=>s.id!==id);
     _persistir(_sb().from('servicos').delete().eq('id', id), `remoção do serviço "${item ? item.nome : ''}"`);
     return {ok:true};
+  },
+
+  /** Insumos usados num serviço — mesmo fluxo de addItemFicha/removeItemFicha
+   * (ver sql/020), reaproveitando a mesma interface de "Adicionar insumo". */
+  addItemServico(servicoId, item){
+    const servico = this.getServico(servicoId);
+    if(!servico) return null;
+    const id = uuidv4();
+    servico.itens.push({ id, insumoId: item.insumoId, qtdUtilizada: item.qtdUtilizada, unidadeUso: item.unidadeUso });
+    _persistir(_sb().from('servicos_itens').insert({
+      id, company_id: this._companyId, servico_id: servicoId, insumo_id: item.insumoId,
+      quantidade: item.qtdUtilizada, unidade_uso: item.unidadeUso
+    }), `item do serviço "${servico.nome}"`);
+    return servico;
+  },
+  removeItemServico(servicoId, itemId){
+    const servico = this.getServico(servicoId);
+    if(!servico) return null;
+    servico.itens = servico.itens.filter(it=>it.id!==itemId);
+    _persistir(_sb().from('servicos_itens').delete().eq('id', itemId), `remoção de item do serviço "${servico.nome}"`);
+    return servico;
   },
 
   /* ---------------- ETAPA 4: METAS DE FATURAMENTO ---------------- */

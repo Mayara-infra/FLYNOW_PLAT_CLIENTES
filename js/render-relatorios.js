@@ -25,7 +25,7 @@ function renderRelatorios(root, fichaId){
   const state2 = Store.get();
   const insumosPorId = Object.fromEntries(state2.insumos.map(i=>[i.id,i]));
   const custosFixosTotal = Calc.totalCustosFixos(state2.custosFixos);
-  const resultado = Calc.calcularPrecificacaoFicha(ficha, insumosPorId, state2.taxas, custosFixosTotal);
+  const resultado = Calc.calcularPrecificacaoFicha(ficha, insumosPorId, state2.taxas, custosFixosTotal, state2.fichas);
   const analise = resultado.erro ? [resultado.mensagem] : Analise.analisarFicha(ficha, resultado);
   const alertasProduto = Alertas.gerar(obterPrecificacoesTodasFichas(), state2).filter(a=>a.fichaId===fichaId);
 

@@ -924,3 +924,56 @@ Nenhuma coluna nova no banco — é só ajuste de tela (JavaScript). Suba os arq
 
 - **Automatizado, num navegador real** (novo arquivo `tests/test-fichas-adicionar-insumo-ux-render.js`, 29 verificações): modal "Adicionar insumo" mostra a lista de insumos já adicionados e continua aberto depois de cada adição e de cada remoção feita ali dentro; "Concluir" fecha o modal e atualiza a ficha por trás sem precisar navegar de novo; o atalho "+ Cadastrar novo insumo" cria o insumo e volta para o mesmo produto com ele pré-selecionado; cancelar esse atalho limpa a marcação interna (sem "grudar" num cadastro futuro sem relação); o texto do botão de criar produto muda corretamente entre Fabricado e Revenda; os novos rótulos ("Taxas específicas deste produto", "Preço de venda") aparecem nas telas certas.
 - **Regressão completa**: 40 arquivos de teste, todos passando (a suíte ganhou este 1 arquivo novo; os outros 39 já existentes continuam passando sem alteração — só 1 teste antigo precisou ser ajustado, `test-ajuste8-precificacao-caixinhas-render.js`, porque comparava o texto exato do rótulo "Taxas" que mudou de nome).
+
+## 32. Metodologia oficial de precificação FLYNOW (custo fixo + posicionamento + análise de mercado) e Precificação de Serviços (módulo novo)
+
+Você trouxe a metodologia oficial da FLYNOW usada com os clientes ("O que forma um preço?" / "Precificação de Serviços/Produtos" — `Preço = Custo + Tempo + Margem + Posicionamento`) e pediu para incluir no sistema, além da análise de preço de mercado. A conversa definiu 3 mudanças em Produtos e a criação de um método de precificação para Serviços (que não existia).
+
+**Em Produtos (Precificação):**
+
+- **Custo fixo rateado passa a entrar automaticamente no preço sugerido** (antes era só uma indicação separada, mostrada num card à parte — ver seção 30 — e nunca influenciava o cálculo). Agora o rateio automático (mesma conta de antes: custo fixo total dividido pela soma do volume vendido mensal de todos os produtos com esse dado preenchido) é somado ao custo variável ANTES de aplicar a margem. **Continua editável por produto**: um campo "Custo fixo rateado" na tela de Precificação aceita um valor manual que sobrescreve o automático para aquele produto específico, com um link para voltar a usar o automático a qualquer momento.
+- **Posicionamento (%), opcional e livre**: um novo campo ajusta o preço já calculado com a margem — percentual positivo para um posicionamento premium, negativo para um posicionamento mais econômico. Sem limite mínimo ou máximo, por decisão sua.
+- **Análise de mercado**: dois campos novos (menor e maior preço encontrado na concorrência) só para referência e comparação visual — uma frase abaixo diz se o preço sugerido está dentro, abaixo ou acima da faixa informada. **Nunca entra na fórmula do preço sugerido.**
+
+A fórmula do preço sugerido de um produto passou a ser:
+
+```
+custo-base da margem = custo variável (insumos + custos adicionais) + custo fixo rateado (automático ou manual)
+preço com margem = custo-base × (1 + margem desejada %) / (1 − percentuais %)
+preço final = preço com margem × (1 + posicionamento %)
+```
+
+O Ponto de Equilíbrio e a "Margem de contribuição" continuam calculados do jeito contábil de sempre (sem o custo fixo rateado embutido) — de propósito, para não contar o custo fixo duas vezes (uma já embutida no preço, outra ao dividir o custo fixo total pela margem de contribuição para achar o ponto de equilíbrio).
+
+**Precificação de Serviços (módulo novo — antes um serviço só tinha nome e valor, sem nenhum cálculo de custo):**
+
+Você pediu para incluir um método de precificação de serviços com: custos fixos, tempo de execução, deslocamento (se tiver), insumos e posicionamento/prêmio. Definimos juntas os detalhes:
+
+- **Valor da hora**: um valor por serviço (não um valor único fixo da empresa) — serviços diferentes podem ter profissionais ou complexidades com custos de hora diferentes.
+- **Insumos**: serviços podem usar insumos, reaproveitando exatamente a mesma tela de "Adicionar insumo" de Produtos (a mesma lista, o mesmo atalho de cadastrar um insumo novo sem perder o lugar).
+- **Deslocamento**: valor fixo em R$ por execução (não por km rodado).
+- **Custo fixo rateado**: cada um calcula separado — Serviços têm um pool PRÓPRIO de rateio (nunca somado ao de Produtos), por decisão sua, mesmo sabendo que isso significa que o custo fixo total da empresa é considerado duas vezes (uma no rateio de produtos, outra no de serviços).
+
+A fórmula do preço sugerido de um serviço:
+
+```
+custo variável = custo dos insumos + (tempo estimado × valor da hora) + deslocamento
+custo-base da margem = custo variável + custo fixo rateado (pool próprio de serviços, automático ou manual)
+preço com margem = custo-base × (1 + margem desejada %) / (1 − percentuais %)
+preço final = preço com margem × (1 + posicionamento %)
+```
+
+**O que mudou nas telas:**
+
+- **Serviços** ganhou um cadastro mais completo (tempo estimado, valor da hora, deslocamento, volume vendido por mês) e uma página de detalhe própria (clique num serviço na lista) com a seção "Insumos deste serviço".
+- **Precificação** agora tem duas listas — "Precificação por produto" (como já existia) e "Precificação por serviço" (nova) — cada uma levando para uma página de detalhe com o cálculo completo, custo fixo rateado editável, posicionamento e análise de mercado (os mesmos 3 campos de Produtos, adaptados para serviço).
+
+### 32.1 O que rodar
+
+Rode `sql/020_precificacao_custofixo_posicionamento_mercado_servicos.sql` no SQL Editor do Supabase (cole o arquivo inteiro → Run). Ele adiciona: em `fichas_tecnicas`, as colunas `custo_fixo_rateado`, `posicionamento_pct`, `preco_mercado_min` e `preco_mercado_max`; em `servicos`, as colunas `tempo_estimado_horas`, `valor_hora`, `custo_deslocamento`, `volume_vendido_mensal`, `custo_fixo_rateado`, `margem_desejada_pct`, `posicionamento_pct`, `preco_mercado_min` e `preco_mercado_max`; e uma tabela nova `servicos_itens` (insumos usados num serviço, mesma estrutura de `fichas_tecnicas_itens`, com a mesma proteção de segurança por empresa). Seguro rodar mais de uma vez. Depois, suba os arquivos alterados no GitHub.
+
+### 32.2 Testes realizados
+
+- **Automatizado, na lógica do sistema** (novo arquivo `tests/test-metodologia-precificacao-produtos-servicos-calculos.js`, 30 verificações): o posicionamento ajusta o preço corretamente (positivo e negativo); o custo fixo rateado automático é calculado certo e embutido no custo-base da margem; um valor manual sobrescreve o automático; sem os dados novos (chamada como era antes), o resultado é idêntico ao da fórmula anterior (nada quebrou para quem ainda não usa a novidade); a margem de contribuição e o ponto de equilíbrio continuam sem contar o custo fixo em dobro; o cálculo de Serviços reproduz o exemplo numérico que validamos juntas (insumos R$10 + mão de obra 2h×R$25 + deslocamento R$15 + custo fixo R$8 = R$83 de custo, margem 40% = R$116,20, posicionamento +20% = R$139,44); o pool de rateio de custo fixo de Serviços não se mistura com o de Produtos.
+- **Automatizado, num navegador real** (novo arquivo `tests/test-metodologia-precificacao-produtos-servicos-render.js`, 29 verificações): os campos novos aparecem na tela de Precificação de um produto; editar o custo fixo, o posicionamento e a análise de mercado atualiza o Store e o preço sugerido na tela; limpar o custo fixo volta para o automático; o cadastro de Serviço tem os campos novos; a página de detalhe do serviço mostra "Insumos deste serviço" e reaproveita o mesmo modal de Produtos (inclusive salvando no serviço, não na ficha); a tela de Precificação lista produtos e serviços em seções separadas; o detalhe de Precificação de um serviço calcula o preço sugerido certo.
+- **Regressão completa**: 42 arquivos de teste (a suíte ganhou 2 arquivos novos; os 40 já existentes continuam passando sem alteração de comportamento — só 2 verificações num teste antigo precisaram ser atualizadas, `test-ajuste19-transferencia-vencimento-rateio-render.js`, porque checavam o texto do antigo card "⚠️ indicação provisória" que foi substituído pelo campo editável).
