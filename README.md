@@ -1004,3 +1004,51 @@ A fórmula do preço sugerido continua exatamente a mesma (`custo-base = custo v
 - `tests/test-ajuste19-transferencia-vencimento-rateio-render.js`: as 2 verificações de rateio (já reescritas uma vez na seção 32) foram reescritas de novo — o produto sem volume cadastrado agora corretamente NÃO recebe automático, e o produto com dados próprios mostra a nova taxa proporcional ao faturamento (R$2,31, não mais R$2,00).
 - `tests/test-metodologia-precificacao-produtos-servicos-render.js`: sem mudança necessária — no cenário de teste (uma só ficha com preço e volume cadastrados) a nova fórmula dá o mesmo resultado numérico do método antigo, porque com um único item a fatia do faturamento é sempre 100%.
 - Suíte completa (42 arquivos) voltou a passar 100% depois dos ajustes acima.
+
+## 33. "Valor em caixa" (Dashboard), "Montar combos" (Produtos) e Margem real vs desejada (Análise Gerencial)
+
+Você trouxe 3 pedidos a partir de screenshots do Dashboard, da lista de Produtos e da Análise Gerencial de Produtos.
+
+**1. "Valor em caixa" (antes "Saldo inicial"):**
+
+O KPI "Saldo inicial" do Dashboard, na prática, é o valor em caixa da empresa — mas ele só era calculado a partir de entradas e saídas já registradas no sistema, então uma empresa que começa a usar o FLYNOW GESTÃO no meio da vida (com dinheiro já em caixa) aparecia sempre com R$ 0,00 antes do primeiro mês de uso. Agora:
+
+- O rótulo do KPI virou **"Valor em caixa"**.
+- Em **Configurações → Dados da empresa**, dois campos novos: **"Valor em caixa"** (R$) e **"Data do valor em caixa"** — informados uma única vez, na data em que a empresa começou a usar o sistema.
+- O Dashboard passa a somar esse valor manual ao saldo calculado (entradas − saídas antes do período consultado), mas só quando a data informada é igual ou anterior ao início do período — assim, consultar um mês ANTERIOR à data em que a empresa começou a usar o sistema não soma esse valor indevidamente.
+
+**2. "Montar combos" (Produtos) — pedido específico da Surreal Doces:**
+
+A cliente Surreal Doces monta pacotes de coffee break com produtos já cadastrados. Um botão novo **"🎁 Montar combos"** na tela de Produtos abre uma tela própria (`#/combos`) onde é possível:
+
+- Criar um combo com nome e, opcionalmente, **"para quantas pessoas"** (campo só informativo — mostra custo/preço por pessoa, mas **não multiplica automaticamente** a quantidade de cada item: a quantidade de cada produto é digitada item a item, igual ao "Adicionar insumo" de Produtos/Serviços).
+- Adicionar produtos já cadastrados com a quantidade de cada um, através do mesmo padrão de modal usado em "Adicionar insumo" (busca por nome, fica aberto para adicionar vários seguidos).
+- Ver, calculado **ao vivo** (nunca congelado — se o preço ou o custo de um produto mudar depois, o combo reflete a mudança automaticamente): custo total, preço de venda sugerido (soma do preço de venda atual de cada item na quantidade informada) e lucro.
+- Sobrescrever o preço de venda do combo manualmente (por exemplo, para dar um desconto por fechar o pacote inteiro) — se deixado em branco, usa a soma sugerida dos itens.
+- Emitir um **PDF de proposta comercial** para enviar ao cliente, com nome do combo, nome de cada produto, quantidade, preço de venda, para quantas pessoas e a data — **sem nenhum dado de custo ou lucro** (isso é só para uso interno seu, dentro do sistema).
+- Combos ficam salvos como **cadastro reutilizável** (não é um cálculo avulso que se perde ao fechar a tela) — dá para reabrir, editar e reemitir o PDF sempre que precisar.
+- Um produto que está sendo usado em um combo não pode ser excluído em Produtos (mesma proteção já existente para produto já vendido) — é preciso removê-lo do combo primeiro.
+
+**3. Margem real vs Margem desejada (Análise Gerencial de Produtos):**
+
+Você notou que produtos de revenda (ex: "COCA COLA Lata") apareciam na Análise Gerencial com o aviso "SEM PREÇO CALCULADO", e pediu que a análise passasse a ser feita em cima da **margem real** (a que realmente está sendo praticada, calculada a partir do preço de venda atual) em vez da **margem desejada** (o alvo cadastrado no produto) — com uma coluna própria para cada uma.
+
+Investigando a causa do "sem preço calculado": produtos de revenda não têm insumos/itens de ficha técnica, então o cálculo de custo variável deles sempre dava zero — e o sistema trata custo zero como "não é possível calcular preço", descartando o resultado inteiro (inclusive a margem real, que nem dependia desse cálculo estar certo). O problema não aparecia só na Análise: as mesmas telas de Precificação, Alertas e exportações também ficavam sem calcular nada para produtos de revenda. A correção foi na raiz: o custo de um produto de revenda passou a incluir o **preço de compra** cadastrado nele (`Calc.calcularCustoFicha`) — isso corrige automaticamente todas as telas que dependiam desse cálculo, sem precisar de um caminho separado para revenda em cada uma.
+
+Com a raiz corrigida:
+
+- A tabela "Comparação entre produtos" da Análise Gerencial ganhou as colunas **Margem real** e **Margem desejada** lado a lado (além de Custo, Preço e Lucro, que agora refletem o preço de venda ATUAL, não mais um preço-sugerido teórico) — produtos sem custo cadastrado continuam sinalizados ("sem custo cadastrado"), mas célula a célula (a Margem desejada, por exemplo, continua aparecendo mesmo sem custo, já que é um campo direto do cadastro).
+- Os destaques da tabela ("maior margem", "menor margem"), a seção "Oportunidades (margem x volume)" e a "Análise FLYNOW" passaram a usar a margem real (só entre os produtos que já têm preço de venda informado).
+- O alerta de oportunidade (Alertas) passou a usar a margem real pelo mesmo motivo.
+- Um efeito colateral identificado e corrigido: como o cálculo de preço sugerido de revenda passou a "funcionar" (antes ele nunca calculava nada), o campo "Valor" de uma nova venda passou a sugerir, por um instante, um preço teórico de margem em vez do preço de venda atualmente cadastrado no produto — corrigido para sempre priorizar o preço de venda atual (é o que a etiqueta do campo já dizia: "preço de venda do item"), caindo no cálculo teórico só quando não há preço de venda informado ainda.
+
+### 33.1 O que rodar
+
+Rode `sql/021_valor_em_caixa_combos.sql` no SQL Editor do Supabase (cole o arquivo inteiro → Run). Ele adiciona: em `companies`, as colunas `saldo_inicial_caixa` e `saldo_inicial_data`; e duas tabelas novas, `combos` (nome, pessoas, preço de venda, observações) e `combos_itens` (produto + quantidade de cada item de um combo), com a mesma proteção de segurança por empresa das demais tabelas. Seguro rodar mais de uma vez. Depois, suba os arquivos alterados no GitHub.
+
+### 33.2 Testes realizados
+
+- **Margem real vs desejada** (novo arquivo `tests/test-margem-real-analise-render.js`, 17 verificações): confirma que o custo de um produto de revenda passa a incluir o preço de compra (e que isso NÃO acontece com um produto fabricado, mesmo que o campo de preço de compra esteja preenchido por engano); que o produto de revenda deixa de cair em erro e passa a ter margem real calculada; que a tabela da Análise Gerencial mostra as colunas "Margem real" e "Margem desejada"; que um produto de revenda não aparece mais com "sem preço calculado"; que um produto sem nenhum custo cadastrado continua sinalizado, mas mostrando a margem desejada mesmo assim; e que um produto com custo mas sem preço de venda informado mostra a margem desejada sem quebrar por falta da margem real.
+- **Valor em caixa** (verificações novas em `tests/test-store-mock.js` e ajuste em `tests/test-etapa4-dashboard-render.js` para o novo rótulo): o valor manual só entra na soma quando a data informada é igual ou anterior ao início do período consultado (testado com data antes, depois e exatamente no início do período); `Store.updateMeta` grava e persiste `saldoInicialCaixa`/`saldoInicialData`.
+- **Montar combos** (novo arquivo `tests/test-montar-combos-render.js`, 28 verificações, e verificações novas em `tests/test-store-mock.js`): o botão em Produtos navega para a tela de combos; criar um combo e adicionar produtos calcula custo/preço/lucro corretamente ao vivo; editar a quantidade de um item e sobrescrever o preço de venda recalculam os totais; remover um item recalcula; um produto em uso num combo não pode ser excluído em Produtos (com a mensagem citando o nome do combo); o PDF de proposta mostra nome/quantidade/preço/pessoas mas nunca menciona custo ou lucro; excluir o combo funciona. No Store: todo o CRUD (`addCombo`/`getCombo`/`updateCombo`/`removeCombo`/`addItemCombo`/`updateItemCombo`/`removeItemCombo`) persiste corretamente no banco (mock).
+- **Regressão completa**: a suíte ganhou 2 arquivos de teste novos (44 no total); os demais continuam passando sem alteração de comportamento — só 1 verificação precisou ser atualizada (`test-etapa4-dashboard-render.js`, pelo novo rótulo "Valor em caixa" no lugar de "Saldo inicial") e os mocks de banco falso de 10 arquivos de teste precisaram ganhar as tabelas `combos`/`combos_itens` vazias (mesmo ajuste que já tinha acontecido quando `servicos_itens` foi criada).

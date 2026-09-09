@@ -42,7 +42,12 @@ const Alertas = {
         }
       }
 
-      margensValidas.push({ ficha, margemPct: resultado.margemPct, volume: ficha.volumeVendidoMensal });
+      // Ajuste pedido pela usuária: oportunidade também deve ser calculada
+      // em cima da margem REAL (preço atualmente praticado), não da margem
+      // desejada — só entram os produtos que já têm preço de venda informado.
+      if(resultado.comparacaoPrecoAtual){
+        margensValidas.push({ ficha, margemPct: resultado.comparacaoPrecoAtual.margemAtualPct, volume: ficha.volumeVendidoMensal });
+      }
     });
 
     // ALERTA DE CUSTO FIXO PRÓXIMO DO VENCIMENTO — Ajuste pós-7.3

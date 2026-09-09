@@ -96,19 +96,31 @@ const Analise = {
     return frases;
   },
 
-  /** Análise comparativa entre todos os produtos, para Análise Gerencial. */
+  /**
+   * Análise comparativa entre todos os produtos, para Análise Gerencial.
+   * Ajuste pedido pela usuária: a análise deve ser feita em cima da MARGEM
+   * REAL (comparacaoPrecoAtual.margemAtualPct — calculada a partir do preço
+   * de venda atualmente praticado), não da margem desejada (o alvo definido
+   * no cadastro). Só entram na comparação de margem os produtos que já têm
+   * preço de venda informado (é o que permite calcular a margem real).
+   */
   analisarCarteira(precificacoes){
     const validos = precificacoes.filter(p=>!p.resultado.erro);
     if(validos.length===0) return ['Cadastre ao menos um produto com custo e margem definidos para ver a análise comparativa.'];
     const frases = [];
-    const porMargem = [...validos].sort((a,b)=> b.resultado.margemPct - a.resultado.margemPct);
-    const maiorMargem = porMargem[0], menorMargem = porMargem[porMargem.length-1];
-    frases.push(`"${maiorMargem.ficha.nome}" é o produto com maior margem estimada (${maiorMargem.resultado.margemPct.toFixed(1)}%).`);
-    if(validos.length>1){
-      frases.push(`"${menorMargem.ficha.nome}" é o produto com menor margem estimada (${menorMargem.resultado.margemPct.toFixed(1)}%). Pode ser interessante revisar o custo ou o preço deste produto.`);
+    const comMargemReal = validos.filter(p=>p.resultado.comparacaoPrecoAtual);
+    if(comMargemReal.length===0){
+      frases.push('Nenhum produto com custo calculado tem preço de venda informado ainda — cadastre o preço atual de venda em cada produto para ver a comparação por margem real.');
+    } else {
+      const porMargem = [...comMargemReal].sort((a,b)=> b.resultado.comparacaoPrecoAtual.margemAtualPct - a.resultado.comparacaoPrecoAtual.margemAtualPct);
+      const maiorMargem = porMargem[0], menorMargem = porMargem[porMargem.length-1];
+      frases.push(`"${maiorMargem.ficha.nome}" é o produto com maior margem real (${maiorMargem.resultado.comparacaoPrecoAtual.margemAtualPct.toFixed(1)}%).`);
+      if(comMargemReal.length>1){
+        frases.push(`"${menorMargem.ficha.nome}" é o produto com menor margem real (${menorMargem.resultado.comparacaoPrecoAtual.margemAtualPct.toFixed(1)}%). Pode ser interessante revisar o custo ou o preço deste produto.`);
+      }
     }
-    const porCusto = [...validos].sort((a,b)=>b.resultado.custoTotalUnitario-a.resultado.custoTotalUnitario);
-    frases.push(`"${porCusto[0].ficha.nome}" é o produto com maior custo total por unidade (${fmtBRL(porCusto[0].resultado.custoTotalUnitario)}).`);
+    const porCusto = [...validos].sort((a,b)=>b.resultado.custoBaseParaMargem-a.resultado.custoBaseParaMargem);
+    frases.push(`"${porCusto[0].ficha.nome}" é o produto com maior custo total por unidade (${fmtBRL(porCusto[0].resultado.custoBaseParaMargem)}).`);
     const abaixoDoRecomendado = validos.filter(p=>p.resultado.comparacaoPrecoAtual && p.resultado.comparacaoPrecoAtual.diferencaRS>0);
     if(abaixoDoRecomendado.length>0){
       frases.push(`${abaixoDoRecomendado.length} produto(s) estão com o preço atual abaixo do preço sugerido pelo sistema: ${abaixoDoRecomendado.map(p=>p.ficha.nome).join(', ')}. Vale avaliar uma revisão.`);

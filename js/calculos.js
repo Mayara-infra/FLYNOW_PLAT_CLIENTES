@@ -124,8 +124,14 @@ const Calc = {
     const custoInsumos = itens.reduce((soma,i)=>soma + (i.custo||0), 0);
     const ca = ficha.custosAdicionais || {embalagem:0,frete:0,taxas:0,outros:0};
     const custoAdicionais = (Number(ca.embalagem)||0) + (Number(ca.frete)||0) + (Number(ca.taxas)||0) + (Number(ca.outros)||0);
-    const custoVariavelUnitario = custoInsumos + custoAdicionais;
-    return { itens, custoInsumos, custoAdicionais, custoVariavelUnitario };
+    // Produto de revenda não tem itens/insumos — o custo dele é o preço de
+    // compra informado no cadastro. Sem isso, custoVariavelUnitario ficava
+    // zerado para todo produto de revenda e o cálculo de preço/margem era
+    // descartado inteiro (ver calcularPrecoSugerido: custo<=0 -> erro),
+    // escondendo até a margem real (comparacaoPrecoAtual) em várias telas.
+    const custoCompra = ficha.tipoProduto==='revenda' ? (Number(ficha.precoCompra)||0) : 0;
+    const custoVariavelUnitario = custoInsumos + custoAdicionais + custoCompra;
+    return { itens, custoInsumos, custoAdicionais, custoCompra, custoVariavelUnitario };
   },
 
   /* ---------------------------------------------------------------
@@ -275,7 +281,8 @@ const Calc = {
         diferencaRS: diff,
         diferencaPct: (diff/ficha.precoAtual)*100,
         margemAtualPct,
-        lucroAtualEstimado
+        lucroAtualEstimado,
+        custoTotalNoPrecoAtual
       };
     }
 
@@ -761,12 +768,61 @@ const Calc = {
   },
 
   /**
-   * Saldo inicial de um mês/ano = tudo que entrou menos tudo que saiu
-   * ANTES do primeiro dia desse mês (saldo acumulado real até ali).
-   * Nunca é um valor digitado ou estimado — é a soma de entradas e
-   * saídas que o usuário já registrou.
+   * Ajuste "Montar combos" — totais de um combo (pacote de produtos já
+   * cadastrados, ex: coffee break), sempre calculados AO VIVO a partir do
+   * preço de venda e do custo ATUAIS de cada produto (nunca congelado —
+   * mesma filosofia de calcularCustoFicha/calcularCustoServico). Preço e
+   * custo de cada item usam o preço de venda atual (ficha.precoAtual) e o
+   * custo variável do produto (Calc.calcularCustoFicha — já inclui o preço
+   * de compra para produtos de revenda), multiplicados pela quantidade
+   * DIGITADA em cada item — "pessoas" é só informativo (custo/preço por
+   * pessoa), nunca multiplica a quantidade dos itens.
    */
-  saldoInicial(entradas, saidas, mes, ano){
+  calcularTotaisCombo(combo, fichas, insumosPorId){
+    const fichasPorId = {};
+    (fichas||[]).forEach(f=>{ fichasPorId[f.id] = f; });
+    const itens = (combo.itens||[]).map(item=>{
+      const ficha = fichasPorId[item.fichaId] || null;
+      if(!ficha){
+        return { ...item, ficha:null, precoUnit:0, custoUnit:0, subtotalPreco:0, subtotalCusto:0 };
+      }
+      const custoFicha = this.calcularCustoFicha(ficha, insumosPorId);
+      const precoUnit = Number(ficha.precoAtual) || 0;
+      const custoUnit = custoFicha.custoVariavelUnitario;
+      const quantidade = Number(item.quantidade) || 0;
+      return {
+        ...item, ficha, precoUnit, custoUnit,
+        subtotalPreco: precoUnit * quantidade,
+        subtotalCusto: custoUnit * quantidade
+      };
+    });
+    const custoTotal = itens.reduce((s,i)=>s+i.subtotalCusto, 0);
+    const precoVendaSugerido = itens.reduce((s,i)=>s+i.subtotalPreco, 0);
+    // Preço de venda EFETIVO do combo: o valor informado manualmente
+    // (combo.precoVenda) sobrescreve a soma sugerida dos itens — mesmo
+    // princípio de ficha.custoFixoRateado (null = automático, valor = manual).
+    const precoVendaEfetivo = combo.precoVenda!=null
+      ? Number(combo.precoVenda)
+      : (itens.length>0 ? precoVendaSugerido : null);
+    const lucro = precoVendaEfetivo!=null ? precoVendaEfetivo - custoTotal : null;
+    return { itens, custoTotal, precoVendaSugerido, precoVendaEfetivo, lucro };
+  },
+
+  /**
+   * "Valor em caixa" (antigo "Saldo inicial") de um mês/ano = tudo que
+   * entrou menos tudo que saiu ANTES do primeiro dia desse mês (saldo
+   * acumulado real até ali), somado ao valor em caixa informado
+   * manualmente pela usuária (ajuste "Valor em caixa" — o valor que a
+   * empresa já tinha quando começou a usar o sistema).
+   *
+   * `saldoManual` é opcional (compatibilidade com chamadas antigas):
+   * {valor, data}. Só entra na conta quando a data informada é igual ou
+   * anterior ao início do período consultado — do contrário o valor em
+   * caixa ainda não "existia" no momento consultado (ex: consultando um
+   * mês anterior à data em que a empresa começou a usar o sistema) e não
+   * deve ser somado, para não inflar um período que veio antes dele.
+   */
+  saldoInicial(entradas, saidas, mes, ano, saldoManual){
     const inicioMes = new Date(ano, mes-1, 1);
     const antes = (lancamentos)=> (lancamentos||[]).filter(l=>{
       if(!l.data) return false;
@@ -775,7 +831,14 @@ const Calc = {
     });
     const totalEntradas = this.somaLancamentos(antes(entradas));
     const totalSaidas = this.somaLancamentos(antes(saidas));
-    return totalEntradas - totalSaidas;
+    let base = totalEntradas - totalSaidas;
+    if(saldoManual && saldoManual.valor!=null && saldoManual.data){
+      const dataManual = new Date(saldoManual.data + 'T00:00:00');
+      if(dataManual <= inicioMes){
+        base += Number(saldoManual.valor) || 0;
+      }
+    }
+    return base;
   },
 
   /**

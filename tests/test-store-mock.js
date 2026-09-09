@@ -11,7 +11,7 @@ const vm = require('vm');
 const nodeCrypto = require('crypto');
 
 const toastLog = [];
-const db = { companies:{}, insumos:[], insumos_historico_precos:[], insumos_itens_preparo:[], fichas_tecnicas:[], fichas_tecnicas_itens:[], custos_fixos:[], taxas:[], notificacoes:[], categorias:[], categorias_produto:[], entradas:[], saidas:[], planejado:[], clientes:[], vendas:[], vendas_itens:[], servicos:[], servicos_itens:[], metas:[], reservas:[], contratos:[], contratos_parcelas:[], caixinhas:[], caixinhas_lancamentos:[], users:[], lojas:[], movimentos_estoque:[] };
+const db = { companies:{}, insumos:[], insumos_historico_precos:[], insumos_itens_preparo:[], fichas_tecnicas:[], fichas_tecnicas_itens:[], custos_fixos:[], taxas:[], notificacoes:[], categorias:[], categorias_produto:[], entradas:[], saidas:[], planejado:[], clientes:[], vendas:[], vendas_itens:[], servicos:[], servicos_itens:[], metas:[], reservas:[], contratos:[], contratos_parcelas:[], caixinhas:[], caixinhas_lancamentos:[], users:[], lojas:[], movimentos_estoque:[], combos:[], combos_itens:[] };
 db.companies['company-teste'] = { id:'company-teste', nome:'Donana Lanchonete', faturamento_medio_mensal: 15000 };
 
 function matchEq(rows, field, value){ return rows.filter(r=>r[field]===value); }
@@ -361,6 +361,57 @@ const testBody = `
   const totalEntradasAgosto = Calc.somaLancamentos(Calc.filtrarPorMes(Store.get().entradas, 8, 2026));
   const totalSaidasAgosto = Calc.somaLancamentos(Calc.filtrarPorMes(Store.get().saidas, 8, 2026));
   check('saldoInicial de setembro = saldo acumulado de agosto (tudo antes de setembro)', Math.abs(saldoInicialSetembro - (totalEntradasAgosto-totalSaidasAgosto)) < 0.001);
+
+  // Ajuste "Valor em caixa" — valor manual (5º parâmetro), só entra na conta
+  // quando a data informada é igual ou anterior ao início do período consultado.
+  const saldoComManualAntes = Calc.saldoInicial(Store.get().entradas, Store.get().saidas, 9, 2026, { valor: 1000, data: '2026-01-01' });
+  check('Valor em caixa manual (data anterior ao período) entra na soma do saldo', Math.abs(saldoComManualAntes - (saldoInicialSetembro + 1000)) < 0.001);
+  const saldoComManualDepois = Calc.saldoInicial(Store.get().entradas, Store.get().saidas, 9, 2026, { valor: 1000, data: '2026-12-01' });
+  check('Valor em caixa manual (data posterior ao período consultado) NÃO entra na soma', Math.abs(saldoComManualDepois - saldoInicialSetembro) < 0.001);
+  const saldoComManualNoInicioDoMes = Calc.saldoInicial(Store.get().entradas, Store.get().saidas, 9, 2026, { valor: 1000, data: '2026-09-01' });
+  check('Valor em caixa manual com data igual ao início do período entra na soma', Math.abs(saldoComManualNoInicioDoMes - (saldoInicialSetembro + 1000)) < 0.001);
+
+  // Store.updateMeta persiste saldoInicialCaixa/saldoInicialData (renomeação de "Saldo inicial" para "Valor em caixa").
+  Store.updateMeta({ saldoInicialCaixa: 2500, saldoInicialData: '2026-01-15' });
+  check('Store.updateMeta grava saldoInicialCaixa no cache local', Store.get().meta.saldoInicialCaixa === 2500);
+  check('Store.updateMeta grava saldoInicialData no cache local', Store.get().meta.saldoInicialData === '2026-01-15');
+  await flush();
+  check('Store.updateMeta persiste saldo_inicial_caixa na tabela companies (mock)', __db.companies['company-teste'].saldo_inicial_caixa === 2500);
+  check('Store.updateMeta persiste saldo_inicial_data na tabela companies (mock)', __db.companies['company-teste'].saldo_inicial_data === '2026-01-15');
+
+  // Ajuste "Montar combos" — CRUD completo persistido no banco falso.
+  // Produto próprio (nunca vendido) para não misturar com a proteção de
+  // "já foi vendido" testada acima com o produto "bolo" — aqui queremos
+  // isolar especificamente a proteção "está em uso num combo".
+  const produtoParaCombo = Store.addFicha({ nome:'Docinho para combo' });
+  await flush();
+  const combo1 = Store.addCombo({ nome:'Coffee break', pessoas: 15 });
+  await flush();
+  check('addCombo retorna objeto com id', !!combo1.id);
+  check('addCombo grava no banco falso', __db.combos.some(c=>c.id===combo1.id && c.nome==='Coffee break' && c.pessoas===15));
+  const itemCombo1 = Store.addItemCombo(combo1.id, { fichaId: produtoParaCombo.id, quantidade: 5 }).itens[0];
+  await flush();
+  check('addItemCombo grava no cache local', Store.getCombo(combo1.id).itens.length === 1);
+  check('addItemCombo grava no banco falso', __db.combos_itens.some(it=>it.combo_id===combo1.id && it.ficha_id===produtoParaCombo.id && it.quantidade===5));
+  Store.updateItemCombo(combo1.id, itemCombo1.id, 8);
+  await flush();
+  check('updateItemCombo atualiza a quantidade no cache local', Store.getCombo(combo1.id).itens[0].quantidade === 8);
+  check('updateItemCombo persiste a nova quantidade no banco falso', __db.combos_itens.find(it=>it.id===itemCombo1.id).quantidade === 8);
+  Store.updateCombo(combo1.id, { precoVenda: 200 });
+  await flush();
+  check('updateCombo grava preco_venda no banco falso', __db.combos.find(c=>c.id===combo1.id).preco_venda === 200);
+  const bloqueadoCombo = Store.removeFicha(produtoParaCombo.id);
+  check('removeFicha bloqueia produto em uso num combo (mesma proteção de "já vendido")', !!bloqueadoCombo.erro && /Coffee break/.test(bloqueadoCombo.erro));
+  Store.removeItemCombo(combo1.id, itemCombo1.id);
+  await flush();
+  check('removeItemCombo remove do cache local', Store.getCombo(combo1.id).itens.length === 0);
+  check('removeItemCombo remove do banco falso', !__db.combos_itens.some(it=>it.id===itemCombo1.id));
+  const liberadoAposRemoverDoCombo = Store.removeFicha(produtoParaCombo.id);
+  check('removeFicha funciona depois do produto ser removido do combo', liberadoAposRemoverDoCombo.ok === true);
+  Store.removeCombo(combo1.id);
+  await flush();
+  check('removeCombo remove do cache local', !Store.getCombo(combo1.id));
+  check('removeCombo remove do banco falso', !__db.combos.some(c=>c.id===combo1.id));
 
   // Metas e reservas — upsert por mês/ano, valor sempre digitado pelo usuário
   Store.definirMeta(8, 2026, 6000);

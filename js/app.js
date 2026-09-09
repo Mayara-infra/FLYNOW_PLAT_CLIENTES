@@ -167,6 +167,7 @@ const TITULOS = {
   'caixinhas':['4 Caixinhas','Operacional, Investimento, Reserva de Emergência e Pró-labore — divida a semana e acompanhe o saldo de cada uma'],
   'insumos':['Base de Insumos','Cadastre cada insumo uma única vez e use em quantas fichas técnicas precisar'],
   'fichas':['Produtos','Cadastre os produtos que você vende — revenda (comprado pronto) ou fabricado (com receita e insumos) — com estoque, preço e lucro'],
+  'combos':['Montar combos','Monte pacotes com produtos já cadastrados (ex: coffee break), veja o custo e o lucro calculados na hora, e emita um PDF de proposta para o cliente'],
   'movimentacoes-estoque':['Movimentações do Estoque','Histórico de entradas, saídas, ajustes e transferências de estoque'],
   'controle-estoque':['Controle de Estoque','Quantidade atual, status e custo do estoque parado de cada produto/insumo'],
   'lista-compras':['Lista de Compras','O que comprar e quanto, para voltar ao estoque máximo de cada item'],
@@ -339,6 +340,7 @@ const App = {
         case 'caixinhas': renderCaixinhas(root); break;
         case 'insumos': renderInsumos(root); break;
         case 'fichas': param ? renderFichaDetalhe(root, param) : renderFichas(root); break;
+        case 'combos': param ? renderComboDetalhe(root, param) : renderCombos(root); break;
         case 'movimentacoes-estoque': renderMovimentacoesEstoque(root); break;
         case 'controle-estoque': renderControleEstoque(root); break;
         case 'lista-compras': renderListaCompras(root); break;

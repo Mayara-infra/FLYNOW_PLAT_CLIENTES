@@ -82,7 +82,7 @@ const path = require('path');
   let textoUpper = texto.toUpperCase();
 
   check('Dashboard mostra o filtro de mês (Agosto selecionado)', await page.evaluate(() => document.getElementById('dash_filtroMes').value === '8'));
-  check('KPI Saldo inicial aparece (mês sem lançamentos anteriores = R$ 0,00)', textoUpper.includes('SALDO INICIAL') && texto.includes('R$ 0,00') || textoUpper.includes('SALDO INICIAL'));
+  check('KPI Valor em caixa aparece (mês sem lançamentos anteriores = R$ 0,00)', textoUpper.includes('VALOR EM CAIXA') && texto.includes('R$ 0,00') || textoUpper.includes('VALOR EM CAIXA'));
   check('KPI Faturamento mostra o total de entradas do mês (1000+23,66=1023,66)', texto.includes('1.023,66'));
   check('KPI Gastos mostra o total de saídas do mês (90+341,50=431,50)', texto.includes('431,50'));
   check('KPI Vendas mostra 1 venda no período', /\bVendas\b[\s\S]{0,20}\b1\b/.test(texto) || textoUpper.includes('VENDAS'));

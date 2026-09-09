@@ -26,7 +26,7 @@
 
 function estadoPadrao(){
   return {
-    meta: { empresa: '', faturamentoMedioMensal: null, segmentoNegocio: null, atualizadoEm: null },
+    meta: { empresa: '', faturamentoMedioMensal: null, segmentoNegocio: null, saldoInicialCaixa: null, saldoInicialData: null, atualizadoEm: null },
     insumos: [],
     fichas: [],
     custosFixos: [],
@@ -59,7 +59,10 @@ function estadoPadrao(){
     // e Lojas (rótulo de rastreio — o saldo de estoque continua sendo um
     // número só por empresa, nunca separado por loja).
     lojas: [],
-    movimentosEstoque: []
+    movimentosEstoque: [],
+    // Ajuste "Montar combos" — pacotes de produtos já cadastrados (ex: coffee
+    // break), salvos como cadastro reutilizável (ver sql/021).
+    combos: []
   };
 }
 
@@ -104,6 +107,7 @@ const Store = {
     if(!this._state.lojas) this._state.lojas = [];
     if(!this._state.movimentosEstoque) this._state.movimentosEstoque = [];
     if(!this._state.categoriasProduto) this._state.categoriasProduto = [];
+    if(!this._state.combos) this._state.combos = [];
     // Ajuste 19, ponto 2 — recalculado a cada leitura (nunca persistido)
     // para nunca depender de passar por addEntrada/updateEntrada: cobre
     // também um estado montado à mão (testes) ou qualquer forma futura de
@@ -118,8 +122,8 @@ const Store = {
     const sb = _sb();
     const estado = estadoPadrao();
 
-    const [empresaRes, insumosRes, histRes, itensPreparoRes, fichasRes, itensRes, custosRes, taxasRes, notifRes, categoriasRes, categoriasProdutoRes, entradasRes, saidasRes, planejadoRes, clientesRes, vendasRes, vendasItensRes, servicosRes, servicosItensRes, metasRes, reservasRes, contratosRes, contratosParcelasRes, caixinhasRes, caixinhasLancamentosRes, usuariosEmpresaRes, lojasRes, movimentosEstoqueRes] = await Promise.all([
-      sb.from('companies').select('nome, faturamento_medio_mensal, segmento_negocio').eq('id', companyId).single(),
+    const [empresaRes, insumosRes, histRes, itensPreparoRes, fichasRes, itensRes, custosRes, taxasRes, notifRes, categoriasRes, categoriasProdutoRes, entradasRes, saidasRes, planejadoRes, clientesRes, vendasRes, vendasItensRes, servicosRes, servicosItensRes, metasRes, reservasRes, contratosRes, contratosParcelasRes, caixinhasRes, caixinhasLancamentosRes, usuariosEmpresaRes, lojasRes, movimentosEstoqueRes, combosRes, combosItensRes] = await Promise.all([
+      sb.from('companies').select('nome, faturamento_medio_mensal, segmento_negocio, saldo_inicial_caixa, saldo_inicial_data').eq('id', companyId).single(),
       sb.from('insumos').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
       sb.from('insumos_historico_precos').select('*').eq('company_id', companyId).order('data', {ascending:true}),
       sb.from('insumos_itens_preparo').select('*').eq('company_id', companyId),
@@ -146,13 +150,17 @@ const Store = {
       sb.from('caixinhas_lancamentos').select('*').eq('company_id', companyId).order('data', {ascending:false}),
       sb.from('users').select('id, nome, email, papel, criado_em, ultimo_acesso, funcao').eq('company_id', companyId).order('criado_em', {ascending:true}),
       sb.from('lojas').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
-      sb.from('movimentos_estoque').select('*').eq('company_id', companyId).order('criado_em', {ascending:false})
+      sb.from('movimentos_estoque').select('*').eq('company_id', companyId).order('criado_em', {ascending:false}),
+      sb.from('combos').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
+      sb.from('combos_itens').select('*').eq('company_id', companyId)
     ]);
 
     if(empresaRes.data){
       estado.meta.empresa = empresaRes.data.nome || '';
       estado.meta.faturamentoMedioMensal = empresaRes.data.faturamento_medio_mensal;
       estado.meta.segmentoNegocio = empresaRes.data.segmento_negocio || null;
+      estado.meta.saldoInicialCaixa = empresaRes.data.saldo_inicial_caixa==null ? null : Number(empresaRes.data.saldo_inicial_caixa);
+      estado.meta.saldoInicialData = empresaRes.data.saldo_inicial_data || null;
     }
 
     const historicoPorInsumo = {};
@@ -416,6 +424,20 @@ const Store = {
       criadoPor: m.criado_por || null, criadoEm: m.criado_em
     }));
 
+    // Ajuste "Montar combos" — pacotes de produtos já cadastrados (ver sql/021).
+    const itensComboPorCombo = {};
+    (combosItensRes.data || []).forEach(it=>{
+      (itensComboPorCombo[it.combo_id] ||= []).push({ id: it.id, fichaId: it.ficha_id, quantidade: Number(it.quantidade) });
+    });
+    estado.combos = (combosRes.data || []).map(c=>({
+      id: c.id, nome: c.nome,
+      pessoas: c.pessoas==null ? null : Number(c.pessoas),
+      precoVenda: c.preco_venda==null ? null : Number(c.preco_venda),
+      observacoes: c.observacoes || '',
+      criadoPor: c.criado_por || null, criadoEm: c.criado_em,
+      itens: itensComboPorCombo[c.id] || []
+    }));
+
     // Ajuste 19, ponto 2 — garante que as duas categorias de sistema
     // "Transferência entre contas" (uma de entrada, uma de saída) existem,
     // criando-as automaticamente na primeira vez (o pedido foi "o sistema
@@ -443,6 +465,8 @@ const Store = {
     if('empresa' in dados) patch.nome = dados.empresa;
     if('faturamentoMedioMensal' in dados) patch.faturamento_medio_mensal = dados.faturamentoMedioMensal;
     if('segmentoNegocio' in dados) patch.segmento_negocio = dados.segmentoNegocio;
+    if('saldoInicialCaixa' in dados) patch.saldo_inicial_caixa = dados.saldoInicialCaixa;
+    if('saldoInicialData' in dados) patch.saldo_inicial_data = dados.saldoInicialData;
     if(Object.keys(patch).length){
       _persistir(_sb().from('companies').update(patch).eq('id', this._companyId), 'dados da empresa');
     }
@@ -458,7 +482,12 @@ const Store = {
     _persistir(Promise.all([
       sb.from('fichas_tecnicas_itens').delete().eq('company_id', companyId),
       sb.from('insumos_historico_precos').delete().eq('company_id', companyId),
-      sb.from('notificacoes').delete().eq('company_id', companyId)
+      sb.from('notificacoes').delete().eq('company_id', companyId),
+      // combos_itens referencia fichas_tecnicas com "on delete restrict" (ver
+      // sql/021) — precisa ser apagado ANTES de fichas_tecnicas, senão a
+      // exclusão de fichas falha. Apagar "combos" já basta: combos_itens
+      // está em cascade a partir de combos (ver sql/021).
+      sb.from('combos').delete().eq('company_id', companyId)
     ]).then(()=>Promise.all([
       sb.from('fichas_tecnicas').delete().eq('company_id', companyId),
       sb.from('insumos').delete().eq('company_id', companyId),
@@ -889,6 +918,12 @@ const Store = {
   removeFicha(id){
     const emUso = this._state.vendas.some(v=>v.itens.some(it=>it.fichaId===id));
     if(emUso) return {erro:'Este produto já foi vendido (existe em uma ou mais vendas registradas) e não pode ser excluído, para não perder o histórico. Se não quiser mais vendê-lo, você pode apenas deixar de usá-lo.'};
+    // Ajuste "Montar combos" — combos_itens referencia a ficha no banco com
+    // "on delete restrict" (ver sql/021): bloqueamos aqui também, para não
+    // deixar o Store local fora de sincronia com o banco (a exclusão local
+    // aconteceria, mas a exclusão real falharia).
+    const emCombo = (this._state.combos||[]).filter(c=>c.itens.some(it=>it.fichaId===id));
+    if(emCombo.length>0) return {erro:`Este produto está sendo usado no(s) combo(s) "${emCombo.map(c=>c.nome).join('", "')}" e não pode ser excluído. Remova-o do(s) combo(s) primeiro.`};
     const ficha = this.getFicha(id);
     this._state.fichas = this._state.fichas.filter(f=>f.id!==id);
     _persistir(_sb().from('fichas_tecnicas').delete().eq('id', id), `remoção da ficha "${ficha ? ficha.nome : ''}"`);
@@ -1582,6 +1617,83 @@ const Store = {
     servico.itens = servico.itens.filter(it=>it.id!==itemId);
     _persistir(_sb().from('servicos_itens').delete().eq('id', itemId), `remoção de item do serviço "${servico.nome}"`);
     return servico;
+  },
+
+  /* ---------------------------------------------------------------
+     MONTAR COMBOS (Produtos) — pacotes de produtos já cadastrados (ex:
+     coffee break da Surreal Doces), salvos como cadastro reutilizável
+     (ver sql/021). Custo e preço NUNCA são congelados aqui — cada tela
+     recalcula ao vivo a partir do preço/custo ATUAL de cada produto do
+     combo (mesma filosofia de fichas técnicas), então o Store só guarda
+     o cadastro (nome, pessoas, preço de venda do combo, itens com
+     quantidade) — nunca um custo ou lucro calculado.
+  --------------------------------------------------------------- */
+  addCombo(dados){
+    const id = uuidv4();
+    const item = {
+      id, nome: dados.nome, pessoas: dados.pessoas ?? null, precoVenda: dados.precoVenda ?? null,
+      observacoes: dados.observacoes || '', criadoPor: (Auth.state && Auth.state.userId) || null,
+      criadoEm: new Date().toISOString(), itens: []
+    };
+    this._state.combos.push(item);
+    _persistir(_sb().from('combos').insert({
+      id, company_id: this._companyId, nome: item.nome, pessoas: item.pessoas,
+      preco_venda: item.precoVenda, observacoes: item.observacoes, criado_por: item.criadoPor,
+      criado_em: item.criadoEm
+    }), `combo "${item.nome}"`);
+    return item;
+  },
+  getCombo(id){
+    return this._state.combos.find(c=>c.id===id) || null;
+  },
+  updateCombo(id, dados){
+    const item = this.getCombo(id);
+    if(!item) return null;
+    Object.assign(item, dados);
+    const patch = {};
+    if('nome' in dados) patch.nome = item.nome;
+    if('pessoas' in dados) patch.pessoas = item.pessoas;
+    if('precoVenda' in dados) patch.preco_venda = item.precoVenda;
+    if('observacoes' in dados) patch.observacoes = item.observacoes;
+    if(Object.keys(patch).length){
+      _persistir(_sb().from('combos').update(patch).eq('id', id), `combo "${item.nome}"`);
+    }
+    return item;
+  },
+  /** Sem restrição de "já usado" — um combo é só uma proposta/cadastro, não um lançamento financeiro. */
+  removeCombo(id){
+    const item = this.getCombo(id);
+    this._state.combos = this._state.combos.filter(c=>c.id!==id);
+    _persistir(_sb().from('combos').delete().eq('id', id), `remoção do combo "${item ? item.nome : ''}"`);
+    return {ok:true};
+  },
+  addItemCombo(comboId, item){
+    const combo = this.getCombo(comboId);
+    if(!combo) return null;
+    const id = uuidv4();
+    const quantidade = Number(item.quantidade)||0;
+    combo.itens.push({ id, fichaId: item.fichaId, quantidade });
+    _persistir(_sb().from('combos_itens').insert({
+      id, company_id: this._companyId, combo_id: comboId, ficha_id: item.fichaId, quantidade
+    }), `item do combo "${combo.nome}"`);
+    return combo;
+  },
+  /** Só a quantidade é editável depois de adicionado (o produto em si — remove e adiciona de novo). */
+  updateItemCombo(comboId, itemId, quantidade){
+    const combo = this.getCombo(comboId);
+    if(!combo) return null;
+    const it = combo.itens.find(i=>i.id===itemId);
+    if(!it) return null;
+    it.quantidade = Number(quantidade)||0;
+    _persistir(_sb().from('combos_itens').update({ quantidade: it.quantidade }).eq('id', itemId), `quantidade de item do combo "${combo.nome}"`);
+    return combo;
+  },
+  removeItemCombo(comboId, itemId){
+    const combo = this.getCombo(comboId);
+    if(!combo) return null;
+    combo.itens = combo.itens.filter(it=>it.id!==itemId);
+    _persistir(_sb().from('combos_itens').delete().eq('id', itemId), `remoção de item do combo "${combo.nome}"`);
+    return combo;
   },
 
   /* ---------------- ETAPA 4: METAS DE FATURAMENTO ---------------- */

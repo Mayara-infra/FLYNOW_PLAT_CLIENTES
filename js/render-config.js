@@ -24,6 +24,15 @@ function renderConfig(root){
           </select>
           <span class="help">Usado pela Análise FLYNOW (no Dashboard) para acrescentar dicas gerais do segmento — nunca muda nenhum cálculo financeiro.</span>
         </div>
+        <div class="field">
+          <label>Valor em caixa <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+          <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="cfg_saldoInicialCaixa" value="${state.meta.saldoInicialCaixa??''}" placeholder="0,00" onchange="Store.updateMeta({saldoInicialCaixa: this.value===''?null:parseFloat(this.value)});showToast('Salvo.');App.rerender();"></div>
+          <span class="help">O valor que a empresa já tinha em caixa na data em que começou a usar o sistema. Informe uma única vez — a partir da data ao lado, o "Valor em caixa" do Dashboard passa a somar este valor às entradas e saídas registradas.</span>
+        </div>
+        <div class="field">
+          <label>Data do valor em caixa</label>
+          <input type="date" id="cfg_saldoInicialData" value="${state.meta.saldoInicialData||''}" onchange="Store.updateMeta({saldoInicialData: this.value||null});showToast('Salvo.');App.rerender();">
+        </div>
       </div>
     </div>
 

@@ -106,11 +106,21 @@ function abrirFormVenda(){
 }
 
 function _precoSugeridoOuAtual(ficha){
+  // Preferir sempre o preço de venda ATUAL cadastrado no produto — é o preço
+  // que a empresa realmente cobra do cliente na ponta. O preço calculado
+  // pela fórmula de precificação (margem desejada) só entra como estimativa
+  // quando ainda não há preço de venda informado. Ajuste ligado à correção
+  // do custo de produtos de revenda (ver Calc.calcularCustoFicha): antes,
+  // produtos de revenda "por acidente" caíam sempre neste fallback (o
+  // cálculo dava erro por falta de custo); agora que o custo deles é
+  // calculado corretamente, o preço de venda atual precisa continuar sendo
+  // priorizado explicitamente, para não sugerir aqui um preço-alvo teórico
+  // no lugar do preço que já é praticado.
+  if(ficha.precoAtual!=null && ficha.precoAtual>0) return ficha.precoAtual;
   const state = Store.get();
   const insumosPorId = Object.fromEntries(state.insumos.map(i=>[i.id,i]));
   const r = Calc.calcularPrecificacaoFicha(ficha, insumosPorId, state.taxas, Calc.totalCustosFixos(state.custosFixos), state.fichas);
-  if(!r.erro) return Calc.arredonda(r.preco);
-  return ficha.precoAtual || 0;
+  return r.erro ? 0 : Calc.arredonda(r.preco);
 }
 
 /** Monta uma linha de item padrão: prefere produto se houver, senão serviço. */

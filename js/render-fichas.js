@@ -28,6 +28,7 @@ function renderFichas(root){
           </select>
         </div>
         <button class="btn btn-secondary" onclick="abrirImportarProdutos()">⬆️ Importar produtos</button>
+        <button class="btn btn-secondary" onclick="App.navigate('combos')">🎁 Montar combos</button>
         <button class="btn btn-primary" onclick="abrirFormNovaFicha()">+ Cadastre seu produto</button>
       </div>
     </div>
@@ -101,7 +102,9 @@ function renderListaFichas(){
           const c = Calc.calcularCustoFicha(f, insumosPorId);
           const minimo = f.estoqueMinimo ?? f.estoqueReporEm;
           const estoqueBaixo = f.estoqueQtd!=null && minimo!=null && f.estoqueQtd<=minimo;
-          const custoUnitario = f.tipoProduto==='revenda' ? f.precoCompra : c.custoVariavelUnitario;
+          // c.custoVariavelUnitario já inclui o preço de compra para produtos
+          // de revenda (ver Calc.calcularCustoFicha) — mesmo valor de f.precoCompra.
+          const custoUnitario = c.custoVariavelUnitario;
           const lucro = Calc.lucroRevenda({precoCompra:custoUnitario, precoVenda:f.precoAtual});
           const cor = corCategoria(f.categoria);
           const diasVenc = Calc.diasParaVencer(f.dataVencimento);
