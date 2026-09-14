@@ -92,6 +92,26 @@ const path = require('path');
   check('Movimentação diária tem 31 linhas (agosto tem 31 dias)', await page.evaluate(() => document.querySelectorAll('.data-table tbody tr').length > 20));
   check('Gastos fixos lista "Aluguel"', textoUpper.includes('ALUGUEL'));
   check('Gastos variáveis lista "Materiais"', textoUpper.includes('MATERIAIS'));
+  // Ajuste visual "Resumo dos seus gastos" — cor por categoria + Real verde/vermelho.
+  check('Categoria "Aluguel" (real 90 dentro do estimado 930) mostra o Real na cor de sucesso, sem aviso', await page.evaluate(() => {
+    const tr = Array.from(document.querySelectorAll('.data-table tr')).find(tr=>tr.textContent.includes('Aluguel'));
+    const tdReal = tr ? tr.querySelector('td[data-label="Real"]') : null;
+    return !!tdReal && (tdReal.getAttribute('style')||'').includes('--ok') && !tdReal.textContent.includes('⚠️');
+  }));
+  check('Categoria "Materiais" (real 341,50 estourou o estimado 100) mostra o Real na cor de erro com aviso ⚠️', await page.evaluate(() => {
+    const tr = Array.from(document.querySelectorAll('.data-table tr')).find(tr=>tr.textContent.includes('Materiais'));
+    const tdReal = tr ? tr.querySelector('td[data-label="Real"]') : null;
+    return !!tdReal && (tdReal.getAttribute('style')||'').includes('--erro') && tdReal.textContent.includes('⚠️');
+  }));
+  check('Categoria de "Resumo dos seus gastos" tem um pontinho colorido ao lado do nome', await page.evaluate(() => {
+    const tr = Array.from(document.querySelectorAll('.data-table tr')).find(tr=>tr.textContent.includes('Aluguel'));
+    const tdCategoria = tr ? tr.querySelector('td[data-label="Categoria"]') : null;
+    return !!tdCategoria && !!tdCategoria.querySelector('span');
+  }));
+  check('Linha de Total de "Resumo dos seus gastos" tem fundo destacado', await page.evaluate(() => {
+    const trs = Array.from(document.querySelectorAll('.data-table tr')).filter(tr=>tr.textContent.trim().startsWith('Total'));
+    return trs.some(tr=>(tr.getAttribute('style')||'').includes('--info-bg'));
+  }));
   check('Canvas do gráfico Estimado x Real existe', await page.evaluate(() => !!document.getElementById('chartDashEstimadoReal')));
   check('Canvas do gráfico Vendas por dia existe', await page.evaluate(() => !!document.getElementById('chartDashVendasDia')));
   check('Gráfico de distribuição do fluxo de caixa foi criado (faturamento e saldo positivos)', await page.evaluate(() => !!document.getElementById('chartDashDistribuicao')));

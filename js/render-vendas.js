@@ -282,10 +282,24 @@ function excluirVenda(id){
    existindo por trás — não são mais alcançadas por nenhum botão do
    menu, mas Store.addVenda (que ambas usam) é o mesmo motor.
    ===================================================================== */
+/**
+ * Monta as <option> do seletor "O que foi vendido" para o tipo escolhido
+ * (produto = fichas técnicas, serviço = state.servicos) — usado tanto na
+ * montagem inicial do formulário quanto ao trocar o tipo (_lanc_mudarTipoItem).
+ */
+function _lanc_htmlOpcoesItem(tipo, state){
+  const lista = tipo==='servico' ? state.servicos : state.fichas;
+  const rotuloVazio = tipo==='servico' ? '— Nenhum serviço específico —' : '— Nenhum produto específico —';
+  return `<option value="">${rotuloVazio}</option>` +
+    lista.map(x=>`<option value="${x.id}" data-busca="${escapeHtml(x.nome.toLowerCase())}">${escapeHtml(x.nome)}</option>`).join('');
+}
 function abrirFormLancamento(){
   const state = Store.get();
   const categorias = state.categorias.filter(c=>c.tipo==='entrada');
   const hoje = new Date().toISOString().substring(0,10);
+  // Tipo inicial do item: produto se houver produto cadastrado, senão serviço.
+  window._lancTipoItem = state.fichas.length>0 ? 'produto' : 'servico';
+  const temAmbosTipos = state.fichas.length>0 && state.servicos.length>0;
   const html = `
     <button class="modal-close" onclick="Modal.closeCustom()">×</button>
     <h3>Nova entrada</h3>
@@ -300,15 +314,25 @@ function abrirFormLancamento(){
         </select>
       </div>
       <div class="field" style="grid-column:1/-1;">
-        <label>O que foi vendido <span style="font-weight:400;color:var(--texto-fraco)">(opcional — deixe em branco para um recebimento sem produto vinculado)</span></label>
-        <input type="text" class="busca-mini" placeholder="Buscar produto..." oninput="filtrarSelectPorTexto(this,'lc_item')" style="width:100%;margin-bottom:4px;font-size:12.5px;padding:4px 8px;">
+        <label>O que foi vendido <span style="font-weight:400;color:var(--texto-fraco)">(opcional — deixe em branco para um recebimento sem produto/serviço vinculado)</span></label>
+        ${temAmbosTipos ? `
+        <select id="lc_tipoItem" onchange="_lanc_mudarTipoItem(this.value)" style="max-width:170px;margin-bottom:6px;">
+          <option value="produto" selected>Produto</option>
+          <option value="servico">Serviço</option>
+        </select>` : ''}
+        <input type="text" class="busca-mini" id="lc_buscaItem" placeholder="Buscar..." oninput="filtrarSelectPorTexto(this,'lc_item')" style="width:100%;margin-bottom:4px;font-size:12.5px;padding:4px 8px;">
         <select id="lc_item" onchange="_lanc_mudarItem()">
-          <option value="">— Nenhum produto específico —</option>
-          ${state.fichas.map(f=>`<option value="${f.id}" data-busca="${escapeHtml(f.nome.toLowerCase())}">${escapeHtml(f.nome)}</option>`).join('')}
+          ${_lanc_htmlOpcoesItem(window._lancTipoItem, state)}
         </select>
       </div>
       <div class="field" id="lc_qtdWrap" style="display:none;"><label>Quantidade</label><input type="number" min="0.01" step="0.01" id="lc_quantidade" value="1" oninput="_lanc_recalcularValor()"></div>
-      <div class="field"><label>Cliente <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label><input type="text" id="lc_cliente" placeholder="Nome do cliente"></div>
+      <div class="field">
+        <label>Cliente <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+        <select id="lc_clienteId">
+          <option value="">Sem cliente identificado</option>
+          ${state.clientes.map(c=>`<option value="${c.id}">${escapeHtml(c.nome)}</option>`).join('')}
+        </select>
+      </div>
       <div class="field" style="grid-column:1/-1;"><label>Descrição <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label><input type="text" id="lc_descricao" placeholder="Opcional"></div>
       <div class="field">
         <label>Valor <span class="req">*</span></label>
@@ -340,19 +364,31 @@ function abrirFormLancamento(){
   `;
   Modal.openCustom(html);
 }
+/** Troca entre listar produtos (fichas) ou serviços em "O que foi vendido" — reseta a busca e o item escolhido. */
+function _lanc_mudarTipoItem(tipo){
+  window._lancTipoItem = tipo==='servico' ? 'servico' : 'produto';
+  const state = Store.get();
+  const select = document.getElementById('lc_item');
+  if(select) select.innerHTML = _lanc_htmlOpcoesItem(window._lancTipoItem, state);
+  const busca = document.getElementById('lc_buscaItem');
+  if(busca) busca.value = '';
+  _lanc_mudarItem();
+}
 function _lanc_atualizarSemana(){
   const data = document.getElementById('lc_data').value;
   const el = document.getElementById('lc_semana');
   if(el) el.value = Calc.semanaDoAno(data) ?? '';
 }
-/** Mostra/esconde os campos que só fazem sentido quando um produto foi escolhido (quantidade, status fiado) e recalcula o valor sugerido. */
+/** Mostra/esconde os campos que só fazem sentido quando um produto/serviço foi escolhido (quantidade, status fiado) e recalcula o valor sugerido. */
 function _lanc_mudarItem(){
-  const fichaId = document.getElementById('lc_item').value;
+  const itemId = document.getElementById('lc_item').value;
   const wrapQtd = document.getElementById('lc_qtdWrap');
   const wrapStatus = document.getElementById('lc_statusWrap');
-  if(wrapQtd) wrapQtd.style.display = fichaId ? '' : 'none';
-  if(wrapStatus) wrapStatus.style.display = fichaId ? '' : 'none';
-  _lanc_puxarCategoriaDoProduto(fichaId);
+  if(wrapQtd) wrapQtd.style.display = itemId ? '' : 'none';
+  if(wrapStatus) wrapStatus.style.display = itemId ? '' : 'none';
+  // Puxar categoria automática pelo cadastro só existe para produtos (fichas
+  // técnicas têm um campo "categoria" próprio; serviços não têm equivalente).
+  if(window._lancTipoItem!=='servico') _lanc_puxarCategoriaDoProduto(itemId);
   _lanc_recalcularValor();
 }
 /**
@@ -387,19 +423,22 @@ function _lanc_puxarCategoriaDoProduto(fichaId){
 /** Valor sugerido = preço de venda do item x quantidade, menos o desconto informado — sempre editável depois. */
 function _lanc_recalcularValor(){
   const state = Store.get();
-  const fichaId = document.getElementById('lc_item').value;
+  const itemId = document.getElementById('lc_item').value;
   const avisoEl = document.getElementById('lc_avisoEstoque');
-  if(!fichaId){
+  if(!itemId){
     if(avisoEl) avisoEl.innerHTML = '';
     return;
   }
-  const ficha = state.fichas.find(f=>f.id===fichaId);
+  const ehServico = window._lancTipoItem==='servico';
+  const ficha = ehServico ? null : state.fichas.find(f=>f.id===itemId);
+  const servico = ehServico ? state.servicos.find(s=>s.id===itemId) : null;
   const qtd = parseFloat(document.getElementById('lc_quantidade').value) || 0;
   const desconto = parseFloat(document.getElementById('lc_desconto').value) || 0;
-  const precoUnit = ficha ? _precoSugeridoOuAtual(ficha) : 0;
+  const precoUnit = ficha ? _precoSugeridoOuAtual(ficha) : (servico ? Number(servico.valor)||0 : 0);
   const sugerido = Math.max(0, (precoUnit*qtd) - desconto);
   const valorEl = document.getElementById('lc_valor');
   if(valorEl) valorEl.value = sugerido.toFixed(2);
+  // Aviso de estoque só se aplica a produtos — serviços não têm estoque.
   if(avisoEl){
     if(ficha && ficha.estoqueQtd!=null){
       const restante = ficha.estoqueQtd - qtd;
@@ -421,9 +460,11 @@ function salvarLancamento(){
   setErro('lc_valor', valorInvalido);
   if(dataInvalida || valorInvalido){ showToast('Verifique os campos destacados.', 'erro'); return; }
 
-  const fichaId = document.getElementById('lc_item').value || null;
+  const itemId = document.getElementById('lc_item').value || null;
+  const ehServico = window._lancTipoItem==='servico';
   const categoriaId = document.getElementById('lc_categoria').value || null;
-  const clienteNome = txtInput('lc_cliente');
+  const clienteId = document.getElementById('lc_clienteId').value || null;
+  const clienteSelecionado = clienteId ? state.clientes.find(c=>c.id===clienteId) : null;
   const descricao = txtInput('lc_descricao');
   const formaPagamento = document.getElementById('lc_formaPagamento').value;
   const taxasVal = document.getElementById('lc_taxas').value;
@@ -431,8 +472,10 @@ function salvarLancamento(){
   const taxas = taxasVal==='' ? null : (parseFloat(taxasVal)||0);
   const desconto = descontoVal==='' ? null : (parseFloat(descontoVal)||0);
 
-  if(fichaId){
-    const ficha = state.fichas.find(f=>f.id===fichaId);
+  if(itemId){
+    const ficha = ehServico ? null : state.fichas.find(f=>f.id===itemId);
+    const servico = ehServico ? state.servicos.find(s=>s.id===itemId) : null;
+    const nomeItem = ficha ? ficha.nome : (servico ? servico.nome : '');
     const quantidade = parseFloat(document.getElementById('lc_quantidade').value) || 0;
     if(quantidade<=0){ showToast('Informe uma quantidade maior que zero.', 'erro'); return; }
     const status = document.getElementById('lc_status').value;
@@ -441,15 +484,17 @@ function salvarLancamento(){
     // o desconto uma segunda vez dentro de Store.addVenda.
     const precoUnitarioEfetivo = quantidade>0 ? valor/quantidade : 0;
     Store.addVenda({
-      data, clienteNome, categoriaId, descricao: descricao || (ficha ? ficha.nome : ''), formaPagamento, status,
+      data, clienteId, clienteNome: clienteSelecionado ? clienteSelecionado.nome : '', categoriaId, descricao: descricao || nomeItem, formaPagamento, status,
       taxas, desconto,
-      itens: [{ tipo:'produto', fichaId, quantidade, precoUnitario: precoUnitarioEfetivo }]
+      itens: [ehServico
+        ? { tipo:'servico', servicoId: itemId, quantidade, precoUnitario: precoUnitarioEfetivo }
+        : { tipo:'produto', fichaId: itemId, quantidade, precoUnitario: precoUnitarioEfetivo }]
     });
     Modal.closeCustom();
     App.rerender();
-    showToast(status==='pago' ? 'Entrada registrada e estoque atualizado.' : 'Registrado como fiado (a receber).');
+    showToast(status==='pago' ? 'Entrada registrada' + (ehServico?'.':' e estoque atualizado.') : 'Registrado como fiado (a receber).');
   }else{
-    Store.addEntrada({ data, valor, categoriaId, formaPagamento, clienteNome, descricao, taxas, desconto });
+    Store.addEntrada({ data, valor, categoriaId, formaPagamento, clienteId, clienteNome: clienteSelecionado ? clienteSelecionado.nome : '', descricao, taxas, desconto });
     Modal.closeCustom();
     App.rerender();
     showToast('Entrada salva.');

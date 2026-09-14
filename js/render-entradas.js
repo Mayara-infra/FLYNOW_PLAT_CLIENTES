@@ -198,7 +198,13 @@ function abrirFormEntrada(id){
           ${FORMAS_PAGAMENTO.map(f=>`<option value="${f}" ${item&&item.formaPagamento===f?'selected':''}>${f}</option>`).join('')}
         </select>
       </div>
-      <div class="field"><label>Cliente <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label><input type="text" id="ent_cliente" value="${item?escapeHtml(item.clienteNome):''}"></div>
+      <div class="field">
+        <label>Cliente <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+        <select id="ent_clienteId">
+          <option value="">Sem cliente identificado</option>
+          ${state.clientes.map(c=>`<option value="${c.id}" ${item&&item.clienteId===c.id?'selected':''}>${escapeHtml(c.nome)}</option>`).join('')}
+        </select>
+      </div>
       <div class="field"><label>Descrição</label><input type="text" id="ent_descricao" value="${item?escapeHtml(item.descricao):''}" placeholder="Opcional"></div>
     </div>
     <div class="modal-actions">
@@ -216,11 +222,19 @@ function salvarEntrada(id){
   setErro('ent_data', dataInvalida);
   setErro('ent_valor', valorInvalido);
   if(dataInvalida || valorInvalido){ showToast('Verifique os campos destacados.', 'erro'); return; }
+  const state = Store.get();
+  const item = id ? Store.getEntrada(id) : null;
+  const clienteId = document.getElementById('ent_clienteId').value || null;
+  const clienteSelecionado = clienteId ? state.clientes.find(c=>c.id===clienteId) : null;
   const dados = {
     data, valor,
     categoriaId: document.getElementById('ent_categoria').value || null,
     formaPagamento: document.getElementById('ent_formaPagamento').value,
-    clienteNome: txtInput('ent_cliente'),
+    clienteId,
+    // Se um cliente foi selecionado no dropdown, o nome vem dele. Se nenhum
+    // foi selecionado, preserva o nome livre que já existia (entradas
+    // antigas/importadas, lançadas antes deste ajuste) em vez de apagá-lo.
+    clienteNome: clienteSelecionado ? clienteSelecionado.nome : (item ? item.clienteNome : ''),
     descricao: txtInput('ent_descricao')
   };
   if(id) Store.updateEntrada(id, dados); else Store.addEntrada(dados);

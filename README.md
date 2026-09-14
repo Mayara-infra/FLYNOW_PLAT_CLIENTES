@@ -1052,3 +1052,46 @@ Rode `sql/021_valor_em_caixa_combos.sql` no SQL Editor do Supabase (cole o arqui
 - **Valor em caixa** (verificações novas em `tests/test-store-mock.js` e ajuste em `tests/test-etapa4-dashboard-render.js` para o novo rótulo): o valor manual só entra na soma quando a data informada é igual ou anterior ao início do período consultado (testado com data antes, depois e exatamente no início do período); `Store.updateMeta` grava e persiste `saldoInicialCaixa`/`saldoInicialData`.
 - **Montar combos** (novo arquivo `tests/test-montar-combos-render.js`, 28 verificações, e verificações novas em `tests/test-store-mock.js`): o botão em Produtos navega para a tela de combos; criar um combo e adicionar produtos calcula custo/preço/lucro corretamente ao vivo; editar a quantidade de um item e sobrescrever o preço de venda recalculam os totais; remover um item recalcula; um produto em uso num combo não pode ser excluído em Produtos (com a mensagem citando o nome do combo); o PDF de proposta mostra nome/quantidade/preço/pessoas mas nunca menciona custo ou lucro; excluir o combo funciona. No Store: todo o CRUD (`addCombo`/`getCombo`/`updateCombo`/`removeCombo`/`addItemCombo`/`updateItemCombo`/`removeItemCombo`) persiste corretamente no banco (mock).
 - **Regressão completa**: a suíte ganhou 2 arquivos de teste novos (44 no total); os demais continuam passando sem alteração de comportamento — só 1 verificação precisou ser atualizada (`test-etapa4-dashboard-render.js`, pelo novo rótulo "Valor em caixa" no lugar de "Saldo inicial") e os mocks de banco falso de 10 arquivos de teste precisaram ganhar as tabelas `combos`/`combos_itens` vazias (mesmo ajuste que já tinha acontecido quando `servicos_itens` foi criada).
+
+## 34. Correção de duplicidade no "Valor em caixa", remoção do aviso amarelo, Cliente na Entrada, Produto/Serviço em "O que foi vendido" e visual do "Resumo dos seus gastos"
+
+**1. Bug de duplicidade no "Valor em caixa" (corrigido):**
+
+Você percebeu que o "Valor em caixa" do Dashboard estava vindo muito maior do que o valor informado em Configurações (ex: R$ 27.390,11 no Dashboard contra R$ 3.609,48 cadastrado). Causa: `Calc.saldoInicial` somava o valor manual **por cima** de todo o histórico de entradas/saídas já registrado antes do período consultado — ou seja, se a empresa já tinha lançamentos anteriores à data do "Valor em caixa" (o que é normal, já que a data é só quando você começou a preencher esse campo, não quando você começou a usar o sistema), esses lançamentos eram contados duas vezes: uma "escondidos" dentro do valor manual informado, e outra de novo pela soma automática.
+
+Corrigido para funcionar do jeito que você pediu: **a partir da data informada, o valor em caixa vira a nova base**, e só os lançamentos daquela data em diante entram na conta por cima dele — lançamentos anteriores à data não são mais somados de novo. Sempre que você atualizar o valor ou a data em Configurações, o Dashboard já reflete o novo cálculo na hora (o número nunca fica "travado", é recalculado do zero a cada vez).
+
+**2. Aviso amarelo removido do modal "Sobre o cálculo":**
+
+O modal (botão "Sobre o cálculo", no topo do sistema) não mostra mais o aviso amarelo sobre a metodologia de precificação ser provisória — o resto da explicação da fórmula continua lá.
+
+**3. "Cliente na Entrada" — lista suspensa de clientes cadastrados:**
+
+O campo "Cliente" de "Nova entrada" (tanto no formulário completo, que também deixa escolher um produto ou serviço, quanto no formulário simples de edição de uma entrada) era texto livre — dava pra digitar qualquer nome, mas isso nunca contava para o "Valor faturado" de ninguém na aba Clientes, mesmo digitando o nome de um cliente já cadastrado. Agora é uma **lista suspensa** com os clientes já cadastrados (continua opcional — dá pra deixar em "Sem cliente identificado"). Selecionando um cliente:
+
+- A entrada fica de verdade vinculada a ele.
+- Uma entrada avulsa (sem produto/serviço, tipo um aporte ou reembolso) com um cliente selecionado passa a somar no **"Valor faturado"** dele, na aba Clientes.
+- Também aparece no **Top Clientes do Dashboard**.
+- Uma entrada gerada automaticamente por uma Venda **nunca soma essa conta de novo** (ela já é contada através da própria venda) — não tem duplicidade nesse cálculo.
+- Excluir um cliente não apaga as entradas dele — só desvincula (`cliente_id` some, o valor e a data continuam no histórico), igual já acontecia com vendas.
+
+**4. Produto ou Serviço em "O que foi vendido" (Nova entrada):**
+
+O campo "O que foi vendido" da tela de Entradas só listava produtos cadastrados. Se a empresa também tem serviços cadastrados, agora aparece um seletor **Produto / Serviço** logo acima da busca — escolhendo "Serviço", a lista (e a busca) passam a mostrar os serviços cadastrados, e o valor sugerido é calculado a partir do valor do serviço (em vez do preço de venda de um produto). Selecionar um serviço gera uma Venda com o item marcado como serviço, exatamente como já acontecia no formulário multi-item de "Nova venda" — só que agora também nesse formulário único e mais rápido. Se a empresa só tem produtos (ou só serviços) cadastrados, o seletor nem aparece — a lista já mostra direto o que existe, sem perguntar.
+
+**5. Visual do card "Resumo dos seus gastos" (Dashboard):**
+
+Você pediu para deixar esse card mais bonito, com cores e nomes — sem virar um gráfico, só a tabela mesmo com mais identidade visual. Cada categoria (Aluguel, Energia, Marketing...) ganhou um pontinho colorido ao lado do nome (uma cor por categoria, só identidade visual, não muda nenhum cálculo). O valor "Real" de cada categoria com um Estimado cadastrado fica **verde** quando está dentro do orçamento e **vermelho com um ⚠️** quando estourou o estimado (categorias sem nenhum valor Estimado cadastrado em Planejado continuam neutras, já que não há com o que comparar). A linha de Total de cada grupo (Fixos/Variáveis) ganhou um fundo destacado para ficar mais fácil de bater o olho.
+
+### 34.1 O que rodar
+
+Rode `sql/022_cliente_id_entradas.sql` no SQL Editor do Supabase (cole o arquivo inteiro → Run). Ele adiciona a coluna `cliente_id` na tabela `entradas` (referenciando `clientes`, apagar um cliente deixa essa coluna em branco em vez de apagar a entrada). Seguro rodar mais de uma vez. Depois, suba os arquivos alterados no GitHub.
+
+### 34.2 Testes realizados
+
+- **Valor em caixa sem duplicidade** (novas verificações em `tests/test-store-mock.js`): o caso que expunha o bug antigo — valor manual com data exatamente no início do período consultado — antes retornava o valor manual somado a TODO o acumulado anterior; agora retorna só o valor manual (comprovado comparando com o resultado antigo, que dá um número bem diferente). Um segundo caso, com a data do valor manual no meio de um mês com lançamentos antes e depois dela, confirma que só os lançamentos de "a partir daquela data" entram na soma.
+- **Cliente na Entrada** (novas verificações em `tests/test-store-mock.js` e no novo arquivo `tests/test-cliente-entrada-produtoservico-render.js`): `Store.addEntrada`/`updateEntrada` gravam e atualizam `cliente_id`; `Calc.faturamentoPorCliente` e `Calc.topClientesPeriodo` somam uma entrada avulsa vinculada a um cliente (e continuam funcionando sem esse parâmetro novo, por compatibilidade); uma entrada gerada por uma venda nunca tem `clienteId` preenchido (evita duplicidade); trocar o cliente vinculado numa entrada reflete corretamente nos dois clientes (some de um, aparece no outro); excluir um cliente desvincula a entrada sem apagá-la. No navegador: o dropdown aparece nos dois formulários (completo e simples), com a opção de deixar sem cliente; salvar com um cliente escolhido reflete no "Valor faturado" da aba Clientes.
+- **Produto/Serviço em "O que foi vendido"** (`tests/test-cliente-entrada-produtoservico-render.js`): o seletor aparece só quando a empresa tem produto E serviço cadastrados; trocar para "Serviço" troca a lista e a busca; selecionar um serviço calcula o valor sugerido a partir do valor dele e mostra Quantidade; salvar cria uma Venda com o item marcado como serviço.
+- **Modal sem o aviso amarelo**: verificado que o texto de aviso não aparece mais, mantendo o resto da explicação da fórmula.
+- **Visual do "Resumo dos seus gastos"** (novas verificações em `tests/test-etapa4-dashboard-render.js`, reaproveitando o fixture que já tinha uma categoria dentro do orçamento e outra estourada): "Aluguel" (real 90, estimado 930) mostra o Real na cor de sucesso sem aviso; "Materiais" (real 341,50, estimado 100) mostra o Real na cor de erro com o ⚠️; toda categoria tem o pontinho colorido; a linha de Total tem o fundo destacado.
+- **Regressão completa**: a suíte ganhou 1 arquivo de teste novo (45 no total); os demais continuam passando — 2 arquivos precisaram ser ajustados: `test-etapa7-3-entrada-unica-render.js` (preenchia o antigo campo de texto livre "Cliente", agora seleciona um cliente cadastrado no dropdown, com o fixture ganhando 2 clientes de exemplo) e `test-etapa4-dashboard-render.js` (ganhou as verificações novas do item acima, sem perder nenhuma das anteriores).

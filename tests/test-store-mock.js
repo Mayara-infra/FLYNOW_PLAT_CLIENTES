@@ -269,6 +269,39 @@ const testBody = `
   check('removeVenda remove a venda do banco falso', !__db.vendas.some(v=>v.id===vendaPaga.id));
   check('removeVenda NÃO apaga a Entrada gerada (não some dinheiro do caixa silenciosamente)', __db.entradas.some(e=>e.id===entradaDaVenda.id));
   check('removeVenda desvincula a Entrada da venda removida (venda_id vira null localmente)', Store.get().entradas.find(e=>e.id===entradaDaVenda.id).vendaId === null);
+  check('a Entrada gerada por uma venda nunca teve clienteId preenchido (só clienteNome) — evita duplicidade ao contar faturamento por cliente', Store.get().entradas.find(e=>e.id===entradaDaVenda.id).clienteId == null);
+
+  // ---------------- Ajuste "Cliente na Entrada" — dropdown de clientes cadastrados no
+  // formulário de "Nova entrada", vinculando entradas AVULSAS (sem produto/serviço,
+  // logo sem virar Venda) a um cliente já cadastrado, pra contar no "Valor faturado"
+  // dele (aba Clientes) e no Top Clientes do Dashboard. ----------------
+  const faturamentoJoaoAntes = Calc.faturamentoPorCliente(clienteJoao.id, Store.get().vendas, Store.get().contratos, Store.get().entradas);
+  const entradaAvulsaComCliente = Store.addEntrada({ data:'2026-08-20', valor:70, clienteId: clienteJoao.id, clienteNome:'João', descricao:'Aporte' });
+  await flush();
+  check('addEntrada aceita clienteId e grava cliente_id no banco falso', __db.entradas.find(e=>e.id===entradaAvulsaComCliente.id).cliente_id === clienteJoao.id);
+  const faturamentoJoaoDepois = Calc.faturamentoPorCliente(clienteJoao.id, Store.get().vendas, Store.get().contratos, Store.get().entradas);
+  check('faturamentoPorCliente soma a entrada avulsa vinculada ao cliente (+70)', Math.abs(faturamentoJoaoDepois - (faturamentoJoaoAntes+70)) < 0.001);
+  check('faturamentoPorCliente continua funcionando sem o 4º parâmetro (compatibilidade)', Math.abs(Calc.faturamentoPorCliente(clienteJoao.id, Store.get().vendas, Store.get().contratos) - faturamentoJoaoAntes) < 0.001);
+
+  const topClientesComEntradaAvulsa = Calc.topClientesPeriodo(Calc.filtrarVendasPorMes(Store.get().vendas,8,2026), Store.get().clientes, 5, Calc.filtrarPorMes(Store.get().entradas,8,2026));
+  const linhaJoaoTop = topClientesComEntradaAvulsa.find(p=>p.clienteId===clienteJoao.id);
+  check('topClientesPeriodo (Dashboard) inclui a entrada avulsa do cliente no ranking', !!linhaJoaoTop && Math.abs(linhaJoaoTop.valor-70)<0.001);
+
+  // updateEntrada também persiste clienteId (edição do vínculo depois de criada).
+  const clienteMaria = Store.addCliente({ nome:'Maria' });
+  await flush();
+  Store.updateEntrada(entradaAvulsaComCliente.id, { clienteId: clienteMaria.id, clienteNome:'Maria' });
+  await flush();
+  check('updateEntrada atualiza o cliente_id no banco falso', __db.entradas.find(e=>e.id===entradaAvulsaComCliente.id).cliente_id === clienteMaria.id);
+  check('faturamentoPorCliente reflete a troca de cliente na entrada avulsa (some do João, aparece na Maria)',
+    Math.abs(Calc.faturamentoPorCliente(clienteJoao.id, Store.get().vendas, Store.get().contratos, Store.get().entradas) - faturamentoJoaoAntes) < 0.001 &&
+    Math.abs(Calc.faturamentoPorCliente(clienteMaria.id, Store.get().vendas, Store.get().contratos, Store.get().entradas) - 70) < 0.001
+  );
+
+  // removeCliente desvincula (NUNCA apaga) as entradas avulsas dele — mesmo padrão já usado pra vendas.
+  Store.removeCliente(clienteMaria.id);
+  await flush();
+  check('removeCliente desvincula clienteId da entrada avulsa (fica null) sem apagar a entrada', Store.getEntrada(entradaAvulsaComCliente.id).clienteId === null && !!Store.getEntrada(entradaAvulsaComCliente.id));
 
   // ---------------- Etapa 4: produtos ampliados (estoque), serviços, custos fixos/variáveis, metas, reservas ----------------
   const bolo = Store.addFicha({ nome:'Bolo de cenoura', codigo:'BOL-01', fornecedor:'Padaria Central', estoqueQtd: 10, estoqueReporEm: 3 });
@@ -364,12 +397,39 @@ const testBody = `
 
   // Ajuste "Valor em caixa" — valor manual (5º parâmetro), só entra na conta
   // quando a data informada é igual ou anterior ao início do período consultado.
+  // A partir da correção do bug de duplicidade: o valor manual vira a NOVA BASE
+  // a partir da sua data — só lançamentos daquela data em diante (até o início
+  // do período) somam por cima dele; lançamentos ANTERIORES à data do valor
+  // manual não entram mais (senão duplicaria com o que o valor manual já
+  // representa). Neste fixture, não há nenhum lançamento antes de 2026-01-01,
+  // então "a partir de 01/01" ainda pega todo o acumulado de agosto — por isso
+  // o resultado coincide com a soma antiga (saldoInicialSetembro + 1000).
   const saldoComManualAntes = Calc.saldoInicial(Store.get().entradas, Store.get().saidas, 9, 2026, { valor: 1000, data: '2026-01-01' });
-  check('Valor em caixa manual (data anterior ao período) entra na soma do saldo', Math.abs(saldoComManualAntes - (saldoInicialSetembro + 1000)) < 0.001);
+  check('Valor em caixa manual (data bem anterior ao período, sem lançamentos antes dela) soma tudo + o manual', Math.abs(saldoComManualAntes - (saldoInicialSetembro + 1000)) < 0.001);
   const saldoComManualDepois = Calc.saldoInicial(Store.get().entradas, Store.get().saidas, 9, 2026, { valor: 1000, data: '2026-12-01' });
   check('Valor em caixa manual (data posterior ao período consultado) NÃO entra na soma', Math.abs(saldoComManualDepois - saldoInicialSetembro) < 0.001);
+  // Data do valor manual EXATAMENTE no início do período consultado: nenhum
+  // lançamento entre "a data do valor manual" e "o início do mês" (é o mesmo
+  // instante) — o resultado deve ser só o valor manual (1000), SEM somar de
+  // novo o acumulado de agosto (que é anterior à data do valor manual). Esse
+  // é o caso que expõe o bug antigo: antes da correção, isto retornava
+  // saldoInicialSetembro + 1000 (duplicando o saldo de agosto).
   const saldoComManualNoInicioDoMes = Calc.saldoInicial(Store.get().entradas, Store.get().saidas, 9, 2026, { valor: 1000, data: '2026-09-01' });
-  check('Valor em caixa manual com data igual ao início do período entra na soma', Math.abs(saldoComManualNoInicioDoMes - (saldoInicialSetembro + 1000)) < 0.001);
+  check('Valor em caixa manual com data igual ao início do período NÃO duplica o acumulado anterior (é só o valor manual)', Math.abs(saldoComManualNoInicioDoMes - 1000) < 0.001);
+  // Caso central do bug relatado pela usuária: lançamentos ANTES da data do
+  // valor manual não podem ser somados de novo, só os de DEPOIS. Usamos a
+  // data do meio de agosto (entre os lançamentos de agosto já cadastrados)
+  // como data do valor em caixa e conferimos que só a parte de agosto a
+  // partir dali entra na conta.
+  const entradasAntesDaDataManual = Calc.filtrarPorMes(Store.get().entradas, 8, 2026).filter(e=>e.data < '2026-08-12');
+  const saidasAntesDaDataManual = Calc.filtrarPorMes(Store.get().saidas, 8, 2026).filter(s=>s.data < '2026-08-12');
+  check('Fixture de teste tem lançamento(s) de agosto antes de 12/08 (pré-condição do teste de duplicidade)', entradasAntesDaDataManual.length>0 || saidasAntesDaDataManual.length>0);
+  const saldoComManualNoMeioDoMesAnterior = Calc.saldoInicial(Store.get().entradas, Store.get().saidas, 9, 2026, { valor: 500, data: '2026-08-12' });
+  const totalEntradasDe12EmDiante = Calc.somaLancamentos(Calc.filtrarPorMes(Store.get().entradas, 8, 2026).filter(e=>e.data>='2026-08-12'));
+  const totalSaidasDe12EmDiante = Calc.somaLancamentos(Calc.filtrarPorMes(Store.get().saidas, 8, 2026).filter(s=>s.data>='2026-08-12'));
+  const esperadoSemDuplicar = 500 + totalEntradasDe12EmDiante - totalSaidasDe12EmDiante;
+  check('Valor em caixa manual no meio do mês anterior soma só os lançamentos a partir daquela data (sem duplicar os de antes)', Math.abs(saldoComManualNoMeioDoMesAnterior - esperadoSemDuplicar) < 0.001);
+  check('Valor em caixa manual no meio do mês anterior é diferente da soma antiga (comprova que o bug de duplicidade foi corrigido)', Math.abs(saldoComManualNoMeioDoMesAnterior - (saldoInicialSetembro + 500)) > 0.001);
 
   // Store.updateMeta persiste saldoInicialCaixa/saldoInicialData (renomeação de "Saldo inicial" para "Valor em caixa").
   Store.updateMeta({ saldoInicialCaixa: 2500, saldoInicialData: '2026-01-15' });

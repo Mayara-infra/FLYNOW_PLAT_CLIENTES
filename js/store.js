@@ -291,7 +291,7 @@ const Store = {
     estado.entradas = (entradasRes.data || []).map(e=>({
       id: e.id, data: e.data, valor: Number(e.valor), categoriaId: e.categoria_id,
       descricao: e.descricao || '', formaPagamento: e.forma_pagamento || '',
-      clienteNome: e.cliente_nome || '', vendaId: e.venda_id || null,
+      clienteNome: e.cliente_nome || '', clienteId: e.cliente_id || null, vendaId: e.venda_id || null,
       contratoId: e.contrato_id || null, criadoPor: e.criado_por || null, criadoEm: e.criado_em,
       // Ajuste pós-7.2 — campos informativos opcionais do form único de "Nova entrada".
       taxas: e.taxas==null ? null : Number(e.taxas), desconto: e.desconto==null ? null : Number(e.desconto),
@@ -1180,7 +1180,13 @@ const Store = {
     const item = {
       id, data: dados.data, valor: dados.valor, categoriaId: dados.categoriaId || null,
       descricao: dados.descricao || '', formaPagamento: dados.formaPagamento || '',
-      clienteNome: dados.clienteNome || '', vendaId: dados.vendaId || null,
+      // Ajuste "Cliente na Entrada" — clienteId (opcional) vincula a entrada a
+      // um cliente já cadastrado (aba Clientes), pra contabilizar o "Valor
+      // faturado" dele e aparecer no Top Clientes do Dashboard (ver
+      // Calc.faturamentoPorCliente/topClientesPeriodo). clienteNome continua
+      // existindo à parte (texto livre) para entradas antigas/importadas que
+      // nunca tiveram um cliente formalmente vinculado.
+      clienteNome: dados.clienteNome || '', clienteId: dados.clienteId || null, vendaId: dados.vendaId || null,
       contratoId: dados.contratoId || null,
       // Ajuste pós-7.2 — campos informativos opcionais do form único de "Nova entrada".
       taxas: dados.taxas!=null && dados.taxas!=='' ? Number(dados.taxas) : null,
@@ -1200,6 +1206,7 @@ const Store = {
     _persistir(_sb().from('entradas').insert({
       id, company_id: this._companyId, data: item.data, valor: item.valor, categoria_id: item.categoriaId,
       descricao: item.descricao, forma_pagamento: item.formaPagamento, cliente_nome: item.clienteNome,
+      cliente_id: item.clienteId,
       venda_id: item.vendaId, contrato_id: item.contratoId,
       taxas: item.taxas, desconto: item.desconto, referencia_externa: item.referenciaExterna
     }), 'entrada');
@@ -1216,6 +1223,7 @@ const Store = {
     _persistir(_sb().from('entradas').update({
       data: item.data, valor: item.valor, categoria_id: item.categoriaId,
       descricao: item.descricao, forma_pagamento: item.formaPagamento, cliente_nome: item.clienteNome,
+      cliente_id: item.clienteId ?? null,
       taxas: item.taxas ?? null, desconto: item.desconto ?? null
     }).eq('id', id), 'entrada');
     return item;
@@ -1399,9 +1407,11 @@ const Store = {
     const item = this.getCliente(id);
     this._state.clientes = this._state.clientes.filter(c=>c.id!==id);
     _persistir(_sb().from('clientes').delete().eq('id', id), `remoção do cliente "${item ? item.nome : ''}"`);
-    // Vendas antigas desse cliente continuam existindo — só perdem a referência
-    // (o banco marca cliente_id como nulo automaticamente, "on delete set null").
+    // Vendas e entradas antigas desse cliente continuam existindo — só perdem a
+    // referência (o banco marca cliente_id como nulo automaticamente, "on
+    // delete set null").
     this._state.vendas.forEach(v=>{ if(v.clienteId===id) v.clienteId = null; });
+    this._state.entradas.forEach(e=>{ if(e.clienteId===id) e.clienteId = null; });
   },
 
   /* ---------------- ETAPA 3: VENDAS ---------------- */

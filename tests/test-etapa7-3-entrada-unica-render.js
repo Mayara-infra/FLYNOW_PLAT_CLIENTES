@@ -67,7 +67,12 @@ const path = require('path');
       ],
       custosFixos:[], taxas:[], notificacoes:[],
       categorias:[ {id:'cat-vendas', nome:'Vendas de produtos', tipo:'entrada', grupo:null, criadoEm:new Date().toISOString()} ],
-      entradas:[], saidas:[], planejado:[], clientes:[], vendas:[],
+      entradas:[], saidas:[], planejado:[],
+      clientes:[
+        {id:'cliente-josy', nome:'Josy', telefone:'', observacoes:'', criadoEm:new Date().toISOString()},
+        {id:'cliente-mae', nome:'Mãe', telefone:'', observacoes:'', criadoEm:new Date().toISOString()}
+      ],
+      vendas:[],
       servicos:[], metas:[], reservas:[], contratos:[],
       caixinhas:[], caixinhasLancamentos:[],
       usuariosEmpresa: [{ id:'user-gerente-1', nome:'Dona Ana (Gerente)', email:'ana@donana.com', papel:'company_admin', funcao:'', criadoEm:new Date().toISOString(), ultimoAcesso:null }]
@@ -134,15 +139,15 @@ const path = require('path');
   await page.selectOption('#lc_item', 'ficha-pate');
   await page.waitForTimeout(100);
   await page.fill('#lc_quantidade', '2');
-  await page.fill('#lc_cliente', 'Josy');
+  await page.selectOption('#lc_clienteId', 'cliente-josy');
   await page.waitForTimeout(80);
   await page.click('button[onclick="salvarLancamento()"]');
   await page.waitForTimeout(150);
 
   const fichaPateAposVenda = await page.evaluate(() => Store.getFicha('ficha-pate'));
   check('Salvar com item baixa o estoque (20 - 2 = 18)', fichaPateAposVenda.estoqueQtd === 18);
-  const vendaCriada = await page.evaluate(() => Store.get().vendas.find(v=>v.clienteNome==='Josy'));
-  check('Salvar com item cria uma Venda (não uma Entrada solta)', !!vendaCriada && vendaCriada.itens.length===1 && vendaCriada.itens[0].quantidade===2);
+  const vendaCriada = await page.evaluate(() => Store.get().vendas.find(v=>v.clienteId==='cliente-josy'));
+  check('Salvar com item cria uma Venda (não uma Entrada solta), vinculada ao cliente escolhido no dropdown', !!vendaCriada && vendaCriada.itens.length===1 && vendaCriada.itens[0].quantidade===2 && vendaCriada.clienteNome==='Josy');
 
   let textoEntradas = await page.locator('#viewRoot').innerText();
   check('Entrada aparece na listagem com a Semana (32)', /\b32\b/.test(textoEntradas));
@@ -155,7 +160,7 @@ const path = require('path');
   await page.click('button[onclick="abrirFormLancamento()"]');
   await page.waitForTimeout(150);
   await page.fill('#lc_valor', '90');
-  await page.fill('#lc_cliente', 'Mãe');
+  await page.selectOption('#lc_clienteId', 'cliente-mae');
   await page.fill('#lc_descricao', 'Aporte extra');
   await page.waitForTimeout(80);
   await page.click('button[onclick="salvarLancamento()"]');
@@ -164,7 +169,7 @@ const path = require('path');
   const fichaPateAposEntradaSimples = await page.evaluate(() => Store.getFicha('ficha-pate'));
   check('Entrada sem item NÃO mexe no estoque (continua 18)', fichaPateAposEntradaSimples.estoqueQtd === 18);
   const entradaSimplesCriada = await page.evaluate(() => Store.get().entradas.find(e=>e.clienteNome==='Mãe'));
-  check('Entrada sem item é uma Entrada direta (sem vendaId)', !!entradaSimplesCriada && entradaSimplesCriada.vendaId===null && entradaSimplesCriada.valor===90);
+  check('Entrada sem item é uma Entrada direta (sem vendaId), vinculada ao cliente escolhido no dropdown', !!entradaSimplesCriada && entradaSimplesCriada.vendaId===null && entradaSimplesCriada.valor===90 && entradaSimplesCriada.clienteId==='cliente-mae');
 
   check('Nenhum erro de JS disparado durante todo o teste', pageErrors.length === 0);
 

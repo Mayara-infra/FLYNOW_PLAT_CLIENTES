@@ -22,16 +22,16 @@ function renderListaClientes(){
     return;
   }
   const clientesOrdenados = [...state.clientes].sort((a,b)=>
-    Calc.faturamentoPorCliente(b.id, state.vendas, state.contratos) - Calc.faturamentoPorCliente(a.id, state.vendas, state.contratos)
+    Calc.faturamentoPorCliente(b.id, state.vendas, state.contratos, state.entradas) - Calc.faturamentoPorCliente(a.id, state.vendas, state.contratos, state.entradas)
   );
 
   card.innerHTML = `
-    <p class="small-muted" style="margin-bottom:10px;">"Valor faturado" é o total histórico vendido/contratado com o cliente (soma de todas as vendas + valor total dos contratos vinculados a ele) — inclui vendas fiado ainda não recebidas e parcelas de contrato ainda pendentes, então não é o mesmo que "dinheiro já em caixa".</p>
+    <p class="small-muted" style="margin-bottom:10px;">"Valor faturado" é o total histórico vendido/contratado/recebido com o cliente (soma de todas as vendas + valor total dos contratos vinculados a ele + entradas avulsas lançadas com ele selecionado) — inclui vendas fiado ainda não recebidas e parcelas de contrato ainda pendentes, então não é o mesmo que "dinheiro já em caixa".</p>
     <table class="data-table">
       <thead><tr><th>Nome</th><th>Telefone</th><th>Observações</th><th class="num">Valor faturado</th><th></th></tr></thead>
       <tbody>
         ${clientesOrdenados.map(c=>{
-          const faturado = Calc.faturamentoPorCliente(c.id, state.vendas, state.contratos);
+          const faturado = Calc.faturamentoPorCliente(c.id, state.vendas, state.contratos, state.entradas);
           return `
           <tr>
             <td data-label="Nome"><b>${escapeHtml(c.nome)}</b></td>

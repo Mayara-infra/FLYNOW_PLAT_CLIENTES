@@ -89,11 +89,7 @@
   <div class="modal-box">
     <button class="modal-close" onclick="Modal.close('modalFormula')">×</button>
     <h3>Sobre o cálculo (interface administrativa)</h3>
-    <div class="note-box warn">
-      <span class="icon">⚠️</span>
-      <span>A metodologia oficial de precificação da FLYNOW ainda <b>não foi definida</b>. A fórmula abaixo é <b>provisória</b>, criada apenas para viabilizar este protótipo, e foi projetada para ser facilmente substituída — está isolada em uma única função no arquivo <code>js/calculos.js</code> (<code>Calc.calcularPrecoSugerido</code>).</span>
-    </div>
-    <p style="font-size:13.5px;">Fórmula provisória usada (método do "divisor", margem sobre o preço de venda):</p>
+    <p style="font-size:13.5px;">Fórmula usada (método do "divisor", margem sobre o preço de venda):</p>
     <p><code>Preço sugerido = Custo variável unitário / (1 − (Margem desejada + % impostos/taxas/comissões))</code></p>
     <ul>
       <li><b>Custo variável unitário</b> = custo dos insumos da ficha técnica (calculado automaticamente a partir da base de insumos) + custos adicionais do produto.</li>

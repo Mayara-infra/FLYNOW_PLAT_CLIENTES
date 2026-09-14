@@ -148,13 +148,14 @@ function renderDashboard(root){
   // continuam intocadas e seguem alimentando SÓ a Análise FLYNOW, que
   // continua sempre mensal — o filtro Mês/Ano abaixo não a afeta.
   const modoPeriodo = window._modoPeriodoDashboard === 'ano' ? 'ano' : 'mes';
-  let pVendas, pFaturamento, pGastos, pLucro, pSaldoInicial, pRecebidosFiado,
+  let pVendas, pEntradas, pFaturamento, pGastos, pLucro, pSaldoInicial, pRecebidosFiado,
       pMetaValor, pMetaLabelExtra, pReservaValor, pReservaLabelExtra, pGrupos,
       pGastosEstimadoTotal, pLucroEstimado, pMovimentacao, pItensMaisVendidos;
 
   if(modoPeriodo==='ano'){
     const resumoAno = Calc.resumoMovimentacaoAno(state.entradas, state.saidas, ano);
     pVendas = Calc.filtrarVendasPorAno(state.vendas, ano);
+    pEntradas = resumoAno.entradasAno;
     pFaturamento = resumoAno.totalEntradas;
     pGastos = resumoAno.totalSaidas;
     pSaldoInicial = Calc.saldoInicial(state.entradas, state.saidas, 1, ano, saldoManual);
@@ -174,6 +175,7 @@ function renderDashboard(root){
     pItensMaisVendidos = Calc.itensMaisVendidos(pVendas, state.fichas, state.servicos).slice(0,7);
   } else {
     pVendas = vendasMes;
+    pEntradas = resumoMovMes.entradasMes;
     pFaturamento = faturamentoReal;
     pGastos = gastosReal;
     pSaldoInicial = saldoInicial;
@@ -190,7 +192,7 @@ function renderDashboard(root){
     pItensMaisVendidos = itensMaisVendidosMes;
   }
   const pTicketMedio = Calc.ticketMedio(pVendas);
-  const pTopClientes = Calc.topClientesPeriodo(pVendas, state.clientes, 3);
+  const pTopClientes = Calc.topClientesPeriodo(pVendas, state.clientes, 3, pEntradas);
   const pPontoEquilibrio = Calc.pontoEquilibrioNegocio(pFaturamento, pGrupos.variaveis.real, pGrupos.fixos.real);
   const pMetaPct = (pMetaValor!=null && pMetaValor>0) ? (pFaturamento/pMetaValor)*100 : null;
   const pTituloPeriodo = modoPeriodo==='ano' ? `${ano} (ano inteiro)` : `${NOMES_MESES[mes-1]}`;
@@ -424,24 +426,53 @@ function renderDashboard(root){
   });
 }
 
+// Paleta fixa para o pontinho colorido de cada categoria em "Resumo dos seus
+// gastos" — só identidade visual (facilita bater o olho e achar a categoria),
+// não tem nenhum significado de fixo/variável nem entra em cálculo nenhum.
+// Repete em ciclo se houver mais categorias do que cores.
+const _CORES_RESUMO_GASTOS = ['#2F6FED','#E8734A','#3D9E6E','#B9770E','#8B5CF6','#DB4C77','#0EA5A5','#C2410C','#4C6EF5','#0D9488'];
+function _corResumoGastos(indice){
+  return _CORES_RESUMO_GASTOS[indice % _CORES_RESUMO_GASTOS.length];
+}
 function renderBlocoCustosGrupo(titulo, grupo){
   if(grupo.linhas.length===0){
     return `<div style="margin-top:10px;"><b style="font-size:13px;">${titulo}</b><p class="small-muted">Nenhuma categoria classificada aqui ainda.</p></div>`;
   }
+  // "Real" ganha cor: verde quando está dentro do estimado, vermelho (+ ⚠️) quando
+  // estourou — só quando existe um Estimado cadastrado pra comparar (sem Planejado,
+  // fica na cor neutra, não dá pra dizer se estourou ou não).
+  const corReal = (l)=>{
+    if(l.estimado==null) return 'var(--azul-900)';
+    return l.realizado>l.estimado ? 'var(--erro)' : 'var(--ok)';
+  };
   return `
     <div style="margin-top:10px;">
       <b style="font-size:13px;">${titulo}</b>
       <table class="data-table">
         <thead><tr><th>Categoria</th><th class="num">Estimado</th><th class="num">Real</th></tr></thead>
         <tbody>
-          ${grupo.linhas.map(l=>`
+          ${grupo.linhas.map((l,i)=>{
+            const estourou = l.estimado!=null && l.realizado>l.estimado;
+            return `
             <tr>
-              <td data-label="Categoria">${escapeHtml(l.categoria.nome)}</td>
+              <td data-label="Categoria"><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${_corResumoGastos(i)};margin-right:8px;vertical-align:middle;"></span>${escapeHtml(l.categoria.nome)}</td>
               <td data-label="Estimado" class="num">${l.estimado!=null?fmtBRL(l.estimado):'—'}</td>
-              <td data-label="Real" class="num">${fmtBRL(l.realizado)}</td>
+              <td data-label="Real" class="num" style="color:${corReal(l)};font-weight:${estourou?'700':'600'};">${fmtBRL(l.realizado)}${estourou?' ⚠️':''}</td>
             </tr>
-          `).join('')}
-          <tr><td data-label="Categoria"><b>Total</b></td><td data-label="Estimado" class="num"><b>${fmtBRL(grupo.estimado)}</b></td><td data-label="Real" class="num"><b>${fmtBRL(grupo.real)}</b></td></tr>
+          `;}).join('')}
+          ${(()=>{
+            // grupo.estimado nunca é null (soma trata linha sem Planejado como 0) —
+            // por isso, pro Total, só comparamos/coloramos quando pelo menos uma
+            // categoria do grupo tem Estimado de verdade cadastrado.
+            const totalTemEstimado = grupo.linhas.some(l=>l.estimado!=null);
+            const corTotal = totalTemEstimado ? (grupo.real>grupo.estimado ? 'var(--erro)' : 'var(--ok)') : 'var(--azul-900)';
+            return `
+          <tr style="background:var(--info-bg);">
+            <td data-label="Categoria"><b>Total</b></td>
+            <td data-label="Estimado" class="num"><b>${fmtBRL(grupo.estimado)}</b></td>
+            <td data-label="Real" class="num"><b style="color:${corTotal};">${fmtBRL(grupo.real)}</b></td>
+          </tr>`;
+          })()}
         </tbody>
       </table>
     </div>

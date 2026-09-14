@@ -809,36 +809,52 @@ const Calc = {
   },
 
   /**
-   * "Valor em caixa" (antigo "Saldo inicial") de um mês/ano = tudo que
-   * entrou menos tudo que saiu ANTES do primeiro dia desse mês (saldo
-   * acumulado real até ali), somado ao valor em caixa informado
-   * manualmente pela usuária (ajuste "Valor em caixa" — o valor que a
-   * empresa já tinha quando começou a usar o sistema).
+   * "Valor em caixa" (antigo "Saldo inicial") de um mês/ano.
    *
-   * `saldoManual` é opcional (compatibilidade com chamadas antigas):
-   * {valor, data}. Só entra na conta quando a data informada é igual ou
-   * anterior ao início do período consultado — do contrário o valor em
-   * caixa ainda não "existia" no momento consultado (ex: consultando um
-   * mês anterior à data em que a empresa começou a usar o sistema) e não
-   * deve ser somado, para não inflar um período que veio antes dele.
+   * Sem valor manual cadastrado: soma tudo que entrou menos tudo que saiu
+   * ANTES do primeiro dia desse mês (saldo acumulado real até ali) — é o
+   * comportamento original, de quando não existia "Valor em caixa".
+   *
+   * Com valor manual cadastrado (ajuste "Valor em caixa" — o valor que a
+   * empresa já tinha em caixa na data em que começou a usar o sistema,
+   * `saldoManual` = {valor, data}): a partir da data informada, o valor
+   * em caixa passa a ser a NOVA BASE — e só os lançamentos DAQUELA DATA
+   * em diante (até o início do período consultado) são somados por cima
+   * dela. Lançamentos anteriores à data do valor em caixa NÃO entram
+   * mais na conta: eles já estão implicitamente representados no valor
+   * informado manualmente, e somá-los de novo duplicaria o saldo (era o
+   * bug do ajuste anterior). Sempre que a usuária atualizar o valor ou a
+   * data em Configurações, o resultado aqui já reflete o novo valor —
+   * este cálculo é refeito do zero a cada chamada, nunca fica "travado"
+   * num valor antigo.
+   *
+   * Quando a data do valor manual é POSTERIOR ao início do período
+   * consultado (ex: consultando um mês anterior à data em que a empresa
+   * começou a usar o sistema), o valor manual ainda não "existia" naquele
+   * momento — cai no comportamento original (soma tudo antes do mês),
+   * para não inflar um período anterior a ele.
    */
   saldoInicial(entradas, saidas, mes, ano, saldoManual){
     const inicioMes = new Date(ano, mes-1, 1);
-    const antes = (lancamentos)=> (lancamentos||[]).filter(l=>{
+    const filtrarEntrePeriodo = (inicio, fim)=> (lancamentos)=> (lancamentos||[]).filter(l=>{
       if(!l.data) return false;
       const d = new Date(l.data + 'T00:00:00');
-      return d < inicioMes;
+      return (inicio==null || d>=inicio) && d<fim;
     });
-    const totalEntradas = this.somaLancamentos(antes(entradas));
-    const totalSaidas = this.somaLancamentos(antes(saidas));
-    let base = totalEntradas - totalSaidas;
+
     if(saldoManual && saldoManual.valor!=null && saldoManual.data){
       const dataManual = new Date(saldoManual.data + 'T00:00:00');
       if(dataManual <= inicioMes){
-        base += Number(saldoManual.valor) || 0;
+        const filtro = filtrarEntrePeriodo(dataManual, inicioMes);
+        const totalEntradas = this.somaLancamentos(filtro(entradas));
+        const totalSaidas = this.somaLancamentos(filtro(saidas));
+        return (Number(saldoManual.valor) || 0) + totalEntradas - totalSaidas;
       }
     }
-    return base;
+    const filtroAntesDoMes = filtrarEntrePeriodo(null, inicioMes);
+    const totalEntradas = this.somaLancamentos(filtroAntesDoMes(entradas));
+    const totalSaidas = this.somaLancamentos(filtroAntesDoMes(saidas));
+    return totalEntradas - totalSaidas;
   },
 
   /**
@@ -1211,14 +1227,27 @@ const Calc = {
      Ranking calculado só com vendas que têm cliente identificado — uma
      venda sem cliente selecionado nunca é atribuída "no chute" a
      ninguém, mesmo princípio de nunca inventar/misturar dado.
+
+     `entradas` (opcional) — ajuste "Cliente na Entrada": entradas avulsas
+     lançadas direto em "Nova entrada" com um cliente selecionado no
+     dropdown (sem estar vinculadas a nenhum produto/serviço, logo sem
+     virar uma Venda) também entram na conta. Entradas com `vendaId`
+     preenchido são IGNORADAS aqui — já foram contadas através da venda
+     correspondente, e somar de novo duplicaria o valor.
   --------------------------------------------------------------- */
-  topClientesPeriodo(vendas, clientes, limite=3){
+  topClientesPeriodo(vendas, clientes, limite=3, entradas){
     const porCliente = {};
     (vendas||[]).forEach(v=>{
       if(!v.clienteId) return;
       if(!porCliente[v.clienteId]) porCliente[v.clienteId] = { clienteId: v.clienteId, valor:0, quantidade:0 };
       porCliente[v.clienteId].valor += Number(v.valorTotal)||0;
       porCliente[v.clienteId].quantidade += 1;
+    });
+    (entradas||[]).forEach(e=>{
+      if(!e.clienteId || e.vendaId) return;
+      if(!porCliente[e.clienteId]) porCliente[e.clienteId] = { clienteId: e.clienteId, valor:0, quantidade:0 };
+      porCliente[e.clienteId].valor += Number(e.valor)||0;
+      porCliente[e.clienteId].quantidade += 1;
     });
     return Object.values(porCliente).map(p=>{
       const cliente = (clientes||[]).find(c=>c.id===p.clienteId);
@@ -1230,14 +1259,22 @@ const Calc = {
    * Valor faturado por cliente, olhando TODO o histórico (a tela de
    * Clientes não tem filtro de mês/ano): soma do valor das vendas com
    * esse cliente identificado + o valor total dos contratos vinculados a
-   * ele. É "faturado" no sentido comercial (vendido/contratado) — inclui
-   * vendas fiado ainda não recebidas e contratos com parcelas pendentes,
-   * por isso NÃO deve ser confundido com saldo em caixa.
+   * ele + entradas avulsas lançadas com esse cliente selecionado (ajuste
+   * "Cliente na Entrada" — um recebimento sem produto/serviço vinculado,
+   * lançado direto em "Nova entrada"). É "faturado" no sentido comercial
+   * (vendido/contratado/recebido) — inclui vendas fiado ainda não
+   * recebidas e contratos com parcelas pendentes, por isso NÃO deve ser
+   * confundido com saldo em caixa.
+   *
+   * `entradas` (opcional, compatibilidade com chamadas antigas) só soma
+   * entradas SEM `vendaId` — as que vieram de uma venda já estão contadas
+   * pelo valorTotal dela, e somar de novo duplicaria o faturamento.
    */
-  faturamentoPorCliente(clienteId, vendas, contratos){
+  faturamentoPorCliente(clienteId, vendas, contratos, entradas){
     const totalVendas = (vendas||[]).filter(v=>v.clienteId===clienteId).reduce((s,v)=>s+(Number(v.valorTotal)||0),0);
     const totalContratos = (contratos||[]).filter(c=>c.clienteId===clienteId).reduce((s,c)=>s+(Number(c.valor)||0),0);
-    return totalVendas + totalContratos;
+    const totalEntradasAvulsas = (entradas||[]).filter(e=>e.clienteId===clienteId && !e.vendaId).reduce((s,e)=>s+(Number(e.valor)||0),0);
+    return totalVendas + totalContratos + totalEntradasAvulsas;
   },
 
   /* ---------------------------------------------------------------
