@@ -27,7 +27,7 @@ function renderConfig(root){
         <div class="field">
           <label>Valor em caixa <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
           <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="cfg_saldoInicialCaixa" value="${state.meta.saldoInicialCaixa??''}" placeholder="0,00" onchange="Store.updateMeta({saldoInicialCaixa: this.value===''?null:parseFloat(this.value)});showToast('Salvo.');App.rerender();"></div>
-          <span class="help">O valor que a empresa já tinha em caixa na data em que começou a usar o sistema. Informe uma única vez — a partir da data ao lado, o "Valor em caixa" do Dashboard passa a somar este valor às entradas e saídas registradas.</span>
+          <span class="help">O valor que a empresa já tinha em caixa na data em que começou a usar o sistema. Informe uma única vez — a partir da data ao lado, o card "Valor em caixa" do Dashboard passa a somar este valor a tudo que entrou e saiu desde então, sempre atualizado para hoje (esse card não muda com o filtro de mês/ano do Dashboard, diferente de Faturamento e Gastos).</span>
         </div>
         <div class="field">
           <label>Data do valor em caixa</label>

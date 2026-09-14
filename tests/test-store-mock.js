@@ -431,6 +431,44 @@ const testBody = `
   check('Valor em caixa manual no meio do mês anterior soma só os lançamentos a partir daquela data (sem duplicar os de antes)', Math.abs(saldoComManualNoMeioDoMesAnterior - esperadoSemDuplicar) < 0.001);
   check('Valor em caixa manual no meio do mês anterior é diferente da soma antiga (comprova que o bug de duplicidade foi corrigido)', Math.abs(saldoComManualNoMeioDoMesAnterior - (saldoInicialSetembro + 500)) > 0.001);
 
+  // "Valor em caixa" — versão ATUAL do KPI (Calc.valorEmCaixaAtual), que
+  // substituiu Calc.saldoInicial no Dashboard depois que a usuária reportou
+  // (com prints) que a lógica anterior nunca aplicava o valor manual dentro
+  // do PRÓPRIO mês em que a data cai (o caso mais comum: cadastrar hoje, no
+  // meio do mês, e esperar que já valha). A nova função nem recebe mês/ano —
+  // o resultado é sempre "quanto tem em caixa agora", sem limite superior de
+  // data e sem cortar no início de um período.
+  const todasEntradas = Store.get().entradas;
+  const todasSaidas = Store.get().saidas;
+  const somaTodasEntradas = Calc.somaLancamentos(todasEntradas);
+  const somaTodasSaidas = Calc.somaLancamentos(todasSaidas);
+  const valorEmCaixaSemManual = Calc.valorEmCaixaAtual(todasEntradas, todasSaidas, null);
+  check('valorEmCaixaAtual sem valor manual cadastrado soma TUDO que já foi lançado, sem nenhuma base', Math.abs(valorEmCaixaSemManual - (somaTodasEntradas - somaTodasSaidas)) < 0.001);
+
+  const valorEmCaixaComManualAntigo = Calc.valorEmCaixaAtual(todasEntradas, todasSaidas, { valor: 1000, data: '2026-01-01' });
+  check('valorEmCaixaAtual com valor manual bem anterior soma tudo + o manual (nenhum lançamento antes de 01/01 no fixture)', Math.abs(valorEmCaixaComManualAntigo - (somaTodasEntradas - somaTodasSaidas + 1000)) < 0.001);
+
+  // Caso central pedido pela usuária: valor manual cadastrado no MEIO do mês
+  // de agosto (mesmo mês de vários lançamentos do fixture) — só os
+  // lançamentos a partir daquela data em diante (SEM limite superior, pode
+  // incluir setembro/outubro/etc.) devem entrar na conta.
+  const entradasDe12EmDiante = todasEntradas.filter(e=>e.data>='2026-08-12');
+  const saidasDe12EmDiante = todasSaidas.filter(s=>s.data>='2026-08-12');
+  const somaEntradasDe12EmDiante = Calc.somaLancamentos(entradasDe12EmDiante);
+  const somaSaidasDe12EmDiante = Calc.somaLancamentos(saidasDe12EmDiante);
+  const valorEmCaixaMeioDoMes = Calc.valorEmCaixaAtual(todasEntradas, todasSaidas, { valor: 500, data: '2026-08-12' });
+  const esperadoValorEmCaixaMeioDoMes = 500 + somaEntradasDe12EmDiante - somaSaidasDe12EmDiante;
+  check('valorEmCaixaAtual com valor manual no meio do mês soma só os lançamentos a partir daquela data em diante', Math.abs(valorEmCaixaMeioDoMes - esperadoValorEmCaixaMeioDoMes) < 0.001);
+  check('valorEmCaixaAtual não duplica os lançamentos anteriores à data manual (diferente da soma total + manual)', Math.abs(valorEmCaixaMeioDoMes - (somaTodasEntradas - somaTodasSaidas + 500)) > 0.001);
+
+  // Prova de que este KPI NUNCA corta num limite superior de data (diferente
+  // de saldoInicial, que cortava no início do mês/ano consultado): um
+  // lançamento num mês seguinte ao da data manual também deve entrar na soma.
+  Store.addEntrada({ data:'2026-09-05', valor: 200, descricao:'Entrada de teste — valorEmCaixaAtual sem limite superior' });
+  await flush();
+  const valorEmCaixaComSetembro = Calc.valorEmCaixaAtual(Store.get().entradas, Store.get().saidas, { valor: 500, data: '2026-08-12' });
+  check('valorEmCaixaAtual soma lançamentos de meses posteriores ao da data manual, sem limite superior de data', Math.abs(valorEmCaixaComSetembro - (valorEmCaixaMeioDoMes + 200)) < 0.001);
+
   // Store.updateMeta persiste saldoInicialCaixa/saldoInicialData (renomeação de "Saldo inicial" para "Valor em caixa").
   Store.updateMeta({ saldoInicialCaixa: 2500, saldoInicialData: '2026-01-15' });
   check('Store.updateMeta grava saldoInicialCaixa no cache local', Store.get().meta.saldoInicialCaixa === 2500);

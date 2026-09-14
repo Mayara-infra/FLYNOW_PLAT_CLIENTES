@@ -809,30 +809,24 @@ const Calc = {
   },
 
   /**
-   * "Valor em caixa" (antigo "Saldo inicial") de um mês/ano.
+   * "Saldo inicial" (nome antigo) de um mês/ano — saldo acumulado real
+   * (entradas − saídas) ANTES do primeiro dia desse mês, com uma base
+   * manual opcional que substitui a soma histórica quando a data
+   * informada é igual ou anterior ao início do período consultado.
    *
-   * Sem valor manual cadastrado: soma tudo que entrou menos tudo que saiu
-   * ANTES do primeiro dia desse mês (saldo acumulado real até ali) — é o
-   * comportamento original, de quando não existia "Valor em caixa".
-   *
-   * Com valor manual cadastrado (ajuste "Valor em caixa" — o valor que a
-   * empresa já tinha em caixa na data em que começou a usar o sistema,
-   * `saldoManual` = {valor, data}): a partir da data informada, o valor
-   * em caixa passa a ser a NOVA BASE — e só os lançamentos DAQUELA DATA
-   * em diante (até o início do período consultado) são somados por cima
-   * dela. Lançamentos anteriores à data do valor em caixa NÃO entram
-   * mais na conta: eles já estão implicitamente representados no valor
-   * informado manualmente, e somá-los de novo duplicaria o saldo (era o
-   * bug do ajuste anterior). Sempre que a usuária atualizar o valor ou a
-   * data em Configurações, o resultado aqui já reflete o novo valor —
-   * este cálculo é refeito do zero a cada chamada, nunca fica "travado"
-   * num valor antigo.
-   *
-   * Quando a data do valor manual é POSTERIOR ao início do período
-   * consultado (ex: consultando um mês anterior à data em que a empresa
-   * começou a usar o sistema), o valor manual ainda não "existia" naquele
-   * momento — cai no comportamento original (soma tudo antes do mês),
-   * para não inflar um período anterior a ele.
+   * ⚠️ NÃO é mais usada pelo KPI "Valor em caixa" do Dashboard (ver
+   * `Calc.valorEmCaixaAtual`, abaixo) — a usuária pediu explicitamente que
+   * esse card parasse de respeitar o filtro de mês/ano e passasse a
+   * mostrar sempre "quanto tem em caixa agora". Esta função ficou presa
+   * a um defeito estrutural pra esse propósito: como só substitui a base
+   * histórica quando `dataManual <= inicioMes`, ela NUNCA aplica o valor
+   * manual no próprio mês em que a data cai (o caso mais comum — a
+   * usuária cadastra o valor hoje, no meio do mês, e espera que ele valha
+   * imediatamente) — reproduzindo o bug original que ela reportou de
+   * volta. Mantida aqui, sem alterações de comportamento, só por
+   * compatibilidade com quem ainda possa depender de um saldo "antes de
+   * um período" (e com a cobertura de teste já existente em
+   * tests/test-store-mock.js) — não é chamada em nenhuma tela hoje.
    */
   saldoInicial(entradas, saidas, mes, ano, saldoManual){
     const inicioMes = new Date(ano, mes-1, 1);
@@ -855,6 +849,50 @@ const Calc = {
     const totalEntradas = this.somaLancamentos(filtroAntesDoMes(entradas));
     const totalSaidas = this.somaLancamentos(filtroAntesDoMes(saidas));
     return totalEntradas - totalSaidas;
+  },
+
+  /**
+   * "Valor em caixa" — versão ATUAL do KPI do Dashboard, pedida pela
+   * usuária depois que a lógica anterior (`Calc.saldoInicial`, acima)
+   * mostrou o mesmo defeito duas vezes: o card precisa responder sempre
+   * "quanto eu tenho em caixa agora", e não "quanto eu tinha antes do mês
+   * X" — por isso esta função NÃO recebe mês/ano: o resultado é o MESMO
+   * não importa qual mês/ano o Dashboard esteja filtrando (diferente de
+   * Faturamento/Gastos, que continuam mudando com o filtro).
+   *
+   * Com valor manual cadastrado em Configurações (`saldoManual` =
+   * {valor, data} — o valor que a empresa já tinha em caixa na data em
+   * que começou a usar o sistema):
+   *
+   *     valor em caixa = valor manual
+   *                     + soma(entradas com data >= data manual)
+   *                     − soma(saídas  com data >= data manual)
+   *
+   * SEM limite superior de data — conta tudo que já foi lançado, mesmo
+   * lançamentos com data futura já cadastrados adiantado. Lançamentos
+   * ANTERIORES à data do valor manual não entram: já estão
+   * implicitamente representados nele, e somá-los de novo duplicaria o
+   * saldo.
+   *
+   * Sem valor manual cadastrado (empresa nunca preencheu "Valor em caixa"
+   * em Configurações): não existe uma "data zero" informada pela usuária
+   * para servir de base, então a única base neutra possível é zero — o
+   * resultado passa a ser simplesmente soma de TODAS as entradas menos
+   * TODAS as saídas já lançadas, desde o início.
+   */
+  valorEmCaixaAtual(entradas, saidas, saldoManual){
+    const temManual = !!(saldoManual && saldoManual.valor!=null && saldoManual.data);
+    const dataBase = temManual ? new Date(saldoManual.data + 'T00:00:00') : null;
+    const filtrarDesde = (lancamentos)=> (lancamentos||[]).filter(l=>{
+      if(!l.data) return false;
+      if(dataBase==null) return true;
+      const d = new Date(l.data + 'T00:00:00');
+      return d >= dataBase;
+    });
+    const totalEntradas = this.somaLancamentos(filtrarDesde(entradas));
+    const totalSaidas = this.somaLancamentos(filtrarDesde(saidas));
+    const base = temManual ? (Number(saldoManual.valor) || 0) : 0;
+    return base + totalEntradas - totalSaidas;
   },
 
   /**

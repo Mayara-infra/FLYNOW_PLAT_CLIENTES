@@ -1,9 +1,11 @@
 /* =====================================================================
    Smoke test — 3 pedidos da usuária num navegador real:
 
-   (1) "Valor em caixa" atualiza corretamente e sem duplicar (o fix de
-       Calc.saldoInicial já é testado a fundo em unidade, aqui só
-       confirmamos que o Dashboard usa o valor certo).
+   (1) "Valor em caixa" é sempre "quanto tem em caixa agora" — atualiza
+       corretamente mesmo com a data do valor manual dentro do mesmo mês
+       que o Dashboard está filtrando, e sem duplicar o que veio antes
+       dela (o fix de Calc.valorEmCaixaAtual já é testado a fundo em
+       unidade, aqui só confirmamos que o Dashboard usa o valor certo).
    (2) O modal "Sobre o cálculo" não mostra mais o aviso amarelo sobre a
        metodologia provisória.
    (3) "Nova entrada" (abrirFormLancamento) ganhou:
@@ -51,19 +53,23 @@ const path = require('path');
     });
 
     Store._state = {
-      meta:{ empresa:'Donana Lanchonete', faturamentoMedioMensal:null, segmentoNegocio:null, atualizadoEm:null, saldoInicialCaixa: 500, saldoInicialData: '2026-08-12' },
+      meta:{ empresa:'Donana Lanchonete', faturamentoMedioMensal:null, segmentoNegocio:null, atualizadoEm:null, saldoInicialCaixa: 500, saldoInicialData: '2026-09-13' },
       insumos:[],
       fichas:[
         { id:'ficha-pate', nome:'Patê de frango - 1kg', categoria:'Salgados', unidadeVenda:'1 unidade', custosAdicionais:{embalagem:0,frete:0,taxas:0,outros:0}, itens:[], tipoProduto:'revenda', precoCompra:30, precoAtual:60, estoqueQtd:20, estoqueMinimo:5, estoqueMaximo:50, estoqueReporEm:5, codigo:'', fornecedor:'', avisoCustoAlterado:false, criadoPor:null, criadoEm:new Date().toISOString() }
       ],
       custosFixos:[], taxas:[], notificacoes:[],
       categorias:[ {id:'cat-vendas', nome:'Vendas de produtos', tipo:'entrada', grupo:null, criadoEm:new Date().toISOString()} ],
-      // Lançamentos de agosto propositalmente ANTES e DEPOIS da data do valor em
-      // caixa (12/08) — prova visual de que o Dashboard não duplica o que vem
-      // antes dela (ver Calc.saldoInicial, corrigido nesta rodada de ajustes).
+      // Lançamentos DENTRO DE SETEMBRO propositalmente ANTES e DEPOIS da data do
+      // valor em caixa (13/09) — mesmo mês que o Dashboard está filtrando
+      // (window._filtroDashboard abaixo). Este é exatamente o caso que a
+      // usuária reportou como ainda quebrado: um valor manual cadastrado no
+      // MEIO do mês que está sendo visualizado. Prova visual de que o
+      // Dashboard nem duplica o que vem antes dele, nem o ignora por estar no
+      // mesmo mês do filtro (ver Calc.valorEmCaixaAtual).
       entradas:[
-        { id:'ent-antes', data:'2026-08-05', valor:1000, categoriaId:'cat-vendas', formaPagamento:'PIX', clienteNome:'', clienteId:null, vendaId:null, contratoId:null, taxas:null, desconto:null, criadoEm:new Date().toISOString() },
-        { id:'ent-depois', data:'2026-08-20', valor:80, categoriaId:'cat-vendas', formaPagamento:'PIX', clienteNome:'', clienteId:null, vendaId:null, contratoId:null, taxas:null, desconto:null, criadoEm:new Date().toISOString() }
+        { id:'ent-antes', data:'2026-09-05', valor:1000, categoriaId:'cat-vendas', formaPagamento:'PIX', clienteNome:'', clienteId:null, vendaId:null, contratoId:null, taxas:null, desconto:null, criadoEm:new Date().toISOString() },
+        { id:'ent-depois', data:'2026-09-20', valor:80, categoriaId:'cat-vendas', formaPagamento:'PIX', clienteNome:'', clienteId:null, vendaId:null, contratoId:null, taxas:null, desconto:null, criadoEm:new Date().toISOString() }
       ],
       saidas:[], planejado:[],
       clientes:[
@@ -97,11 +103,18 @@ const path = require('path');
     const tile = tiles.find(t => /valor em caixa/i.test(t.textContent));
     return tile ? tile.querySelector('.val').textContent : null;
   });
-  // Esperado: 500 (valor manual) + 80 (entrada de 20/08, depois da data do valor em
-  // caixa) = 580,00. NÃO deve incluir os 1000 de 05/08 (antes da data do valor em
-  // caixa) — se incluísse, daria 1.580,00 (bug antigo de duplicidade).
+  // Esperado: 500 (valor manual) + 80 (entrada de 20/09, depois da data do valor em
+  // caixa) = 580,00. NÃO deve incluir os 1000 de 05/09 (antes da data do valor em
+  // caixa, mesmo mês) — se incluísse, daria 1.580,00 (bug de duplicidade). E,
+  // igualmente importante (o bug que a usuária reportou de volta): o valor manual
+  // (500) precisa ENTRAR na conta mesmo com a data dele cadastrada no meio do
+  // MESMO mês que o Dashboard está filtrando (13/09, com o filtro em set/2026) —
+  // se não entrasse, daria R$0,00 (não há nenhum lançamento antes de 01/09 neste
+  // fixture, então a lógica antiga — que só usava o valor manual quando a data
+  // dele era igual ou anterior ao início do mês consultado — ignorava o valor
+  // manual inteiro nesse caso e mostrava R$0,00).
   check('KPI "Valor em caixa" existe no Dashboard', valorCaixaTexto !== null);
-  check('"Valor em caixa" soma o valor manual + só os lançamentos DEPOIS da data (500+80=580,00), sem duplicar o que veio antes (1000)', /580,00/.test(valorCaixaTexto||'') && !/1\.?580/.test(valorCaixaTexto||''));
+  check('"Valor em caixa" soma o valor manual + só os lançamentos DEPOIS da data (500+80=580,00), mesmo com a data do valor manual dentro do mês filtrado, sem duplicar o que veio antes (1000) nem ignorar o valor manual (R$ 0,00)', /580,00/.test(valorCaixaTexto||'') && !/1\.?580/.test(valorCaixaTexto||'') && !/^R\$\s*0,00$/.test((valorCaixaTexto||'').trim()));
 
   /* ============ (2) Modal "Sobre o cálculo" sem o aviso amarelo ============ */
   await page.click('#btnSobreFormula');
