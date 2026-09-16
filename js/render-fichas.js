@@ -411,48 +411,66 @@ function renderFichaDetalhe(root, id){
         return `<div class="note-box ${vencPerto?'warn':''}" style="margin-top:8px;"><span class="icon">${vencPerto?'⏰':'ℹ️'}</span><span>Vencimento cadastrado: ${fmtData(ficha.dataVencimento+'T00:00:00')}${vencPerto?` — ${diasVenc<0?`vencido há ${Math.abs(diasVenc)} dia(s)`:(diasVenc===0?'vence hoje':`vence em ${diasVenc} dia(s)`)}`:''}.</span></div>`;
       })()}
 
-      ${ficha.temVariacao ? `
-      <div class="card-header" style="margin-top:20px;"><h2 style="font-size:15px;">Estoque por tamanho</h2></div>
-      <p class="small-muted" style="margin-top:-4px;">Catálogo Online (piloto VK Shoes) — o "Estoque atual" acima é sempre a soma dos tamanhos aqui embaixo, e é ele que alimenta a vitrine (disponível/esgotado por tamanho).</p>
-      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px;">
-        ${variacoesFicha.slice().sort((a,b)=>a.tamanho-b.tamanho).map(v=>`
-          <div class="field" style="margin:0;">
-            <label style="font-size:12px;">Tam. ${v.tamanho}</label>
-            <input type="number" min="0" step="1" value="${v.estoqueQtd}" onchange="salvarEstoqueVariacao('${ficha.id}',${v.tamanho},this.value)">
+      <div class="catalogo-box">
+        <div class="catalogo-box-header">
+          <div class="catalogo-box-title">
+            <span class="icon">🛍️</span>
+            <h2>Catálogo Online</h2>
+            <span class="badge-piloto">Piloto VK Shoes</span>
           </div>
-        `).join('')}
-      </div>
-      ` : ''}
+          <label class="catalogo-toggle-visivel">
+            <input type="checkbox" id="fi_visivelCatalogo_${ficha.id}" style="margin:0;" ${ficha.visivelCatalogo?'checked':''} onchange="Store.updateFicha('${ficha.id}',{visivelCatalogo:this.checked});App.rerender();showToast('Salvo.');">
+            <span>${ficha.visivelCatalogo?'✅ Visível no catálogo':'🚫 Fora do catálogo'}</span>
+          </label>
+        </div>
+        <div class="catalogo-box-body">
 
-      <div class="card-header" style="margin-top:20px;"><h2 style="font-size:15px;">Fotos do produto</h2></div>
-      <p class="small-muted" style="margin-top:-4px;">Catálogo Online (piloto VK Shoes) — fotos usadas na vitrine pública. A primeira foto adicionada vira a capa automaticamente; escolha outra a qualquer momento.</p>
-      ${fotosFicha.length===0 ? `<p class="small-muted">Nenhuma foto adicionada ainda.</p>` : `
-      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
-        ${fotosFicha.slice().sort((a,b)=>a.ordem-b.ordem).map(f=>`
-          <div style="position:relative;width:90px;height:90px;">
-            <img src="${escapeHtml(f.url)}" alt="Foto do produto" style="width:90px;height:90px;object-fit:cover;border-radius:8px;border:2px solid ${f.capa?'var(--acao, #4E9BF0)':'transparent'};">
-            ${f.capa
-              ? `<span class="badge badge-verde" style="position:absolute;top:2px;left:2px;font-size:10px;padding:1px 5px;">Capa</span>`
-              : `<button class="btn-icon" title="Definir como capa" style="position:absolute;top:2px;left:2px;background:#fff;border-radius:6px;" onclick="Store.definirFotoCapa('${ficha.id}','${f.id}');App.rerender();">⭐</button>`}
-            <button class="btn-icon" title="Remover foto" style="position:absolute;top:2px;right:2px;background:#fff;border-radius:6px;" onclick="removerFotoProduto('${ficha.id}','${f.id}')">🗑️</button>
+          ${ficha.temVariacao ? `
+          <div class="catalogo-subsecao">
+            <div class="catalogo-subsecao-titulo">📏 Estoque por tamanho</div>
+            <p class="catalogo-subsecao-desc">O "Estoque atual" da ficha é sempre a soma dos tamanhos aqui embaixo — é ele que vai alimentar a vitrine (disponível/esgotado por tamanho).</p>
+            <div class="tamanho-grid">
+              ${variacoesFicha.slice().sort((a,b)=>a.tamanho-b.tamanho).map(v=>`
+                <div class="tamanho-chip ${v.estoqueQtd<=0?'sem-estoque':''}">
+                  <span class="tam-num">Tam. ${v.tamanho}</span>
+                  <input type="number" min="0" step="1" value="${v.estoqueQtd}" onchange="salvarEstoqueVariacao('${ficha.id}',${v.tamanho},this.value)">
+                </div>
+              `).join('')}
+            </div>
           </div>
-        `).join('')}
-      </div>
-      `}
-      <div class="field" style="max-width:320px;">
-        <input type="file" id="fi_uploadFoto_${ficha.id}" accept="image/*" onchange="subirFotoProduto('${ficha.id}')">
-        <span class="help">JPG ou PNG. Requer o bucket "produtos-fotos" configurado no Supabase (ver sql/025).</span>
-      </div>
+          ` : ''}
 
-      <div class="card-header" style="margin-top:20px;"><h2 style="font-size:15px;">Catálogo online</h2></div>
-      <p class="small-muted" style="margin-top:-4px;">Catálogo Online (piloto VK Shoes) — controla se este produto aparece na vitrine pública (a vitrine em si ainda não existe nesta etapa; isto já deixa o cadastro pronto para quando ela for construída).</p>
-      <div class="field">
-        <label><input type="checkbox" ${ficha.visivelCatalogo?'checked':''} onchange="Store.updateFicha('${ficha.id}',{visivelCatalogo:this.checked});App.rerender();showToast('Salvo.');"> Mostrar este produto no catálogo online</label>
-      </div>
-      <div class="field">
-        <label>Descrição para o catálogo <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
-        <textarea id="fi_descCatalogo_${ficha.id}" rows="3" placeholder="Texto que o cliente final vê na vitrine..." onchange="Store.updateFicha('${ficha.id}',{descricaoCatalogo:this.value});showToast('Salvo.');">${escapeHtml(ficha.descricaoCatalogo||'')}</textarea>
-        <span class="help">Pode ser diferente de qualquer descrição interna — este texto é voltado para o cliente final.</span>
+          <div class="catalogo-subsecao">
+            <div class="catalogo-subsecao-titulo">🖼️ Fotos do produto</div>
+            <p class="catalogo-subsecao-desc">A primeira foto adicionada vira a capa automaticamente; escolha outra a qualquer momento com a ⭐.</p>
+            ${fotosFicha.length===0 ? `
+            <div class="foto-vazia"><span class="icon">🖼️</span>Nenhuma foto adicionada ainda.</div>
+            ` : `
+            <div class="fotos-grid">
+              ${fotosFicha.slice().sort((a,b)=>a.ordem-b.ordem).map(f=>`
+                <div class="foto-thumb ${f.capa?'capa':''}">
+                  <img src="${escapeHtml(f.url)}" alt="Foto do produto">
+                  ${f.capa
+                    ? `<span class="capa-badge">Capa</span>`
+                    : `<button class="foto-btn" title="Definir como capa" style="top:3px;left:3px;" onclick="Store.definirFotoCapa('${ficha.id}','${f.id}');App.rerender();">⭐</button>`}
+                  <button class="foto-btn" title="Remover foto" style="top:3px;right:3px;" onclick="removerFotoProduto('${ficha.id}','${f.id}')">🗑️</button>
+                </div>
+              `).join('')}
+            </div>
+            `}
+            <div class="field" style="max-width:320px;margin:0;">
+              <input type="file" id="fi_uploadFoto_${ficha.id}" accept="image/*" onchange="subirFotoProduto('${ficha.id}')">
+              <span class="help">JPG ou PNG. Requer o bucket "produtos-fotos" configurado no Supabase (ver sql/025).</span>
+            </div>
+          </div>
+
+          <div class="catalogo-subsecao">
+            <div class="catalogo-subsecao-titulo">📝 Descrição para o catálogo</div>
+            <p class="catalogo-subsecao-desc">Pode ser diferente de qualquer descrição interna — este texto é o que o cliente final vê na vitrine.</p>
+            <textarea id="fi_descCatalogo_${ficha.id}" rows="3" placeholder="Texto que o cliente final vê na vitrine..." onchange="Store.updateFicha('${ficha.id}',{descricaoCatalogo:this.value});showToast('Salvo.');">${escapeHtml(ficha.descricaoCatalogo||'')}</textarea>
+          </div>
+
+        </div>
       </div>
 
       <hr class="divider">

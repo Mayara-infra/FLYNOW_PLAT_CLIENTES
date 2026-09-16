@@ -64,7 +64,7 @@ const path = require('path');
   let detalheTexto = await page.locator('#viewRoot').innerText();
   check('Produto sem variação NÃO mostra a seção "Estoque por tamanho"', !detalheTexto.includes('Estoque por tamanho'));
   check('Seção "Fotos do produto" aparece mesmo sem nenhuma foto ainda', detalheTexto.includes('Fotos do produto') && detalheTexto.includes('Nenhuma foto adicionada ainda'));
-  check('Seção "Catálogo online" aparece no detalhe do produto', detalheTexto.includes('Catálogo online'));
+  check('Seção "Catálogo Online" aparece no detalhe do produto', /catálogo online/i.test(detalheTexto));
 
   // ---------- Ligar "Tem variação de tamanho" pelo formulário de edição ----------
   await page.evaluate(() => { abrirEditarFicha('ficha-tenis'); });
@@ -95,7 +95,7 @@ const path = require('path');
   const checkboxCatalogoAntes = await page.evaluate(() => Store.getFicha('ficha-tenis').visivelCatalogo);
   check('Produto nasce fora do catálogo (visivelCatalogo=false)', checkboxCatalogoAntes === false);
   await page.evaluate(() => {
-    const checkbox = [...document.querySelectorAll('#viewRoot input[type="checkbox"]')].find(c => c.closest('label') && c.closest('label').textContent.includes('Mostrar este produto no catálogo'));
+    const checkbox = document.querySelector('#viewRoot input[id^="fi_visivelCatalogo_"]');
     checkbox.checked = true;
     checkbox.dispatchEvent(new Event('change'));
   });

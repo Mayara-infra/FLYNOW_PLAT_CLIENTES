@@ -270,6 +270,38 @@ hr.divider{border-top:1px solid var(--borda);}
 .sim-control input[type=range]{width:100%;accent-color:var(--acento-600);}
 .sim-control .sim-val{color:var(--acento-600);}
 
+/* ---------------- CATÁLOGO ONLINE (piloto VK Shoes) ---------------- */
+/* Bloco visual único e destacado (fundo lilás + cabeçalho escuro) pra separar
+   claramente o cadastro do catálogo (tamanhos, fotos, visibilidade) do resto
+   dos campos da ficha técnica — ver sql/025 e js/render-fichas.js. */
+.catalogo-box{margin-top:24px;border-radius:var(--raio);overflow:hidden;box-shadow:var(--sombra-sm);border:1px solid var(--acento-500);}
+.catalogo-box-header{background:linear-gradient(120deg,var(--azul-900),var(--acento-600));padding:14px 18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;}
+.catalogo-box-title{display:flex;align-items:center;gap:9px;}
+.catalogo-box-title .icon{font-size:19px;line-height:1;}
+.catalogo-box-title h2{color:#fff;font-size:14.5px;margin:0;}
+.catalogo-box-title .badge-piloto{background:rgba(255,255,255,.2);color:#fff;font-size:10px;font-weight:700;padding:3px 9px;border-radius:20px;text-transform:uppercase;letter-spacing:.3px;}
+.catalogo-toggle-visivel{cursor:pointer;display:flex;align-items:center;gap:7px;background:rgba(255,255,255,.16);padding:6px 12px;border-radius:20px;transition:.15s;}
+.catalogo-toggle-visivel:hover{background:rgba(255,255,255,.26);}
+.catalogo-toggle-visivel span{color:#fff;font-size:12px;font-weight:700;white-space:nowrap;}
+.catalogo-box-body{background:var(--acento-100);padding:16px;}
+.catalogo-subsecao{background:#fff;border-radius:10px;padding:14px 16px;margin-bottom:12px;border:1px solid var(--borda);}
+.catalogo-subsecao:last-child{margin-bottom:0;}
+.catalogo-subsecao-titulo{font-size:13px;font-weight:700;color:var(--azul-900);margin-bottom:4px;display:flex;align-items:center;gap:6px;}
+.catalogo-subsecao-desc{font-size:11.5px;color:var(--texto-fraco);margin:0 0 10px;}
+.tamanho-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(68px,1fr));gap:8px;}
+.tamanho-chip{background:var(--bg);border:1.5px solid var(--borda);border-radius:9px;padding:6px 7px;text-align:center;}
+.tamanho-chip.sem-estoque{border-color:#F2DCA8;background:var(--alerta-bg);}
+.tamanho-chip .tam-num{display:block;font-size:10.5px;font-weight:700;color:var(--texto-suave);margin-bottom:4px;}
+.tamanho-chip input{width:100%;border:1px solid var(--borda);border-radius:6px;padding:4px 2px;text-align:center;font-size:13px;}
+.fotos-grid{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;}
+.foto-thumb{position:relative;width:86px;height:86px;flex:none;}
+.foto-thumb img{width:86px;height:86px;object-fit:cover;border-radius:8px;border:2px solid transparent;display:block;}
+.foto-thumb.capa img{border-color:var(--acento-600);}
+.foto-thumb .foto-btn{position:absolute;background:#fff;border-radius:6px;width:22px;height:22px;display:flex;align-items:center;justify-content:center;font-size:12px;border:none;cursor:pointer;box-shadow:var(--sombra-sm);padding:0;}
+.foto-thumb .capa-badge{position:absolute;top:3px;left:3px;background:var(--ok-bg);color:var(--ok);font-size:9px;font-weight:700;padding:2px 6px;border-radius:6px;text-transform:uppercase;letter-spacing:.2px;}
+.foto-vazia{border:2px dashed var(--borda);border-radius:10px;padding:20px;text-align:center;color:var(--texto-fraco);font-size:12.5px;margin-bottom:10px;}
+.foto-vazia .icon{font-size:24px;display:block;margin-bottom:4px;}
+
 /* ---------------- RELATÓRIO ---------------- */
 .resumo-tabela-relatorio td{padding:9px 4px;border-bottom:1px solid var(--borda);font-size:13.5px;}
 .resumo-tabela-relatorio .rl-label{color:var(--texto-suave);width:55%;}

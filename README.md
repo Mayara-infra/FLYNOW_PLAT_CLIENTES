@@ -1283,4 +1283,22 @@ Decisões já confirmadas com a usuária: escopo final é vitrine + carrinho + p
 - **`tests/test-store-mock.js`**: cobertura completa dos novos métodos de `Store` — criação automática das 12 variações (33 a 44) ao ligar `temVariacao`, sem duplicar se já existiam; `updateEstoqueVariacao` (isolamento entre tamanhos, recálculo do total, erro pra tamanho inválido, não recria variações já existentes); `visivelCatalogo`/`descricaoCatalogo` salvando e persistindo; upload de foto (sucesso e erro de produto não encontrado); adicionar/remover/definir capa de foto (incluindo o caso de remover a última foto restante); e os novos campos de `updateMeta` (`catalogoAtivo`, `catalogoSlug`, `whatsappCatalogo`).
 - **Novo `tests/test-catalogo-online-render.js`** (smoke test de tela, navegador real): confirma que o toggle "Tem variação de tamanho" aparece no formulário de edição; que ligá-lo cria a grade de 12 campos (33 a 44) na tela; que editar um tamanho pela tela atualiza o Store e o total exibido; que o checkbox e a descrição do catálogo salvam corretamente; e que a seção de fotos reflete fielmente o que está no Store (adicionar, trocar capa, remover).
 - **Regressão completa**: os 47 arquivos de teste da suíte passam, checado também em cópia limpa do projeto.
+
+## 44. Catálogo Online — visual do cadastro (Estoque por tamanho, Fotos, Catálogo) redesenhado
+
+Pedido da usuária, vendo a parte 31 pela primeira vez: "eu acho que devia ser uma coisa separada, mais destacada, uma cor destacada informando estoque-catálogo, tá tudo muito branco, é só texto, tá confuso, muito texto e informação, deixa mais visual e separado". As 3 seções novas da Etapa A (Estoque por tamanho, Fotos do produto, Catálogo online) estavam soltas na tela do produto, no mesmo estilo de texto simples do resto da ficha — sem nenhum destaque visual que deixasse claro que aquilo é um bloco só, de um recurso novo.
+
+**O que mudou.** As 3 seções agora vivem dentro de um único bloco visual destacado — "Catálogo Online" — com cabeçalho escuro (gradiente azul-marinho → lilás, cores da marca FLYNOW) mostrando o nome do recurso, uma etiqueta "Piloto VK Shoes" e, do lado direito, um indicador colorido que já mostra de cara se o produto está "✅ Visível no catálogo" ou "🚫 Fora do catálogo" (clicável — liga/desliga direto por ali). Dentro do bloco, cada parte (Estoque por tamanho / Fotos do produto / Descrição para o catálogo) ganhou seu próprio cartão branco com um ícone e um título curto, ao invés de títulos genéricos em cima de texto corrido. Os tamanhos sem estoque (33 a 44) agora aparecem com um contorno laranja de aviso, pra chamar atenção visualmente sem precisar ler número por número. As fotos ganharam miniaturas maiores com cantos arredondados, um selo verde "CAPA" na foto de capa, e uma caixa com borda pontilhada e ícone quando ainda não tem nenhuma foto (em vez de só um texto "Nenhuma foto adicionada ainda").
+
+Mudança 100% visual — nenhuma lógica de `Store` foi alterada, só `css/styles.css` (novo bloco de estilos "CATÁLOGO ONLINE") e o HTML gerado em `js/render-fichas.js`.
+
+### 44.1 O que rodar
+
+Nada no banco — é só CSS e HTML/JS de tela.
+
+### 44.2 Testes realizados
+
+- **`tests/test-catalogo-online-render.js`** ajustado para os novos seletores (o checkbox de "Visível no catálogo" ganhou um id fixo, `fi_visivelCatalogo_<id>`, em vez de ser localizado pelo texto do label, que mudou) — todos os 18 checks continuam passando, incluindo os que confirmam presença das seções e o comportamento de ligar/desligar visibilidade, editar tamanho e gerenciar fotos.
+- **Verificação visual**: captura de tela do bloco novo com dados de exemplo (tamanhos com estoque zerado destacados em laranja, 3 fotos com selo de capa) confirmando o layout esperado antes da entrega.
+- **Regressão completa**: os 47 arquivos de teste da suíte passam, checado também em cópia limpa do projeto.
 - **Regressão completa**: os 46 arquivos de teste da suíte passam, checado também em cópia limpa do projeto.
