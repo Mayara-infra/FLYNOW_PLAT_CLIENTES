@@ -1955,11 +1955,10 @@ const Store = {
    * usuária depois de reconsiderar a regra original —, edita
    * valor/dataRecebimento, e também corrige a Entrada financeira que foi
    * gerada automaticamente por ela (mesmo valor/data), pra nunca deixar o
-   * histórico financeiro desalinhado do contrato. Só remoção de parcela
-   * recebida continua bloqueada (ver removeParcelaContrato) — apagar é bem
-   * mais destrutivo que corrigir um número. O valor do contrato é sempre
-   * recalculado a partir da soma das parcelas, como em todo o resto deste
-   * módulo.
+   * histórico financeiro desalinhado do contrato. O valor do contrato é
+   * sempre recalculado a partir da soma das parcelas, como em todo o resto
+   * deste módulo. (Excluir também é permitido — ver removeParcelaContrato,
+   * mesma lógica de sincronizar a Entrada vinculada, mas apagando-a.)
    */
   updateParcelaContrato(contratoId, parcelaId, dados){
     const contrato = this.getContrato(contratoId);
@@ -1999,22 +1998,45 @@ const Store = {
     }
     return {ok:true, contrato, entradaAtualizada, eraPago};
   },
-  /** Remove uma parcela — bloqueada se ela já foi recebida (paga), para nunca perder esse histórico. */
+  /**
+   * Remove uma parcela do contrato. Pedido da usuária: excluir também tem
+   * que funcionar numa parcela já recebida (antes só a edição tinha sido
+   * liberada, remoção continuava bloqueada) — ex: parcela lançada errada,
+   * contrato cancelado depois de já ter recebido alguma parcela. Se essa
+   * parcela já tinha gerado uma Entrada financeira automaticamente (só
+   * existe esse vínculo — parcelaContratoId — pra parcelas recebidas a
+   * partir do ajuste anterior, ver sql/024), essa Entrada é excluída junto
+   * (via removeEntrada), pra não sobrar um lançamento financeiro solto sem
+   * a parcela que o originou. Se não achar a Entrada vinculada (parcela
+   * recebida antes desse ajuste), a parcela é removida mesmo assim e o
+   * retorno avisa a tela pra alertar a usuária a apagar a entrada à mão em
+   * Entradas, se for o caso.
+   */
   removeParcelaContrato(contratoId, parcelaId){
     const contrato = this.getContrato(contratoId);
     if(!contrato) return {erro:'Contrato não encontrado.'};
     const parcela = contrato.parcelas.find(p=>p.id===parcelaId);
     if(!parcela) return {erro:'Parcela não encontrada.'};
-    if(parcela.status==='pago') return {erro:'Esta parcela já foi recebida e não pode ser removida, para não perder o histórico.'};
+    const eraPago = parcela.status === 'pago';
     contrato.parcelas = contrato.parcelas.filter(p=>p.id!==parcelaId);
     contrato.valor = contrato.parcelas.reduce((s,p)=>s+p.valor, 0);
-    const companyId = this._companyId;
     let escrita = _sb().from('contratos_parcelas').delete().eq('id', parcelaId).then(async r=>{
       if(r.error) return r;
       return _sb().from('contratos').update({ valor: contrato.valor }).eq('id', contratoId);
     });
     _persistir(escrita, 'remoção de parcela do contrato');
-    return {ok:true};
+
+    // Exclui também a Entrada financeira gerada por essa parcela, se houver
+    // (mesma busca por vínculo usada em updateParcelaContrato).
+    let entradaRemovida = false;
+    if(eraPago){
+      const entradaVinculada = this._state.entradas.find(e=>e.parcelaContratoId===parcelaId);
+      if(entradaVinculada){
+        this.removeEntrada(entradaVinculada.id);
+        entradaRemovida = true;
+      }
+    }
+    return {ok:true, entradaRemovida, eraPago};
   },
   /** Marca uma parcela como recebida — gera automaticamente uma Entrada financeira vinculada (mesmo padrão de marcarVendaRecebida). */
   marcarParcelaRecebida(contratoId, parcelaId, dataRecebimento){

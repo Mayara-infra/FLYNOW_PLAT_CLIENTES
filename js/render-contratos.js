@@ -8,8 +8,13 @@
    exatamente o mesmo padrão já usado em Vendas (venda fiado → recebida
    → entrada). Excluir um contrato nunca apaga as entradas já geradas por
    ele. Uma parcela já paga pode ser EDITADA (pedido da usuária — corrige
-   também a Entrada financeira gerada por ela, ver Store.updateParcelaContrato),
-   mas continua NÃO podendo ser removida, pra nunca perder esse histórico.
+   também a Entrada financeira gerada por ela, ver Store.updateParcelaContrato)
+   e também REMOVIDA (outro pedido da usuária — remove junto a Entrada
+   financeira gerada por ela, ver Store.removeParcelaContrato). Esse
+   vínculo com a Entrada (entradas.parcela_contrato_id) só existe para
+   parcelas recebidas a partir do ajuste que criou essa coluna — editar ou
+   remover uma parcela recebida antes disso ainda funciona, mas avisa que
+   não achou a Entrada pra sincronizar/apagar junto.
    ===================================================================== */
 const STATUS_CONTRATO = {
   ativo: { label: 'Ativo', badge: 'badge-verde' },
@@ -291,6 +296,7 @@ function abrirParcelasContrato(contratoId){
                 </div>
               ` : `
                 <button class="btn-icon" title="Editar parcela recebida (corrige também a entrada financeira gerada por ela)" onclick="editarParcelaContrato('${contratoId}','${p.id}')">✏️</button>
+                <button class="btn-icon" title="Excluir parcela recebida (exclui também a entrada financeira gerada por ela)" onclick="removerParcelaContrato('${contratoId}','${p.id}')">🗑️</button>
               `}
             </td>
           </tr>
@@ -356,11 +362,31 @@ function confirmarRecebimentoParcela(contratoId, parcelaId){
 }
 
 function removerParcelaContrato(contratoId, parcelaId){
-  if(!confirmar('Remover esta parcela do contrato?')) return;
+  // Pedido da usuária — excluir também tem que funcionar numa parcela já
+  // recebida (antes só editar tinha sido liberado). Como isso apaga
+  // também a entrada financeira gerada por ela, o texto de confirmação
+  // avisa disso especificamente quando a parcela já está paga.
+  const contrato = Store.getContrato(contratoId);
+  const parcela = contrato ? contrato.parcelas.find(p=>p.id===parcelaId) : null;
+  const eraPago = !!(parcela && parcela.status === 'pago');
+  const msg = eraPago
+    ? 'Esta parcela já foi recebida. Remover ela também vai excluir a entrada financeira gerada automaticamente por ela em Entradas (se ainda existir). Remover mesmo assim?'
+    : 'Remover esta parcela do contrato?';
+  if(!confirmar(msg)) return;
   const r = Store.removeParcelaContrato(contratoId, parcelaId);
   if(r && r.erro){ showToast(r.erro, 'erro'); return; }
   App.rerender();
   abrirParcelasContrato(contratoId);
+  // Mesmo padrão de aviso usado em salvarEdicaoParcela — avisa quando a
+  // entrada vinculada não foi encontrada (parcela recebida antes do ajuste
+  // que criou esse vínculo, ver sql/024).
+  if(r.eraPago && !r.entradaRemovida){
+    showToast('Parcela removida. Não encontrei a entrada financeira gerada por ela (foi recebida antes desta atualização) — se ela existir, exclua manualmente em Entradas.', 'erro');
+  }else if(r.eraPago){
+    showToast('Parcela e a entrada financeira vinculada foram removidas.');
+  }else{
+    showToast('Parcela removida.');
+  }
 }
 
 function adicionarParcelaContrato(contratoId){

@@ -125,10 +125,17 @@ const path = require('path');
   check('Marcar parcela como recebida muda o status da parcela', await page.evaluate((id) => Store.getContrato(id).parcelas.find(p=>p.numero===1).status==='pago', contratoId));
   check('Marcar parcela como recebida gera uma Entrada vinculada ao contrato', await page.evaluate((id) => Store.get().entradas.some(e=>e.contratoId===id), contratoId));
 
-  // Tentar remover a parcela já paga deve ser bloqueado (com aviso, sem sumir a parcela).
-  await page.evaluate(({cId,pId}) => { removerParcelaContrato(cId, pId); }, {cId:contratoId, pId:parcela1Id});
-  await page.waitForTimeout(150);
-  check('Remover parcela já paga é bloqueado (continua existindo)', await page.evaluate((id) => Store.getContrato(id).parcelas.some(p=>p.status==='pago'), contratoId));
+  // Pedido da usuária: excluir uma parcela já recebida também passou a ser
+  // permitido (antes só editar tinha sido liberado, excluir continuava
+  // bloqueado). Aqui só confirmamos que o botão de excluir aparece também
+  // numa parcela já paga — o comportamento de excluir de verdade (e remover
+  // a Entrada vinculada junto) já é testado em profundidade em
+  // tests/test-store-mock.js; não clicamos aqui pra não desmontar os dados
+  // usados pelos checks de Entradas mais abaixo.
+  check('Botão de excluir parcela aparece também numa parcela já recebida', await page.evaluate((pId) => {
+    const btn = document.querySelector(`#modalGeralBox button[onclick*="removerParcelaContrato"][onclick*="${pId}"]`);
+    return !!btn;
+  }, parcela1Id));
 
   const listaTextoAposRecebimento = await page.locator('#viewRoot').innerText();
   check('Após marcar 1 parcela como recebida, a listagem mostra "Recebido" = 600,00', listaTextoAposRecebimento.includes('600,00'));

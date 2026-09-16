@@ -1221,3 +1221,23 @@ Rodar `sql/024_parcela_contrato_id_entradas.sql` no SQL Editor do Supabase (adic
 
 - **Novas verificações em `tests/test-store-mock.js`**: confirma que a Entrada gerada ao marcar uma parcela como recebida agora guarda o vínculo (`parcelaContratoId`); que `Store.updateParcelaContrato` permite editar uma parcela já recebida (valor e data de recebimento), recalcula o valor do contrato e persiste tudo no banco; que a Entrada vinculada é corrigida junto (valor e data) e isso também é persistido; que uma parcela paga *sem* Entrada vinculada encontrada (simulando uma parcela recebida antes desta atualização) ainda é editada normalmente, mas o retorno sinaliza que não encontrou a entrada pra corrigir; e que `removeParcelaContrato` continua bloqueando a remoção de uma parcela já paga (só a edição foi liberada).
 - **Regressão completa**: os 46 arquivos de teste da suíte passam, incluindo uma conta que precisou ser recalculada em um teste já existente (o valor total do contrato de teste mudou depois que a parcela1 passou a ser editada dentro do próprio teste).
+
+## 41. Excluir uma parcela de contrato já recebida (antes só editar tinha sido liberado)
+
+Pedido da usuária, na sequência direta da parte anterior: "eu consigo editar mas não exclui, e quando eu excluir se tiver nas entradas tem que excluir também". Ou seja: em "Parcelas do contrato", uma parcela já recebida ganhou o "✏️" na parte 28, mas o "🗑️" continuava aparecendo só nas pendentes — parcela paga não podia ser excluída de jeito nenhum.
+
+**O que mudou.** O "🗑️" agora aparece também nas parcelas já recebidas. Ao confirmar a exclusão, além de remover a parcela do contrato, o sistema procura a Entrada financeira que tinha sido gerada automaticamente por aquela parcela (em Entradas) e exclui ela também — pra nunca sobrar um lançamento financeiro solto, sem a parcela que o originou. A confirmação, nesse caso, avisa especificamente que a entrada vinculada também vai ser excluída.
+
+**Mesma ressalva da parte anterior — parcelas recebidas antes da parte 28.** O vínculo entre a parcela e a Entrada que ela gerou (`entradas.parcela_contrato_id`) só existe para parcelas marcadas como recebidas a partir daquela atualização. Excluir uma parcela paga que não tem esse vínculo (recebida antes disso) continua funcionando — a parcela é removida —, mas o sistema não acha a Entrada correspondente pra excluir automaticamente, e avisa disso na hora. Nesse caso, se a entrada ainda existir e precisar sair, é só excluir manualmente em Entradas.
+
+Nenhuma tabela nova nem coluna nova nesta parte — é só uma continuação da parte 28, usando o mesmo vínculo (`parcela_contrato_id`) já criado por `sql/024`. Se você já rodou aquele SQL, não precisa rodar nada novo agora.
+
+### 41.1 O que rodar
+
+Nada novo no banco (reaproveita `sql/024_parcela_contrato_id_entradas.sql` da parte 28 — se ainda não rodou aquele, é só isso que falta).
+
+### 41.2 Testes realizados
+
+- **Novas verificações em `tests/test-store-mock.js`**: uma parcela criada e marcada como recebida só para este teste é removida com `Store.removeParcelaContrato`, e confirma que a Entrada vinculada a ela também é removida (do cache local e do banco falso), e que o valor do contrato volta ao valor original depois da limpeza; um segundo caso confirma que remover uma parcela paga *sem* Entrada vinculada encontrada (simulando uma parcela recebida antes da parte 28) ainda remove a parcela normalmente, mas sinaliza que não achou a entrada pra remover junto.
+- **Teste de tela ajustado** (`tests/test-etapa5-contratos-render.js`): o smoke test que antes confirmava que excluir uma parcela paga era bloqueado agora confirma o oposto — que o botão de excluir aparece também numa parcela já recebida (sem de fato clicar nele nesse teste, pra não desmontar os dados usados pelos checks seguintes de Entradas — a exclusão de verdade, com a Entrada vinculada sendo removida junto, já é coberta em profundidade no `test-store-mock.js`).
+- **Regressão completa**: os 46 arquivos de teste da suíte passam, checado também em cópia limpa do projeto.

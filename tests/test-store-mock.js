@@ -656,9 +656,29 @@ const testBody = `
   check('a Entrada gerada tem o valor da parcela (500) e a data do recebimento', !!entradaDaParcela && Math.abs(entradaDaParcela.valor-500)<0.001 && entradaDaParcela.data==='2026-08-02');
   check('a Entrada gerada guarda o vínculo com a parcela específica (parcelaContratoId)', !!entradaDaParcela && entradaDaParcela.parcelaContratoId === parcela1.id);
 
-  const remocaoParcelaPaga = Store.removeParcelaContrato(contrato1.id, parcela1.id);
-  check('removeParcelaContrato bloqueia remoção de parcela já paga', !!remocaoParcelaPaga.erro);
-  check('parcela paga continua no banco falso (remoção bloqueada de verdade)', __db.contratos_parcelas.some(p=>p.id===parcela1.id));
+  // removeParcelaContrato — pedido posterior da usuária: excluir também
+  // tem que funcionar numa parcela já recebida (não é mais bloqueada como
+  // antes), e tem que excluir junto a Entrada financeira gerada por ela,
+  // senão sobra um lançamento financeiro solto sem a parcela que o
+  // originou. Testado com uma parcela extra criada e removida só pra este
+  // teste (valor 300, some de novo depois), pra não afetar os totais do
+  // contrato usados nos checks mais abaixo.
+  const parcelaParaExcluir = Store.addParcelaContrato(contrato1.id, { valor: 300, dataPrevista:'2026-08-05' });
+  await flush();
+  const idParcelaParaExcluir = Store.getContrato(contrato1.id).parcelas.find(p=>Math.abs(p.valor-300)<0.001 && p.dataPrevista==='2026-08-05').id;
+  Store.marcarParcelaRecebida(contrato1.id, idParcelaParaExcluir, '2026-08-06');
+  await flush();
+  const entradaParaExcluir = Store.get().entradas.find(e=>e.parcelaContratoId===idParcelaParaExcluir);
+  check('parcela criada e recebida só para o teste de remoção gerou sua própria Entrada vinculada', !!entradaParaExcluir);
+  const remocaoParcelaPaga = Store.removeParcelaContrato(contrato1.id, idParcelaParaExcluir);
+  await flush();
+  check('removeParcelaContrato agora permite remover uma parcela já recebida', remocaoParcelaPaga.ok === true);
+  check('removeParcelaContrato sinaliza que a Entrada vinculada foi encontrada e removida', remocaoParcelaPaga.entradaRemovida === true);
+  check('a parcela removida some do cache local', !Store.getContrato(contrato1.id).parcelas.some(p=>p.id===idParcelaParaExcluir));
+  check('a parcela removida some do banco falso', !__db.contratos_parcelas.some(p=>p.id===idParcelaParaExcluir));
+  check('a Entrada vinculada também foi removida do cache local', !Store.get().entradas.some(e=>e.id===entradaParaExcluir.id));
+  check('a Entrada vinculada também foi removida do banco falso', !__db.entradas.some(e=>e.id===entradaParaExcluir.id));
+  check('valor do contrato volta ao original (1500) depois de adicionar e remover essa parcela extra', Math.abs(Store.getContrato(contrato1.id).valor - 1500) < 0.001);
 
   const parcela2 = Store.getContrato(contrato1.id).parcelas.find(p=>p.numero===2);
   const remocaoParcelaPendente = Store.removeParcelaContrato(contrato1.id, parcela2.id);
@@ -700,11 +720,18 @@ const testBody = `
   const edicaoSemVinculo = Store.updateParcelaContrato(contrato1.id, parcelaSemVinculo.id, { valor: 150 });
   check('parcela paga sem entrada vinculada encontrada ainda é editada normalmente', edicaoSemVinculo.ok === true);
   check('mas sinaliza que NÃO encontrou entrada pra corrigir junto', edicaoSemVinculo.entradaAtualizada === false);
-  contrato1.parcelas = contrato1.parcelas.filter(p=>p.id!==parcelaSemVinculo.id);
-  contrato1.valor = contrato1.parcelas.reduce((s,p)=>s+p.valor, 0);
 
-  const remocaoParcelaPagaAindaBloqueada = Store.removeParcelaContrato(contrato1.id, parcela1.id);
-  check('removeParcelaContrato continua bloqueando remoção de parcela já paga (só editar foi liberado)', !!remocaoParcelaPagaAindaBloqueada.erro);
+  // Mesma ideia, agora para remoção: uma parcela paga sem Entrada vinculada
+  // encontrada (ex: recebida antes deste ajuste) ainda é removida
+  // normalmente, mas o retorno avisa que não achou entrada nenhuma pra
+  // remover junto — usa a própria removeParcelaContrato pra limpar essa
+  // parcela sintética (em vez do filter manual de antes), testando de
+  // verdade esse caminho.
+  const remocaoSemVinculo = Store.removeParcelaContrato(contrato1.id, parcelaSemVinculo.id);
+  await flush();
+  check('removeParcelaContrato remove parcela paga mesmo sem achar a Entrada vinculada', remocaoSemVinculo.ok === true);
+  check('mas sinaliza que NÃO encontrou Entrada pra remover junto', remocaoSemVinculo.entradaRemovida === false);
+  check('a parcela sintética some do cache local depois de removida', !Store.getContrato(contrato1.id).parcelas.some(p=>p.id===parcelaSemVinculo.id));
 
   const parcelaNova = Store.getContrato(contrato1.id).parcelas.find(p=>Math.abs(p.valor-200)<0.001);
   const edicaoOk = Store.updateParcelaContrato(contrato1.id, parcelaNova.id, { valor: 350, dataPrevista:'2027-01-15' });
