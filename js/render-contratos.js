@@ -217,9 +217,20 @@ function _contrato_rerenderParcelas(){
 }
 
 /* ---------------------------- PARCELAS DE UM CONTRATO JÁ EXISTENTE ---------------------------- */
+// Pedido da usuária: editar valor/data de uma parcela sem precisar excluir e
+// recriar. `window._parcelaEditandoId` guarda a parcela em edição inline (ou
+// null); reseta sozinho ao abrir as parcelas de um contrato DIFERENTE, mas
+// se preserva entre os re-renders do mesmo contrato (editar/salvar/cancelar
+// chamam abrirParcelasContrato de novo, para o modal recarregar refletindo
+// o estado atual).
+window._parcelaEditandoId = window._parcelaEditandoId || null;
+window._parcelaEditandoContratoId = window._parcelaEditandoContratoId || null;
+
 function abrirParcelasContrato(contratoId){
   const contrato = Store.getContrato(contratoId);
   if(!contrato) return;
+  if(window._parcelaEditandoContratoId !== contratoId){ window._parcelaEditandoId = null; }
+  window._parcelaEditandoContratoId = contratoId;
   const state = Store.get();
   const cliente = contrato.clienteId ? state.clientes.find(c=>c.id===contrato.clienteId) : null;
   const hoje = new Date(); hoje.setHours(0,0,0,0);
@@ -231,6 +242,18 @@ function abrirParcelasContrato(contratoId){
       <tbody>
         ${contrato.parcelas.slice().sort((a,b)=>a.numero-b.numero).map(p=>{
           const atrasada = p.status!=='pago' && p.dataPrevista && new Date(p.dataPrevista+'T00:00:00')<hoje;
+          if(window._parcelaEditandoId === p.id){
+            return `
+            <tr>
+              <td data-label="Nº">${p.numero}</td>
+              <td data-label="Valor" class="num"><div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="edtParcelaValor_${p.id}" value="${p.valor}" style="width:100px;"></div></td>
+              <td data-label="Data prevista" colspan="2"><input type="date" id="edtParcelaData_${p.id}" value="${p.dataPrevista||''}"></td>
+              <td data-label="" colspan="2" style="text-align:right;">
+                <button class="btn btn-primary btn-sm" onclick="salvarEdicaoParcela('${contratoId}','${p.id}')">Salvar</button>
+                <button class="btn btn-secondary btn-sm" onclick="cancelarEdicaoParcela('${contratoId}')">Cancelar</button>
+              </td>
+            </tr>`;
+          }
           return `
           <tr>
             <td data-label="Nº">${p.numero}</td>
@@ -243,7 +266,8 @@ function abrirParcelasContrato(contratoId){
                 <div style="display:flex;gap:4px;align-items:center;justify-content:flex-end;flex-wrap:wrap;">
                   <input type="date" id="dataRecebParcela_${p.id}" value="${new Date().toISOString().substring(0,10)}" style="width:135px;" title="Data em que a parcela foi recebida (nem sempre é hoje)">
                   <button class="btn btn-secondary btn-sm" onclick="confirmarRecebimentoParcela('${contratoId}','${p.id}')">Marcar recebida</button>
-                  <button class="btn-icon" onclick="removerParcelaContrato('${contratoId}','${p.id}')">🗑️</button>
+                  <button class="btn-icon" title="Editar parcela" onclick="editarParcelaContrato('${contratoId}','${p.id}')">✏️</button>
+                  <button class="btn-icon" title="Excluir parcela" onclick="removerParcelaContrato('${contratoId}','${p.id}')">🗑️</button>
                 </div>
               ` : ''}
             </td>
@@ -262,6 +286,27 @@ function abrirParcelasContrato(contratoId){
     </div>
   `;
   Modal.openCustom(html);
+}
+
+function editarParcelaContrato(contratoId, parcelaId){
+  window._parcelaEditandoId = parcelaId;
+  abrirParcelasContrato(contratoId);
+}
+function cancelarEdicaoParcela(contratoId){
+  window._parcelaEditandoId = null;
+  abrirParcelasContrato(contratoId);
+}
+function salvarEdicaoParcela(contratoId, parcelaId){
+  const valor = numInput('edtParcelaValor_'+parcelaId);
+  const dataPrevistaEl = document.getElementById('edtParcelaData_'+parcelaId);
+  const dataPrevista = dataPrevistaEl ? dataPrevistaEl.value : '';
+  if(!(valor>0) || !dataPrevista){ showToast('Informe um valor válido e a data prevista da parcela.', 'erro'); return; }
+  const r = Store.updateParcelaContrato(contratoId, parcelaId, { valor, dataPrevista });
+  if(r && r.erro){ showToast(r.erro, 'erro'); return; }
+  window._parcelaEditandoId = null;
+  App.rerender();
+  abrirParcelasContrato(contratoId);
+  showToast('Parcela atualizada.');
 }
 
 function confirmarRecebimentoParcela(contratoId, parcelaId){

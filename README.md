@@ -1139,3 +1139,21 @@ Nada — ajuste só de cálculo e de tela, não mexe no banco de dados (nenhuma 
 - **`filtrarOrdenarPorNome`/`semAcento`** (novo arquivo `tests/test-busca-alfabetica-margem-preco.js`): busca ignora acentos e maiúsculas/minúsculas em ambos os lados (ex: buscar "maracuja" encontra "Maracujá"); ordena alfabeticamente em pt-BR mesmo com acentos; busca sem resultado devolve lista vazia (nunca inventa item); busca vazia devolve a lista inteira, só ordenada; aceita um campo composto via função (caso de Custos Fixos — categoria + descrição).
 - **`margemSobrePrecoPct`/`margemAtualSobrePrecoPct`** (mesmo arquivo novo): confirmado que a margem sobre o custo (`margemPct`/`margemAtualPct`) continua exatamente igual a antes, em Produtos e Serviços; a nova margem sobre o preço bate com `lucro ÷ preço` no exemplo numérico calculado à mão; nenhuma divisão por zero quando o produto ainda não tem custo cadastrado (a função continua devolvendo erro, como antes).
 - **Regressão completa**: os 46 arquivos de teste da suíte (45 já existentes + o novo) passam sem nenhuma outra alteração de comportamento.
+
+## 37. Editar parcela de contrato, e botão para ocultar o menu lateral
+
+Dois pedidos pontuais:
+
+**Editar parcela de contrato.** Em "Ver parcelas" (tela de Contratos), até aqui só dava para marcar uma parcela como recebida ou excluí-la — se o valor ou a data prevista tivessem sido digitados errado, a única saída era excluir a parcela e criar outra (perdendo a numeração original). Agora existe um botão "✏️ Editar parcela" ao lado do de excluir: clicando nele, a linha da parcela vira um formulário rápido (valor + data prevista) com "Salvar"/"Cancelar", sem precisar sair da lista de parcelas. Só funciona em parcelas que ainda não foram recebidas — uma parcela já paga não pode ser editada (mesma regra que já existia para excluir uma parcela paga: nunca alterar o histórico de algo que já virou uma Entrada financeira). O valor total do contrato é sempre recalculado automaticamente depois da edição, como já acontecia ao adicionar ou remover uma parcela.
+
+**Botão de ocultar o menu lateral.** Em telas maiores (computador), agora tem um botão "«" ao lado do título de cada página que esconde o menu lateral inteiro, dando mais espaço pra tela — clicar de novo ("»") traz ele de volta. A preferência fica lembrada no navegador entre uma visita e outra. No celular, onde o menu já funciona diferente (escondido por padrão, aberto pelo ☰), esse botão novo nem aparece, pra não conviver com o hambúrguer que já faz o mesmo papel lá.
+
+### 37.1 O que rodar
+
+Nada — os dois ajustes são só de tela/interface. O de parcelas usa uma coluna que já existe (`contratos_parcelas.valor`/`data_prevista`); o de ocultar o menu não mexe em banco de dados nenhum.
+
+### 37.2 Testes realizados
+
+- **`Store.updateParcelaContrato`** (novas verificações em `tests/test-store-mock.js`): bloqueia edição de uma parcela já recebida (e confirma que o valor original permanece intacto no banco); edita valor e data de uma parcela pendente e confirma que o valor total do contrato é recalculado corretamente e que a mudança é persistida no banco; devolve erro (sem quebrar) para uma parcela inexistente.
+- **Regressão completa**: os 46 arquivos de teste da suíte passam sem nenhuma outra alteração de comportamento.
+- **Botão de ocultar o menu**: verificação manual recomendada após subir os arquivos (é uma mudança só de tela, sem lógica de cálculo para cobrir em teste automatizado) — clicar no botão "«" no computador, confirmar que o menu some e a tela ganha o espaço todo, clicar em "»" para trazer de volta, e recarregar a página para confirmar que a preferência foi lembrada.

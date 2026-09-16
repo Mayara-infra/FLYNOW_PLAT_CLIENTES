@@ -7,12 +7,12 @@
 <meta name="description" content="Organize. Controle. Analise. Cresça. — FLYNOW CONSULTORIA DE NEGÓCIOS">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/styles.css?v=40">
+<link rel="stylesheet" href="css/styles.css?v=41">
 <!-- Bibliotecas incluídas localmente em /vendor para funcionar mesmo sem CDN -->
 <script src="vendor/chart.umd.min.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/xlsx.mini.min.js"></script>
-<script src="vendor/pdf.min.js?v=40"></script>
+<script src="vendor/pdf.min.js?v=41"></script>
 <script src="vendor/supabase.umd.js"></script>
 </head>
 <body>
@@ -65,6 +65,7 @@
     <div class="topbar no-print">
       <div style="display:flex;align-items:center;gap:8px;">
         <button class="menu-toggle" id="menuToggle" aria-label="Abrir menu">☰</button>
+        <button class="sidebar-collapse-toggle" id="sidebarCollapseToggle" title="Ocultar menu lateral" aria-label="Ocultar menu lateral">«</button>
         <div>
           <h1 id="topbarTitulo">Dashboard</h1>
           <p class="sub" id="topbarSub">Organize. Controle. Analise. Cresça.</p>
@@ -103,47 +104,47 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="js/brand.js?v=40"></script>
-<script src="js/supabase-config.js?v=40"></script>
-<script src="js/utils.js?v=40"></script>
-<script src="js/auth.js?v=40"></script>
-<script src="js/store.js?v=40"></script>
-<script src="js/calculos.js?v=40"></script>
-<script src="js/alertas.js?v=40"></script>
-<script src="js/analise.js?v=40"></script>
-<script src="js/render-dashboard.js?v=40"></script>
-<script src="js/render-entradas.js?v=40"></script>
-<script src="js/render-saidas.js?v=40"></script>
-<script src="js/render-categorias.js?v=40"></script>
-<script src="js/render-planejado.js?v=40"></script>
-<script src="js/render-clientes.js?v=40"></script>
-<script src="js/render-vendas.js?v=40"></script>
-<script src="js/render-contratos.js?v=40"></script>
-<script src="js/render-caixinhas.js?v=40"></script>
-<script src="js/render-insumos.js?v=40"></script>
-<script src="js/render-fichas.js?v=40"></script>
-<script src="js/render-combos.js?v=40"></script>
-<script src="js/import-produtos.js?v=40"></script>
-<script src="js/import-insumos.js?v=40"></script>
-<script src="js/import-fluxocaixa.js?v=40"></script>
-<script src="js/render-movimentacoes.js?v=40"></script>
-<script src="js/render-controle-estoque.js?v=40"></script>
-<script src="js/render-lista-compras.js?v=40"></script>
-<script src="js/render-servicos.js?v=40"></script>
-<script src="js/render-custosfixos.js?v=40"></script>
-<script src="js/render-taxas.js?v=40"></script>
-<script src="js/render-precificacao.js?v=40"></script>
-<script src="js/render-simulador.js?v=40"></script>
-<script src="js/render-analise.js?v=40"></script>
-<script src="js/render-relatorios.js?v=40"></script>
-<script src="js/render-config.js?v=40"></script>
-<script src="js/render-usuarios.js?v=40"></script>
-<script src="js/export-pdf.js?v=40"></script>
-<script src="js/export-excel.js?v=40"></script>
-<script src="js/store-admin.js?v=40"></script>
-<script src="js/render-admin-dashboard.js?v=40"></script>
-<script src="js/render-admin-empresas.js?v=40"></script>
-<script src="js/render-admin-planos.js?v=40"></script>
-<script src="js/app.js?v=40"></script>
+<script src="js/brand.js?v=41"></script>
+<script src="js/supabase-config.js?v=41"></script>
+<script src="js/utils.js?v=41"></script>
+<script src="js/auth.js?v=41"></script>
+<script src="js/store.js?v=41"></script>
+<script src="js/calculos.js?v=41"></script>
+<script src="js/alertas.js?v=41"></script>
+<script src="js/analise.js?v=41"></script>
+<script src="js/render-dashboard.js?v=41"></script>
+<script src="js/render-entradas.js?v=41"></script>
+<script src="js/render-saidas.js?v=41"></script>
+<script src="js/render-categorias.js?v=41"></script>
+<script src="js/render-planejado.js?v=41"></script>
+<script src="js/render-clientes.js?v=41"></script>
+<script src="js/render-vendas.js?v=41"></script>
+<script src="js/render-contratos.js?v=41"></script>
+<script src="js/render-caixinhas.js?v=41"></script>
+<script src="js/render-insumos.js?v=41"></script>
+<script src="js/render-fichas.js?v=41"></script>
+<script src="js/render-combos.js?v=41"></script>
+<script src="js/import-produtos.js?v=41"></script>
+<script src="js/import-insumos.js?v=41"></script>
+<script src="js/import-fluxocaixa.js?v=41"></script>
+<script src="js/render-movimentacoes.js?v=41"></script>
+<script src="js/render-controle-estoque.js?v=41"></script>
+<script src="js/render-lista-compras.js?v=41"></script>
+<script src="js/render-servicos.js?v=41"></script>
+<script src="js/render-custosfixos.js?v=41"></script>
+<script src="js/render-taxas.js?v=41"></script>
+<script src="js/render-precificacao.js?v=41"></script>
+<script src="js/render-simulador.js?v=41"></script>
+<script src="js/render-analise.js?v=41"></script>
+<script src="js/render-relatorios.js?v=41"></script>
+<script src="js/render-config.js?v=41"></script>
+<script src="js/render-usuarios.js?v=41"></script>
+<script src="js/export-pdf.js?v=41"></script>
+<script src="js/export-excel.js?v=41"></script>
+<script src="js/store-admin.js?v=41"></script>
+<script src="js/render-admin-dashboard.js?v=41"></script>
+<script src="js/render-admin-empresas.js?v=41"></script>
+<script src="js/render-admin-planos.js?v=41"></script>
+<script src="js/app.js?v=41"></script>
 </body>
 </html>

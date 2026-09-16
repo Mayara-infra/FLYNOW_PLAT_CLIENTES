@@ -581,6 +581,24 @@ const testBody = `
   check('contratoResumo soma o valor recebido corretamente (500)', Math.abs(resumoContrato1.valorRecebido-500)<0.001);
   check('contratoResumo soma o valor pendente corretamente (700)', Math.abs(resumoContrato1.valorPendente-700)<0.001);
 
+  // updateParcelaContrato — pedido da usuária: editar valor/data de uma parcela sem excluir e recriar.
+  const edicaoParcelaPaga = Store.updateParcelaContrato(contrato1.id, parcela1.id, { valor: 999 });
+  check('updateParcelaContrato bloqueia edição de parcela já recebida', !!edicaoParcelaPaga.erro);
+  check('parcela recebida mantém o valor original (500) — edição bloqueada de verdade', Math.abs(Store.getContrato(contrato1.id).parcelas.find(p=>p.id===parcela1.id).valor - 500) < 0.001);
+
+  const parcelaNova = Store.getContrato(contrato1.id).parcelas.find(p=>Math.abs(p.valor-200)<0.001);
+  const edicaoOk = Store.updateParcelaContrato(contrato1.id, parcelaNova.id, { valor: 350, dataPrevista:'2027-01-15' });
+  await flush();
+  check('updateParcelaContrato edita valor e data de uma parcela ainda pendente', edicaoOk.ok === true);
+  check('valor da parcela foi atualizado (200 -> 350)', Math.abs(Store.getContrato(contrato1.id).parcelas.find(p=>p.id===parcelaNova.id).valor - 350) < 0.001);
+  check('data prevista da parcela foi atualizada', Store.getContrato(contrato1.id).parcelas.find(p=>p.id===parcelaNova.id).dataPrevista === '2027-01-15');
+  check('valor do contrato é recalculado após editar a parcela (1000+350=1350)', Math.abs(Store.getContrato(contrato1.id).valor - 1350) < 0.001);
+  check('edição da parcela persistida no banco falso', Math.abs(__db.contratos_parcelas.find(p=>p.id===parcelaNova.id).valor - 350) < 0.001 && __db.contratos_parcelas.find(p=>p.id===parcelaNova.id).data_prevista === '2027-01-15');
+  check('valor recalculado do contrato também persistido no banco falso', Math.abs(__db.contratos.find(c=>c.id===contrato1.id).valor - 1350) < 0.001);
+
+  const edicaoParcelaInexistente = Store.updateParcelaContrato(contrato1.id, 'id-que-nao-existe', { valor: 10 });
+  check('updateParcelaContrato devolve erro para parcela inexistente (nunca inventa)', !!edicaoParcelaInexistente.erro);
+
   // Parcela com data prevista no passado (não recebida) deve contar como atrasada.
   const contrato2 = Store.addContrato({
     data:'2026-01-01', clienteId: null, status:'ativo',

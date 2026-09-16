@@ -88,11 +88,24 @@ table{border-collapse:collapse;width:100%;}
 .menu-toggle{display:none;background:none;border:none;font-size:22px;color:var(--azul-900);padding:4px 8px;}
 .view-root{padding:22px 26px 60px;max-width:1180px;width:100%;margin:0 auto;}
 
+/* Pedido da usuária: botão para ocultar o menu lateral (dar mais espaço pra
+   tela) — só aparece em telas maiores (no celular, o menu já fica escondido
+   por padrão e usa o menu-toggle/hambúrguer acima; não faz sentido ter os
+   dois ali). A classe "sidebar-hidden" é aplicada em #appShell via JS
+   (App.wireStaticUI) e reaproveita a mesma transição/transform do menu
+   mobile — a preferência fica lembrada entre visitas (localStorage), mas é
+   só um ajuste visual, nunca afeta dados. */
+.sidebar-collapse-toggle{background:none;border:1px solid var(--borda);border-radius:8px;font-size:15px;line-height:1;color:var(--azul-900);padding:7px 10px;}
+.sidebar-collapse-toggle:hover{background:var(--acento-100);}
+.app-shell.sidebar-hidden .sidebar{transform:translateX(-100%);}
+.app-shell.sidebar-hidden .main-area{margin-left:0;}
+
 @media(max-width:900px){
   .sidebar{transform:translateX(-100%);}
   .sidebar.open{transform:translateX(0);box-shadow:0 0 0 2000px rgba(0,0,0,.35);}
   .main-area{margin-left:0;}
   .menu-toggle{display:block;}
+  .sidebar-collapse-toggle{display:none;}
   .view-root{padding:16px 14px 50px;}
   .topbar{padding:12px 14px;}
 }

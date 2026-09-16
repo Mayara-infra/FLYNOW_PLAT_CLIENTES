@@ -1826,6 +1826,33 @@ const Store = {
     _persistir(escrita, 'parcela do contrato');
     return contrato;
   },
+  /**
+   * Edita valor e/ou data prevista de uma parcela — pedido da usuária
+   * (corrigir um valor ou uma data digitada errada, sem precisar excluir e
+   * recriar a parcela). Bloqueada para parcela já recebida (status='pago'),
+   * mesmo princípio de removeParcelaContrato: nunca alterar o histórico de
+   * algo que já virou uma Entrada financeira. O valor do contrato é sempre
+   * recalculado a partir da soma das parcelas, como em todo o resto deste
+   * módulo.
+   */
+  updateParcelaContrato(contratoId, parcelaId, dados){
+    const contrato = this.getContrato(contratoId);
+    if(!contrato) return {erro:'Contrato não encontrado.'};
+    const parcela = contrato.parcelas.find(p=>p.id===parcelaId);
+    if(!parcela) return {erro:'Parcela não encontrada.'};
+    if(parcela.status==='pago') return {erro:'Esta parcela já foi recebida e não pode ser editada, para não alterar o histórico.'};
+    if('valor' in dados) parcela.valor = Number(dados.valor)||0;
+    if('dataPrevista' in dados) parcela.dataPrevista = dados.dataPrevista || null;
+    contrato.valor = contrato.parcelas.reduce((s,p)=>s+p.valor, 0);
+    let escrita = _sb().from('contratos_parcelas').update({
+      valor: parcela.valor, data_prevista: parcela.dataPrevista
+    }).eq('id', parcelaId).then(async r=>{
+      if(r.error) return r;
+      return _sb().from('contratos').update({ valor: contrato.valor }).eq('id', contratoId);
+    });
+    _persistir(escrita, 'edição de parcela do contrato');
+    return {ok:true, contrato};
+  },
   /** Remove uma parcela — bloqueada se ela já foi recebida (paga), para nunca perder esse histórico. */
   removeParcelaContrato(contratoId, parcelaId){
     const contrato = this.getContrato(contratoId);

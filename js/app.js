@@ -210,10 +210,40 @@ const App = {
     document.getElementById('menuToggle').addEventListener('click', ()=>{
       document.getElementById('sidebar').classList.toggle('open');
     });
+    this._wireSidebarCollapseToggle();
     document.getElementById('btnSobreFormula').addEventListener('click', ()=>Modal.open('modalFormula'));
     document.getElementById('btnNotificacoes').addEventListener('click', ()=>this.abrirNotificacoes());
     document.getElementById('modalGeral').addEventListener('click', (e)=>{ if(e.target.id==='modalGeral') Modal.closeCustom(); });
     document.getElementById('modalFormula').addEventListener('click', (e)=>{ if(e.target.id==='modalFormula') Modal.close('modalFormula'); });
+  },
+
+  /**
+   * Botão de ocultar/mostrar o menu lateral (pedido da usuária, para
+   * ganhar espaço de tela) — só existe em telas maiores (no celular o menu
+   * já é escondido por padrão e usa o menu-toggle/hambúrguer). A
+   * preferência fica lembrada entre visitas via localStorage — puramente
+   * visual, nunca afeta dados; se o navegador bloquear localStorage (aba
+   * anônima etc.), o botão continua funcionando, só não lembra na próxima
+   * visita.
+   */
+  _wireSidebarCollapseToggle(){
+    const btn = document.getElementById('sidebarCollapseToggle');
+    const appShell = document.getElementById('appShell');
+    if(!btn || !appShell) return;
+    let colapsado = false;
+    try{ colapsado = localStorage.getItem('flynow_sidebar_colapsado') === '1'; }catch(e){ /* localStorage indisponível — começa expandido */ }
+    const aplicar = ()=>{
+      appShell.classList.toggle('sidebar-hidden', colapsado);
+      btn.textContent = colapsado ? '»' : '«';
+      btn.title = colapsado ? 'Mostrar menu lateral' : 'Ocultar menu lateral';
+      btn.setAttribute('aria-label', btn.title);
+    };
+    aplicar();
+    btn.addEventListener('click', ()=>{
+      colapsado = !colapsado;
+      try{ localStorage.setItem('flynow_sidebar_colapsado', colapsado ? '1' : '0'); }catch(e){ /* ignora — só não lembra na próxima visita */ }
+      aplicar();
+    });
   },
 
   /**
