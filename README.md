@@ -1241,3 +1241,21 @@ Nada novo no banco (reaproveita `sql/024_parcela_contrato_id_entradas.sql` da pa
 - **Novas verificações em `tests/test-store-mock.js`**: uma parcela criada e marcada como recebida só para este teste é removida com `Store.removeParcelaContrato`, e confirma que a Entrada vinculada a ela também é removida (do cache local e do banco falso), e que o valor do contrato volta ao valor original depois da limpeza; um segundo caso confirma que remover uma parcela paga *sem* Entrada vinculada encontrada (simulando uma parcela recebida antes da parte 28) ainda remove a parcela normalmente, mas sinaliza que não achou a entrada pra remover junto.
 - **Teste de tela ajustado** (`tests/test-etapa5-contratos-render.js`): o smoke test que antes confirmava que excluir uma parcela paga era bloqueado agora confirma o oposto — que o botão de excluir aparece também numa parcela já recebida (sem de fato clicar nele nesse teste, pra não desmontar os dados usados pelos checks seguintes de Entradas — a exclusão de verdade, com a Entrada vinculada sendo removida junto, já é coberta em profundidade no `test-store-mock.js`).
 - **Regressão completa**: os 46 arquivos de teste da suíte passam, checado também em cópia limpa do projeto.
+
+## 42. "Valor faturado" (tela Clientes) passa a somar só as Entradas de verdade
+
+Pedido da usuária, olhando a lista de Clientes: "aqui ta somando o valor do contrato + as entradas, eu quero que some somente as entradas". Até aqui, "Valor faturado" somava o valor TOTAL das vendas do cliente (mesmo uma venda fiado ainda não recebida) + o valor TOTAL dos contratos vinculados a ele (mesmo com parcelas ainda pendentes) + as entradas avulsas. Isso inflava o número: um contrato de R$1.500 com só R$500 já recebidos aparecia todo (R$1.500) na conta do cliente, como se já tivesse entrado inteiro no caixa.
+
+**O que mudou.** "Valor faturado" agora soma só as Entradas que já existem de verdade (dinheiro que já entrou): vendas já pagas, parcelas de contrato já recebidas, e entradas avulsas lançadas com o cliente selecionado. Uma venda fiado ainda não recebida, ou uma parcela de contrato ainda pendente, não geram Entrada — então não entram nessa soma até que sejam efetivamente recebidas. O texto de ajuda acima da tabela, em Clientes, foi atualizado para explicar isso.
+
+Como a Entrada gerada automaticamente por uma venda ou por uma parcela de contrato guarda só o nome do cliente (não o cadastro dele), o cálculo passou a olhar também para `vendas`/`contratos` só pra achar essa ligação (qual venda/contrato é desse cliente) — mas o valor somado é sempre o da Entrada, nunca o da venda/contrato em si.
+
+### 42.1 O que rodar
+
+Nada no banco — é só lógica de cálculo (`js/calculos.js`) e o texto de ajuda da tela (`js/render-clientes.js`).
+
+### 42.2 Testes realizados
+
+- **`tests/test-store-mock.js`**: novo teste confirma que a Entrada gerada por uma parcela de contrato já recebida entra na soma do "Valor faturado" do cliente, mas as parcelas ainda pendentes do mesmo contrato não entram (o total fica bem abaixo do valor cheio do contrato). Um teste antigo, que checava que a função "funciona sem o 4º parâmetro (entradas)", foi corrigido — como o cálculo agora é só sobre entradas, sem esse parâmetro o resultado é sempre 0 (nunca mais inventa um valor a partir de vendas/contratos).
+- **`tests/test-etapa5-ajuste7-render.js`** (smoke test de tela): o cenário de teste tinha uma venda fiado ainda não recebida e um contrato com a única parcela ainda pendente — o valor esperado de "Valor faturado" foi corrigido de R$3.500,00 (que incluía os dois, ainda não recebidos) para R$1.300,00 (só as 2 vendas já pagas desse cliente).
+- **Regressão completa**: os 46 arquivos de teste da suíte passam, checado também em cópia limpa do projeto.

@@ -376,7 +376,10 @@ const testBody = `
   check('addEntrada aceita clienteId e grava cliente_id no banco falso', __db.entradas.find(e=>e.id===entradaAvulsaComCliente.id).cliente_id === clienteJoao.id);
   const faturamentoJoaoDepois = Calc.faturamentoPorCliente(clienteJoao.id, Store.get().vendas, Store.get().contratos, Store.get().entradas);
   check('faturamentoPorCliente soma a entrada avulsa vinculada ao cliente (+70)', Math.abs(faturamentoJoaoDepois - (faturamentoJoaoAntes+70)) < 0.001);
-  check('faturamentoPorCliente continua funcionando sem o 4º parâmetro (compatibilidade)', Math.abs(Calc.faturamentoPorCliente(clienteJoao.id, Store.get().vendas, Store.get().contratos) - faturamentoJoaoAntes) < 0.001);
+  // Pedido da usuária: faturamentoPorCliente passou a somar SÓ Entradas —
+  // sem o 4º parâmetro (entradas) não tem o que somar, então agora sempre
+  // devolve 0 (nunca inventa um valor a partir de vendas/contratos direto).
+  check('faturamentoPorCliente sem o 4º parâmetro (entradas) devolve 0 (o cálculo agora é só sobre entradas)', Calc.faturamentoPorCliente(clienteJoao.id, Store.get().vendas, Store.get().contratos) === 0);
 
   const topClientesComEntradaAvulsa = Calc.topClientesPeriodo(Calc.filtrarVendasPorMes(Store.get().vendas,8,2026), Store.get().clientes, 5, Calc.filtrarPorMes(Store.get().entradas,8,2026));
   const linhaJoaoTop = topClientesComEntradaAvulsa.find(p=>p.clienteId===clienteJoao.id);
@@ -655,6 +658,16 @@ const testBody = `
   check('marcarParcelaRecebida gera uma Entrada financeira vinculada ao contrato', !!entradaDaParcela);
   check('a Entrada gerada tem o valor da parcela (500) e a data do recebimento', !!entradaDaParcela && Math.abs(entradaDaParcela.valor-500)<0.001 && entradaDaParcela.data==='2026-08-02');
   check('a Entrada gerada guarda o vínculo com a parcela específica (parcelaContratoId)', !!entradaDaParcela && entradaDaParcela.parcelaContratoId === parcela1.id);
+
+  // Pedido da usuária: "Valor faturado" (tela de Clientes) deve somar só as
+  // Entradas de verdade. Neste ponto do teste, o João já tem uma venda paga
+  // mais antiga (vendaMista, R$132) e agora também a Entrada gerada por
+  // esta parcela já recebida (500) — total 632. As outras 2 parcelas do
+  // contrato (ainda pendentes, 500 cada, 1000 no total) NÃO devem entrar,
+  // mesmo sendo parte do mesmo contrato de R$1500.
+  const faturamentoJoaoComContrato = Calc.faturamentoPorCliente(clienteJoao.id, Store.get().vendas, Store.get().contratos, Store.get().entradas);
+  check('faturamentoPorCliente soma a Entrada gerada por uma parcela de contrato já recebida (132 da venda + 500 da parcela = 632)', Math.abs(faturamentoJoaoComContrato - 632) < 0.001);
+  check('faturamentoPorCliente NÃO soma as parcelas ainda pendentes do contrato (não conta o total de R$1500 do contrato, só o que já foi recebido de verdade)', faturamentoJoaoComContrato < 1499);
 
   // removeParcelaContrato — pedido posterior da usuária: excluir também
   // tem que funcionar numa parcela já recebida (não é mais bloqueada como

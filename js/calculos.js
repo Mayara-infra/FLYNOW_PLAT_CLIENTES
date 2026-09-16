@@ -1394,24 +1394,33 @@ const Calc = {
 
   /**
    * Valor faturado por cliente, olhando TODO o histórico (a tela de
-   * Clientes não tem filtro de mês/ano): soma do valor das vendas com
-   * esse cliente identificado + o valor total dos contratos vinculados a
-   * ele + entradas avulsas lançadas com esse cliente selecionado (ajuste
-   * "Cliente na Entrada" — um recebimento sem produto/serviço vinculado,
-   * lançado direto em "Nova entrada"). É "faturado" no sentido comercial
-   * (vendido/contratado/recebido) — inclui vendas fiado ainda não
-   * recebidas e contratos com parcelas pendentes, por isso NÃO deve ser
-   * confundido com saldo em caixa.
+   * Clientes não tem filtro de mês/ano). Pedido da usuária: esse valor
+   * deve somar SÓ as Entradas de verdade (dinheiro que já entrou) — não
+   * mais o valor total de vendas fiado ainda não recebidas nem de
+   * parcelas de contrato ainda pendentes, que antes inflavam esse número
+   * (contrato de R$X aparecia todo, mesmo com metade das parcelas ainda
+   * pendente).
    *
-   * `entradas` (opcional, compatibilidade com chamadas antigas) só soma
-   * entradas SEM `vendaId` — as que vieram de uma venda já estão contadas
-   * pelo valorTotal dela, e somar de novo duplicaria o faturamento.
+   * Uma Entrada é "deste cliente" de 3 jeitos possíveis: (1) lançada
+   * direto com esse cliente selecionado (`entrada.clienteId`, ajuste
+   * "Cliente na Entrada"); (2) gerada automaticamente por uma venda desse
+   * cliente já paga (`entrada.vendaId` → `venda.clienteId`); (3) gerada
+   * automaticamente por uma parcela já recebida de um contrato desse
+   * cliente (`entrada.contratoId` → `contrato.clienteId`). Os dois
+   * últimos casos existem porque a Entrada gerada automaticamente guarda
+   * só o `clienteNome` (texto), não o `clienteId` — por isso é preciso
+   * usar `vendas`/`contratos` pra achar a ligação, em vez de comparar só
+   * `entrada.clienteId`.
    */
   faturamentoPorCliente(clienteId, vendas, contratos, entradas){
-    const totalVendas = (vendas||[]).filter(v=>v.clienteId===clienteId).reduce((s,v)=>s+(Number(v.valorTotal)||0),0);
-    const totalContratos = (contratos||[]).filter(c=>c.clienteId===clienteId).reduce((s,c)=>s+(Number(c.valor)||0),0);
-    const totalEntradasAvulsas = (entradas||[]).filter(e=>e.clienteId===clienteId && !e.vendaId).reduce((s,e)=>s+(Number(e.valor)||0),0);
-    return totalVendas + totalContratos + totalEntradasAvulsas;
+    const vendasDoCliente = new Set((vendas||[]).filter(v=>v.clienteId===clienteId).map(v=>v.id));
+    const contratosDoCliente = new Set((contratos||[]).filter(c=>c.clienteId===clienteId).map(c=>c.id));
+    return (entradas||[]).filter(e=>{
+      if(e.clienteId===clienteId) return true;
+      if(e.vendaId && vendasDoCliente.has(e.vendaId)) return true;
+      if(e.contratoId && contratosDoCliente.has(e.contratoId)) return true;
+      return false;
+    }).reduce((s,e)=>s+(Number(e.valor)||0),0);
   },
 
   /* ---------------------------------------------------------------

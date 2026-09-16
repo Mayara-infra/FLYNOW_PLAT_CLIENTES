@@ -48,7 +48,7 @@ function renderListaClientes(){
   }
 
   card.innerHTML = `
-    <p class="small-muted" style="margin-bottom:10px;">"Valor faturado" é o total histórico vendido/contratado/recebido com o cliente (soma de todas as vendas + valor total dos contratos vinculados a ele + entradas avulsas lançadas com ele selecionado) — inclui vendas fiado ainda não recebidas e parcelas de contrato ainda pendentes, então não é o mesmo que "dinheiro já em caixa".</p>
+    <p class="small-muted" style="margin-bottom:10px;">"Valor faturado" é o total de Entradas já recebidas desse cliente (vendas pagas, parcelas de contrato já recebidas e entradas avulsas lançadas com ele selecionado) — NÃO inclui vendas fiado ainda não recebidas nem parcelas de contrato ainda pendentes, já que esse dinheiro ainda não entrou.</p>
     <table class="data-table">
       <thead><tr><th>Nome</th><th>Telefone</th><th>Observações</th><th class="num">Valor faturado</th><th></th></tr></thead>
       <tbody>

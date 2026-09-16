@@ -5,8 +5,9 @@
        "Nova entrada simples", card de vendas fiado pendentes e produtos
        mais vendidos; a rota antiga #/vendas continua funcionando como
        alias (mesmo conteúdo), mas some do menu lateral;
-   (2) Tela Clientes mostra "Valor faturado" por cliente (vendas +
-       contratos, ordenado do maior para o menor);
+   (2) Tela Clientes mostra "Valor faturado" por cliente (soma só das
+       Entradas de verdade geradas por vendas pagas/contratos recebidos,
+       ordenado do maior para o menor);
    (3) Dashboard: alternância "Mês" / "Ano inteiro" (KPIs, resumo geral,
        movimentação, resumo de gastos), card "Top 3 clientes", gráfico
        "Meta x Faturamento" com % da meta, card "Ponto de equilíbrio", e
@@ -130,8 +131,14 @@ const path = require('path');
   await page.evaluate(() => { location.hash = '#/clientes'; });
   await page.waitForTimeout(200);
   const clientesTexto = await page.locator('#viewRoot').innerText();
-  // DONANA: vendas (1000+200+300=1500) + contrato (2000) = 3.500,00. Padaria: vendas (500) + contrato (0) = 500,00.
-  check('Cliente DONANA ESPETARIA mostra valor faturado de 3.500,00 (vendas + contrato)', clientesTexto.includes('3.500,00'));
+  // Pedido da usuária: "Valor faturado" passou a somar SÓ as Entradas de
+  // verdade (ver Calc.faturamentoPorCliente) — não mais o valor cheio de
+  // vendas/contratos, mesmo os ainda não recebidos. DONANA: só as 2 vendas
+  // pagas geraram Entrada (1000 + 300 = 1.300,00); a venda fiado (200,
+  // ainda não recebida) e o contrato (2000, com a única parcela ainda
+  // pendente) NÃO entram, porque nenhum dos dois gerou Entrada ainda.
+  // Padaria: vendas (500, entrada gerada) + contrato (0, não tem) = 500,00.
+  check('Cliente DONANA ESPETARIA mostra valor faturado de 1.300,00 (só as 2 vendas pagas, sem contar a fiado nem o contrato com parcela pendente)', clientesTexto.includes('1.300,00'));
   check('Cliente Padaria Vitória mostra valor faturado de 500,00 (só vendas, sem contrato)', clientesTexto.includes('500,00'));
   const ordemClientes = await page.evaluate(() => {
     const linhas = [...document.querySelectorAll('#cardClientes tbody tr')];
