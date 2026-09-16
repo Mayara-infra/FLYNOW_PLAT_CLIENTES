@@ -1200,3 +1200,24 @@ Rodar `sql/023_cartoes_compras_cartao.sql` no SQL Editor do Supabase (cria as ta
 
 - **Novas verificações em `tests/test-store-mock.js`** para `Calc.parcelasCompraCartao` (calendário de parcelas: quantidade certa, mês da 1ª parcela conforme o dia de pagamento, soma batendo exatamente com o valor total, arredondamento na última parcela), `Calc.planejadoXRealizado` com compras no cartão (soma em cima do planejado manual existente, aparece mesmo sem planejado manual definido, não inventa nada em mês sem parcela) e o CRUD completo de `Store.addCartao/updateCartao/removeCartao/addCompraCartao/updateCompraCartao/removeCompraCartao` (incluindo editar uma compra e o calendário inteiro se reorganizar sozinho, e excluir um cartão sem apagar as compras já lançadas nele).
 - **Regressão completa**: os 46 arquivos de teste da suíte passam. Como `Store.init()` agora também carrega as tabelas `cartoes`/`compras_cartao`, os bancos falsos de 9 outros arquivos de teste (cada um com seu próprio mock) precisaram ganhar essas duas chaves vazias — e um teste de menu (`test-ajuste9-lista6-render.js`) precisou ser atualizado porque o grupo "Cadastros" ganhou um 6º item ("Cartões").
+
+## 40. Editar uma parcela de contrato já recebida
+
+Pedido da usuária: em Contratos → "Parcelas do contrato", o botão "✏️" só aparecia em parcelas ainda pendentes — uma parcela já marcada como recebida não podia ser editada de jeito nenhum, só apagada (e nem isso, se já tivesse sido paga). Se o valor ou a data fossem digitados errados na hora de marcar como recebida, não tinha como corrigir.
+
+**O que mudou.** Agora o "✏️" aparece também nas parcelas já recebidas. Ao clicar, abre um campo para editar o valor e a data de recebimento (não a data prevista, que não faz mais sentido depois de paga). Ao salvar, além de corrigir a parcela, o sistema tenta encontrar a Entrada financeira que foi gerada automaticamente por aquela parcela (em Entradas) e corrige o valor/data dela também — pra nunca deixar o contrato e o financeiro desalinhados.
+
+**O aviso mostrado ao salvar** informa qual dos dois aconteceu: "Parcela e a entrada financeira vinculada foram atualizadas" quando os dois foram corrigidos juntos, ou um aviso amarelo/vermelho explicando que a entrada não foi encontrada (ver ressalva abaixo) e que a correção nela, se precisar, tem que ser feita manualmente na tela Entradas.
+
+**Ressalva importante — parcelas recebidas ANTES desta atualização.** Esse vínculo entre a parcela e a Entrada gerada por ela (`entradas.parcela_contrato_id`, nova coluna) só é preenchido a partir de agora, quando você marcar uma parcela como recebida depois de rodar o SQL abaixo. Uma parcela que **já estava** marcada como recebida antes disso não tem esse vínculo salvo — editá-la vai funcionar normalmente (a parcela é corrigida), mas o sistema não vai achar a Entrada correspondente pra corrigir automaticamente, e vai avisar disso na hora. Nesse caso, se precisar corrigir o valor/data também na Entrada, é só fazer manualmente em Entradas (usando o "✏️" que já existe lá).
+
+Excluir uma parcela já recebida continua bloqueado, exatamente como antes — só a edição foi liberada, porque corrigir um número já digitado é bem diferente de apagar um histórico de recebimento.
+
+### 40.1 O que rodar
+
+Rodar `sql/024_parcela_contrato_id_entradas.sql` no SQL Editor do Supabase (adiciona a coluna `entradas.parcela_contrato_id`, ligando cada entrada gerada por uma parcela de contrato à parcela exata que a gerou). Seguro rodar mais de uma vez.
+
+### 40.2 Testes realizados
+
+- **Novas verificações em `tests/test-store-mock.js`**: confirma que a Entrada gerada ao marcar uma parcela como recebida agora guarda o vínculo (`parcelaContratoId`); que `Store.updateParcelaContrato` permite editar uma parcela já recebida (valor e data de recebimento), recalcula o valor do contrato e persiste tudo no banco; que a Entrada vinculada é corrigida junto (valor e data) e isso também é persistido; que uma parcela paga *sem* Entrada vinculada encontrada (simulando uma parcela recebida antes desta atualização) ainda é editada normalmente, mas o retorno sinaliza que não encontrou a entrada pra corrigir; e que `removeParcelaContrato` continua bloqueando a remoção de uma parcela já paga (só a edição foi liberada).
+- **Regressão completa**: os 46 arquivos de teste da suíte passam, incluindo uma conta que precisou ser recalculada em um teste já existente (o valor total do contrato de teste mudou depois que a parcela1 passou a ser editada dentro do próprio teste).

@@ -314,7 +314,8 @@ const Store = {
       id: e.id, data: e.data, valor: Number(e.valor), categoriaId: e.categoria_id,
       descricao: e.descricao || '', formaPagamento: e.forma_pagamento || '',
       clienteNome: e.cliente_nome || '', clienteId: e.cliente_id || null, vendaId: e.venda_id || null,
-      contratoId: e.contrato_id || null, criadoPor: e.criado_por || null, criadoEm: e.criado_em,
+      contratoId: e.contrato_id || null, parcelaContratoId: e.parcela_contrato_id || null,
+      criadoPor: e.criado_por || null, criadoEm: e.criado_em,
       // Ajuste pós-7.2 — campos informativos opcionais do form único de "Nova entrada".
       taxas: e.taxas==null ? null : Number(e.taxas), desconto: e.desconto==null ? null : Number(e.desconto),
       // Importação de relatório de fluxo de caixa — ver js/import-fluxocaixa.js.
@@ -1222,6 +1223,12 @@ const Store = {
       // nunca tiveram um cliente formalmente vinculado.
       clienteNome: dados.clienteNome || '', clienteId: dados.clienteId || null, vendaId: dados.vendaId || null,
       contratoId: dados.contratoId || null,
+      // Pedido da usuária — vínculo com a parcela específica que gerou esta
+      // entrada (preenchido só por Store.marcarParcelaRecebida), pra
+      // Store.updateParcelaContrato conseguir corrigir esta entrada quando a
+      // parcela já recebida for editada, em vez de deixar os dois
+      // desalinhados (ver sql/024).
+      parcelaContratoId: dados.parcelaContratoId || null,
       // Ajuste pós-7.2 — campos informativos opcionais do form único de "Nova entrada".
       taxas: dados.taxas!=null && dados.taxas!=='' ? Number(dados.taxas) : null,
       desconto: dados.desconto!=null && dados.desconto!=='' ? Number(dados.desconto) : null,
@@ -1241,7 +1248,7 @@ const Store = {
       id, company_id: this._companyId, data: item.data, valor: item.valor, categoria_id: item.categoriaId,
       descricao: item.descricao, forma_pagamento: item.formaPagamento, cliente_nome: item.clienteNome,
       cliente_id: item.clienteId,
-      venda_id: item.vendaId, contrato_id: item.contratoId,
+      venda_id: item.vendaId, contrato_id: item.contratoId, parcela_contrato_id: item.parcelaContratoId,
       taxas: item.taxas, desconto: item.desconto, referencia_externa: item.referenciaExterna
     }), 'entrada');
     return item;
@@ -1941,11 +1948,16 @@ const Store = {
     return contrato;
   },
   /**
-   * Edita valor e/ou data prevista de uma parcela — pedido da usuária
-   * (corrigir um valor ou uma data digitada errada, sem precisar excluir e
-   * recriar a parcela). Bloqueada para parcela já recebida (status='pago'),
-   * mesmo princípio de removeParcelaContrato: nunca alterar o histórico de
-   * algo que já virou uma Entrada financeira. O valor do contrato é sempre
+   * Edita valor e/ou data de uma parcela — pedido da usuária (corrigir um
+   * valor ou uma data digitada errada, sem precisar excluir e recriar a
+   * parcela). Para uma parcela ainda pendente, edita valor/dataPrevista.
+   * Para uma parcela JÁ RECEBIDA (status='pago') — pedido explícito da
+   * usuária depois de reconsiderar a regra original —, edita
+   * valor/dataRecebimento, e também corrige a Entrada financeira que foi
+   * gerada automaticamente por ela (mesmo valor/data), pra nunca deixar o
+   * histórico financeiro desalinhado do contrato. Só remoção de parcela
+   * recebida continua bloqueada (ver removeParcelaContrato) — apagar é bem
+   * mais destrutivo que corrigir um número. O valor do contrato é sempre
    * recalculado a partir da soma das parcelas, como em todo o resto deste
    * módulo.
    */
@@ -1954,18 +1966,38 @@ const Store = {
     if(!contrato) return {erro:'Contrato não encontrado.'};
     const parcela = contrato.parcelas.find(p=>p.id===parcelaId);
     if(!parcela) return {erro:'Parcela não encontrada.'};
-    if(parcela.status==='pago') return {erro:'Esta parcela já foi recebida e não pode ser editada, para não alterar o histórico.'};
+    const eraPago = parcela.status === 'pago';
     if('valor' in dados) parcela.valor = Number(dados.valor)||0;
     if('dataPrevista' in dados) parcela.dataPrevista = dados.dataPrevista || null;
+    if(eraPago && 'dataRecebimento' in dados) parcela.dataRecebimento = dados.dataRecebimento || null;
     contrato.valor = contrato.parcelas.reduce((s,p)=>s+p.valor, 0);
     let escrita = _sb().from('contratos_parcelas').update({
-      valor: parcela.valor, data_prevista: parcela.dataPrevista
+      valor: parcela.valor, data_prevista: parcela.dataPrevista, data_recebimento: parcela.dataRecebimento
     }).eq('id', parcelaId).then(async r=>{
       if(r.error) return r;
       return _sb().from('contratos').update({ valor: contrato.valor }).eq('id', contratoId);
     });
     _persistir(escrita, 'edição de parcela do contrato');
-    return {ok:true, contrato};
+
+    // Corrige a Entrada vinculada, se houver — só existe esse vínculo
+    // (parcelaContratoId) pra parcelas marcadas como recebidas a partir desta
+    // atualização; uma parcela recebida ANTES disso não tem como ser
+    // encontrada aqui (a entrada gerada na época não guardou esse vínculo),
+    // então o chamador (tela) avisa a usuária pra corrigir a entrada à mão
+    // nesse caso, usando o retorno "entradaAtualizada" abaixo.
+    let entradaAtualizada = false;
+    if(eraPago){
+      const entradaVinculada = this._state.entradas.find(e=>e.parcelaContratoId===parcelaId);
+      if(entradaVinculada){
+        if('valor' in dados) entradaVinculada.valor = parcela.valor;
+        if('dataRecebimento' in dados) entradaVinculada.data = parcela.dataRecebimento;
+        _persistir(_sb().from('entradas').update({
+          valor: entradaVinculada.valor, data: entradaVinculada.data
+        }).eq('id', entradaVinculada.id), 'entrada vinculada à parcela editada');
+        entradaAtualizada = true;
+      }
+    }
+    return {ok:true, contrato, entradaAtualizada, eraPago};
   },
   /** Remove uma parcela — bloqueada se ela já foi recebida (paga), para nunca perder esse histórico. */
   removeParcelaContrato(contratoId, parcelaId){
@@ -1999,7 +2031,11 @@ const Store = {
       data, valor: parcela.valor, formaPagamento: '',
       clienteNome: cliente ? cliente.nome : '',
       descricao: `Parcela ${parcela.numero} de contrato`,
-      contratoId: contratoId
+      contratoId: contratoId,
+      // Pedido da usuária — guarda o vínculo com esta parcela específica, pra
+      // dar pra corrigir esta mesma entrada depois, se a parcela (já
+      // recebida) precisar ser editada (ver Store.updateParcelaContrato).
+      parcelaContratoId: parcelaId
     });
     return contrato;
   },

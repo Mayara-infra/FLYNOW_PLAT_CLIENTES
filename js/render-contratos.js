@@ -7,7 +7,9 @@
    "recebida" gera automaticamente uma Entrada financeira vinculada —
    exatamente o mesmo padrão já usado em Vendas (venda fiado → recebida
    → entrada). Excluir um contrato nunca apaga as entradas já geradas por
-   ele. Uma parcela já paga não pode ser editada nem removida.
+   ele. Uma parcela já paga pode ser EDITADA (pedido da usuária — corrige
+   também a Entrada financeira gerada por ela, ver Store.updateParcelaContrato),
+   mas continua NÃO podendo ser removida, pra nunca perder esse histórico.
    ===================================================================== */
 const STATUS_CONTRATO = {
   ativo: { label: 'Ativo', badge: 'badge-verde' },
@@ -243,6 +245,24 @@ function abrirParcelasContrato(contratoId){
         ${contrato.parcelas.slice().sort((a,b)=>a.numero-b.numero).map(p=>{
           const atrasada = p.status!=='pago' && p.dataPrevista && new Date(p.dataPrevista+'T00:00:00')<hoje;
           if(window._parcelaEditandoId === p.id){
+            // Pedido da usuária — parcela já recebida edita valor + data de
+            // RECEBIMENTO (a "data prevista" já perdeu o sentido depois de
+            // paga); parcela pendente continua editando valor + data prevista.
+            if(p.status==='pago'){
+              return `
+              <tr>
+                <td data-label="Nº">${p.numero}</td>
+                <td data-label="Valor" class="num"><div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="edtParcelaValor_${p.id}" value="${p.valor}" style="width:100px;"></div></td>
+                <td data-label="Data prevista">${p.dataPrevista?fmtData(p.dataPrevista+'T00:00:00'):'—'}</td>
+                <td data-label="Status"><span class="badge badge-verde">Recebida</span></td>
+                <td data-label="Recebida em"><input type="date" id="edtParcelaDataRecebimento_${p.id}" value="${p.dataRecebimento||''}" style="width:135px;"></td>
+                <td data-label="" style="text-align:right;">
+                  <button class="btn btn-primary btn-sm" onclick="salvarEdicaoParcela('${contratoId}','${p.id}')">Salvar</button>
+                  <button class="btn btn-secondary btn-sm" onclick="cancelarEdicaoParcela('${contratoId}')">Cancelar</button>
+                  <div class="small-muted" style="font-size:11px;margin-top:4px;">Corrige também a entrada financeira gerada por ela.</div>
+                </td>
+              </tr>`;
+            }
             return `
             <tr>
               <td data-label="Nº">${p.numero}</td>
@@ -269,7 +289,9 @@ function abrirParcelasContrato(contratoId){
                   <button class="btn-icon" title="Editar parcela" onclick="editarParcelaContrato('${contratoId}','${p.id}')">✏️</button>
                   <button class="btn-icon" title="Excluir parcela" onclick="removerParcelaContrato('${contratoId}','${p.id}')">🗑️</button>
                 </div>
-              ` : ''}
+              ` : `
+                <button class="btn-icon" title="Editar parcela recebida (corrige também a entrada financeira gerada por ela)" onclick="editarParcelaContrato('${contratoId}','${p.id}')">✏️</button>
+              `}
             </td>
           </tr>
         `;}).join('')}
@@ -299,14 +321,27 @@ function cancelarEdicaoParcela(contratoId){
 function salvarEdicaoParcela(contratoId, parcelaId){
   const valor = numInput('edtParcelaValor_'+parcelaId);
   const dataPrevistaEl = document.getElementById('edtParcelaData_'+parcelaId);
-  const dataPrevista = dataPrevistaEl ? dataPrevistaEl.value : '';
-  if(!(valor>0) || !dataPrevista){ showToast('Informe um valor válido e a data prevista da parcela.', 'erro'); return; }
-  const r = Store.updateParcelaContrato(contratoId, parcelaId, { valor, dataPrevista });
+  const dataRecebimentoEl = document.getElementById('edtParcelaDataRecebimento_'+parcelaId);
+  const dados = { valor };
+  if(dataPrevistaEl) dados.dataPrevista = dataPrevistaEl.value;
+  if(dataRecebimentoEl) dados.dataRecebimento = dataRecebimentoEl.value;
+  const dataInformada = dataPrevistaEl ? dados.dataPrevista : (dataRecebimentoEl ? dados.dataRecebimento : '');
+  if(!(valor>0) || !dataInformada){ showToast('Informe um valor válido e a data.', 'erro'); return; }
+  const r = Store.updateParcelaContrato(contratoId, parcelaId, dados);
   if(r && r.erro){ showToast(r.erro, 'erro'); return; }
   window._parcelaEditandoId = null;
   App.rerender();
   abrirParcelasContrato(contratoId);
-  showToast('Parcela atualizada.');
+  // Pedido da usuária — editar uma parcela já recebida também corrige a
+  // entrada financeira gerada por ela; avisa quando isso NÃO foi possível
+  // (parcela recebida antes deste ajuste, sem o vínculo salvo na época).
+  if(r.eraPago && !r.entradaAtualizada){
+    showToast('Parcela atualizada. Não encontrei a entrada financeira gerada por ela (foi recebida antes desta atualização) — se precisar, corrija o valor/data dela manualmente em Entradas.', 'erro');
+  }else if(r.eraPago){
+    showToast('Parcela e a entrada financeira vinculada foram atualizadas.');
+  }else{
+    showToast('Parcela atualizada.');
+  }
 }
 
 function confirmarRecebimentoParcela(contratoId, parcelaId){

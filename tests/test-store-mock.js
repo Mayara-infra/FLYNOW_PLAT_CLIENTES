@@ -654,6 +654,7 @@ const testBody = `
   const entradaDaParcela = Store.get().entradas.find(e=>e.contratoId===contrato1.id);
   check('marcarParcelaRecebida gera uma Entrada financeira vinculada ao contrato', !!entradaDaParcela);
   check('a Entrada gerada tem o valor da parcela (500) e a data do recebimento', !!entradaDaParcela && Math.abs(entradaDaParcela.valor-500)<0.001 && entradaDaParcela.data==='2026-08-02');
+  check('a Entrada gerada guarda o vínculo com a parcela específica (parcelaContratoId)', !!entradaDaParcela && entradaDaParcela.parcelaContratoId === parcela1.id);
 
   const remocaoParcelaPaga = Store.removeParcelaContrato(contrato1.id, parcela1.id);
   check('removeParcelaContrato bloqueia remoção de parcela já paga', !!remocaoParcelaPaga.erro);
@@ -677,9 +678,33 @@ const testBody = `
   check('contratoResumo soma o valor pendente corretamente (700)', Math.abs(resumoContrato1.valorPendente-700)<0.001);
 
   // updateParcelaContrato — pedido da usuária: editar valor/data de uma parcela sem excluir e recriar.
-  const edicaoParcelaPaga = Store.updateParcelaContrato(contrato1.id, parcela1.id, { valor: 999 });
-  check('updateParcelaContrato bloqueia edição de parcela já recebida', !!edicaoParcelaPaga.erro);
-  check('parcela recebida mantém o valor original (500) — edição bloqueada de verdade', Math.abs(Store.getContrato(contrato1.id).parcelas.find(p=>p.id===parcela1.id).valor - 500) < 0.001);
+  // Pedido posterior da usuária: editar uma parcela JÁ RECEBIDA também tem que
+  // funcionar (não é mais bloqueada como antes) — e tem que corrigir junto a
+  // Entrada financeira que essa parcela gerou, senão os dois ficam desalinhados.
+  const edicaoParcelaPaga = Store.updateParcelaContrato(contrato1.id, parcela1.id, { valor: 550, dataRecebimento:'2026-08-03' });
+  await flush();
+  check('updateParcelaContrato agora permite editar uma parcela já recebida', edicaoParcelaPaga.ok === true);
+  check('valor da parcela recebida foi atualizado (500 -> 550)', Math.abs(Store.getContrato(contrato1.id).parcelas.find(p=>p.id===parcela1.id).valor - 550) < 0.001);
+  check('data de recebimento da parcela foi atualizada', Store.getContrato(contrato1.id).parcelas.find(p=>p.id===parcela1.id).dataRecebimento === '2026-08-03');
+  check('edição de parcela recebida persistida no banco falso (contratos_parcelas)', Math.abs(__db.contratos_parcelas.find(p=>p.id===parcela1.id).valor - 550) < 0.001 && __db.contratos_parcelas.find(p=>p.id===parcela1.id).data_recebimento === '2026-08-03');
+  check('updateParcelaContrato sinaliza que a entrada vinculada foi encontrada e atualizada', edicaoParcelaPaga.entradaAtualizada === true);
+  const entradaAposEdicao = Store.get().entradas.find(e=>e.id===entradaDaParcela.id);
+  check('a entrada vinculada foi corrigida junto (valor 500 -> 550, data 02 -> 03/08)', Math.abs(entradaAposEdicao.valor - 550) < 0.001 && entradaAposEdicao.data === '2026-08-03');
+  check('a correção da entrada vinculada também foi persistida no banco falso', Math.abs(__db.entradas.find(e=>e.id===entradaDaParcela.id).valor - 550) < 0.001 && __db.entradas.find(e=>e.id===entradaDaParcela.id).data === '2026-08-03');
+
+  // Uma parcela recebida SEM vínculo salvo (ex: recebida antes deste ajuste, ou
+  // sem nenhuma entrada correspondente por qualquer motivo) ainda edita a
+  // parcela, mas avisa (via entradaAtualizada:false) que não achou o que corrigir.
+  const parcelaSemVinculo = { id: 'parcela-sem-vinculo', numero: 99, valor: 100, dataPrevista: '2026-08-01', status: 'pago', dataRecebimento: '2026-08-01' };
+  contrato1.parcelas.push(parcelaSemVinculo);
+  const edicaoSemVinculo = Store.updateParcelaContrato(contrato1.id, parcelaSemVinculo.id, { valor: 150 });
+  check('parcela paga sem entrada vinculada encontrada ainda é editada normalmente', edicaoSemVinculo.ok === true);
+  check('mas sinaliza que NÃO encontrou entrada pra corrigir junto', edicaoSemVinculo.entradaAtualizada === false);
+  contrato1.parcelas = contrato1.parcelas.filter(p=>p.id!==parcelaSemVinculo.id);
+  contrato1.valor = contrato1.parcelas.reduce((s,p)=>s+p.valor, 0);
+
+  const remocaoParcelaPagaAindaBloqueada = Store.removeParcelaContrato(contrato1.id, parcela1.id);
+  check('removeParcelaContrato continua bloqueando remoção de parcela já paga (só editar foi liberado)', !!remocaoParcelaPagaAindaBloqueada.erro);
 
   const parcelaNova = Store.getContrato(contrato1.id).parcelas.find(p=>Math.abs(p.valor-200)<0.001);
   const edicaoOk = Store.updateParcelaContrato(contrato1.id, parcelaNova.id, { valor: 350, dataPrevista:'2027-01-15' });
@@ -687,9 +712,10 @@ const testBody = `
   check('updateParcelaContrato edita valor e data de uma parcela ainda pendente', edicaoOk.ok === true);
   check('valor da parcela foi atualizado (200 -> 350)', Math.abs(Store.getContrato(contrato1.id).parcelas.find(p=>p.id===parcelaNova.id).valor - 350) < 0.001);
   check('data prevista da parcela foi atualizada', Store.getContrato(contrato1.id).parcelas.find(p=>p.id===parcelaNova.id).dataPrevista === '2027-01-15');
-  check('valor do contrato é recalculado após editar a parcela (1000+350=1350)', Math.abs(Store.getContrato(contrato1.id).valor - 1350) < 0.001);
+  // Total agora: parcela1 (550, editada mais acima) + parcela3 (500) + parcelaNova (350) = 1400.
+  check('valor do contrato é recalculado após editar a parcela (550+500+350=1400)', Math.abs(Store.getContrato(contrato1.id).valor - 1400) < 0.001);
   check('edição da parcela persistida no banco falso', Math.abs(__db.contratos_parcelas.find(p=>p.id===parcelaNova.id).valor - 350) < 0.001 && __db.contratos_parcelas.find(p=>p.id===parcelaNova.id).data_prevista === '2027-01-15');
-  check('valor recalculado do contrato também persistido no banco falso', Math.abs(__db.contratos.find(c=>c.id===contrato1.id).valor - 1350) < 0.001);
+  check('valor recalculado do contrato também persistido no banco falso', Math.abs(__db.contratos.find(c=>c.id===contrato1.id).valor - 1400) < 0.001);
 
   const edicaoParcelaInexistente = Store.updateParcelaContrato(contrato1.id, 'id-que-nao-existe', { valor: 10 });
   check('updateParcelaContrato devolve erro para parcela inexistente (nunca inventa)', !!edicaoParcelaInexistente.erro);
