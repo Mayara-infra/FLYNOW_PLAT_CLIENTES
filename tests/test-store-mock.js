@@ -11,10 +11,24 @@ const vm = require('vm');
 const nodeCrypto = require('crypto');
 
 const toastLog = [];
-const db = { companies:{}, insumos:[], insumos_historico_precos:[], insumos_itens_preparo:[], fichas_tecnicas:[], fichas_tecnicas_itens:[], custos_fixos:[], taxas:[], notificacoes:[], categorias:[], categorias_produto:[], entradas:[], saidas:[], planejado:[], clientes:[], vendas:[], vendas_itens:[], servicos:[], servicos_itens:[], metas:[], reservas:[], contratos:[], contratos_parcelas:[], caixinhas:[], caixinhas_lancamentos:[], users:[], lojas:[], movimentos_estoque:[], combos:[], combos_itens:[] };
+const db = { companies:{}, insumos:[], insumos_historico_precos:[], insumos_itens_preparo:[], fichas_tecnicas:[], fichas_tecnicas_itens:[], custos_fixos:[], taxas:[], notificacoes:[], categorias:[], categorias_produto:[], entradas:[], saidas:[], planejado:[], clientes:[], vendas:[], vendas_itens:[], servicos:[], servicos_itens:[], metas:[], reservas:[], contratos:[], contratos_parcelas:[], caixinhas:[], caixinhas_lancamentos:[], users:[], lojas:[], movimentos_estoque:[], combos:[], combos_itens:[], cartoes:[], compras_cartao:[] };
 db.companies['company-teste'] = { id:'company-teste', nome:'Donana Lanchonete', faturamento_medio_mensal: 15000 };
 
 function matchEq(rows, field, value){ return rows.filter(r=>r[field]===value); }
+
+// Permite simular, em um teste específico, um erro "de verdade" vindo do Supabase
+// (RLS, constraint, rede etc.) numa próxima chamada de insert/update — usado para
+// testar que o toast de erro mostra o detalhe técnico (ver _detalheErro em store.js).
+// Formato: { table:'entradas', op:'insert', error:{message:'...', code:'42501'} }
+db.__forcarErro = null;
+function _consumirErroForcado(table, op){
+  if(db.__forcarErro && db.__forcarErro.table===table && db.__forcarErro.op===op){
+    const err = db.__forcarErro.error;
+    db.__forcarErro = null;
+    return err;
+  }
+  return null;
+}
 
 function builder(table){
   const state = { filters: [], single:false };
@@ -25,6 +39,8 @@ function builder(table){
     limit(){ return self; },
     single(){ state.single = true; return self; },
     insert(row){
+      const erroForcado = _consumirErroForcado(table, 'insert');
+      if(erroForcado) return Promise.resolve({ data:null, error: erroForcado });
       const rows = Array.isArray(row) ? row : [row];
       rows.forEach(r=>db[table].push(r));
       return Promise.resolve({ data: rows, error: null });
@@ -32,6 +48,8 @@ function builder(table){
     update(patch){
       return {
         eq(field, value){
+          const erroForcado = _consumirErroForcado(table, 'update');
+          if(erroForcado) return Promise.resolve({ data:null, error: erroForcado });
           if(table==='companies'){
             Object.assign(db.companies[value], patch);
             return Promise.resolve({ data:[db.companies[value]], error:null });
@@ -81,13 +99,23 @@ function builder(table){
   return self;
 }
 
+// Elemento #toast único e estável (o mock antigo devolvia um objeto NOVO a cada
+// chamada de getElementById, então o showToast() de verdade — definido em
+// js/utils.js, que sobrescreve a função showToast do sandbox assim que o
+// arquivo é carregado — nunca deixava rastro nenhum pra testar; por isso o
+// toastLog abaixo, apesar de continuar existindo, nunca era realmente
+// preenchido). Com um objeto único e reutilizado, dá pra inspecionar
+// __toastEl.textContent/className depois de uma ação para saber o que
+// apareceu de verdade na tela.
+const toastEl = { className:'', textContent:'', _timer:null };
+
 const sandbox = {
   console,
   window: {},
   crypto: { randomUUID: () => nodeCrypto.randomUUID() },
   document: {
     getElementById(id){
-      if(id==='toast') return { className:'', textContent:'', _timer:null };
+      if(id==='toast') return toastEl;
       return null;
     }
   },
@@ -206,6 +234,73 @@ const testBody = `
   check('planejadoXRealizado calcula diferença corretamente (400-600=-200)', Math.abs(linhaVendas.diferenca - (-200)) < 0.001);
   check('planejadoXRealizado calcula realizado de saídas corretamente', Math.abs(linhaAluguel.realizado - 1200) < 0.001);
   check('planejadoXRealizado bate estimado de saída (diferença = 0)', Math.abs(linhaAluguel.diferenca - 0) < 0.001);
+
+  // ---------------- Cartões de crédito + Compras no cartão (pedido da usuária) ----------------
+  const cartaoNubank = Store.addCartao({ nome:'Nubank PJ' });
+  await flush();
+  check('addCartao grava no banco falso', __db.cartoes.some(c=>c.id===cartaoNubank.id));
+
+  Store.updateCartao(cartaoNubank.id, { nome:'Nubank PJ (renomeado)' });
+  await flush();
+  check('updateCartao grava o novo nome no banco falso', __db.cartoes.find(c=>c.id===cartaoNubank.id).nome === 'Nubank PJ (renomeado)');
+
+  // Compra de 05/08/2026, dia de pagamento 10 (ainda não passou no dia 5 -> 1ª
+  // parcela cai no mesmo mês da compra), em 3x de um valor que não divide exato
+  // (testa o arredondamento ficando na última parcela).
+  const compraNotebook = Store.addCompraCartao({
+    cartaoId: cartaoNubank.id, categoriaId: catAluguel.id, item:'Notebook novo', fornecedor:'Loja X',
+    valorTotal: 100, parcelas: 3, diaPagamento: 10, dataCompra: '2026-08-05'
+  });
+  await flush();
+  check('addCompraCartao grava no banco falso', __db.compras_cartao.some(c=>c.id===compraNotebook.id));
+
+  const parcelasNotebook = Calc.parcelasCompraCartao(compraNotebook);
+  check('parcelasCompraCartao gera 1 parcela por mês contratado (3)', parcelasNotebook.length === 3);
+  check('1ª parcela cai no mês da compra (dia de pagamento 10 ainda não passou no dia 5)', parcelasNotebook[0].mes === 8 && parcelasNotebook[0].ano === 2026);
+  check('2ª e 3ª parcelas vêm nos meses seguintes (set/out de 2026)', parcelasNotebook[1].mes === 9 && parcelasNotebook[2].mes === 10);
+  check('soma das parcelas bate exatamente com o valor total (100)', Math.abs(parcelasNotebook.reduce((s,p)=>s+p.valor,0) - 100) < 0.001);
+  check('o resto do arredondamento (1 centavo) fica na última parcela (33.34)', Math.abs(parcelasNotebook[2].valor - 33.34) < 0.001);
+
+  const pxrComCartao = Calc.planejadoXRealizado(Store.get(), 8, 2026);
+  const linhaAluguelComCartao = pxrComCartao.find(l=>l.categoria.id===catAluguel.id);
+  check('planejadoXRealizado soma a parcela do cartão em cima do planejado manual (1200+33.33≈1233.33)', Math.abs(linhaAluguelComCartao.estimado - 1233.33) < 0.01);
+  check('planejadoXRealizado expõe o valor manual e o previsto de cartão separados', Math.abs(linhaAluguelComCartao.estimadoManual - 1200) < 0.001 && Math.abs(linhaAluguelComCartao.previstoCartao - 33.33) < 0.01);
+
+  // Dezembro/2026 não tem nenhuma parcela desta compra (só 3 meses: ago/set/out) — não pode inventar previsto.
+  const pxrDezembro = Calc.planejadoXRealizado(Store.get(), 12, 2026);
+  const linhaAluguelDezembro = pxrDezembro.find(l=>l.categoria.id===catAluguel.id);
+  check('mês sem nenhuma parcela de cartão não soma nada extra ao planejado', !linhaAluguelDezembro || linhaAluguelDezembro.previstoCartao === 0);
+
+  // Categoria SEM planejado manual, mas COM parcela de cartão: ainda deve aparecer
+  // com um "estimado" (deixa de ser "não definido" na tela) — pedido explícito da
+  // usuária ("já ficar cadastrado nos planejamentos dos meses").
+  const catEscritorio = Store.addCategoria({ nome:'Materiais de escritório', tipo:'saida' });
+  await flush();
+  const compraImpressora = Store.addCompraCartao({
+    cartaoId: cartaoNubank.id, categoriaId: catEscritorio.id, item:'Impressora', fornecedor:'',
+    valorTotal: 60, parcelas: 1, diaPagamento: 20, dataCompra: '2026-09-01'
+  });
+  await flush();
+  const linhaMateriais = Calc.planejadoXRealizado(Store.get(), 9, 2026).find(l=>l.categoria.id===catEscritorio.id);
+  check('categoria sem planejado manual, mas com parcela de cartão, já aparece com estimado', !!linhaMateriais && linhaMateriais.estimadoManual === null && Math.abs(linhaMateriais.estimado - 60) < 0.001);
+
+  // Editar a compra reorganiza o calendário inteiro sozinho (não existe uma lista
+  // de parcelas gravada linha a linha pra sincronizar manualmente).
+  Store.updateCompraCartao(compraImpressora.id, { valorTotal: 60, parcelas: 2, diaPagamento: 20, dataCompra:'2026-09-01', cartaoId: cartaoNubank.id, categoriaId: catEscritorio.id });
+  await flush();
+  check('updateCompraCartao persiste a mudança de nº de parcelas no banco falso', __db.compras_cartao.find(c=>c.id===compraImpressora.id).parcelas === 2);
+  const parcelasImpressoraEditada = Calc.parcelasCompraCartao(Store.getCompraCartao(compraImpressora.id));
+  check('editar a compra recalcula o calendário inteiro sozinho (agora 2 parcelas de 30)', parcelasImpressoraEditada.length === 2 && Math.abs(parcelasImpressoraEditada[0].valor - 30) < 0.001 && Math.abs(parcelasImpressoraEditada[1].valor - 30) < 0.001);
+
+  Store.removeCartao(cartaoNubank.id);
+  await flush();
+  check('removeCartao remove do banco falso', !__db.cartoes.some(c=>c.id===cartaoNubank.id));
+  check('remoção do cartão NÃO apaga as compras já lançadas nele (só desvincula, mesmo padrão de removeCliente)', Store.getCompraCartao(compraNotebook.id) && Store.getCompraCartao(compraNotebook.id).cartaoId === null);
+
+  Store.removeCompraCartao(compraNotebook.id);
+  await flush();
+  check('removeCompraCartao remove do banco falso', !__db.compras_cartao.some(c=>c.id===compraNotebook.id));
+  check('depois de remover a compra, a previsão some do Planejado x Realizado do mês', !Calc.planejadoXRealizado(Store.get(), 8, 2026).find(l=>l.categoria.id===catAluguel.id && l.previstoCartao>0));
 
   const remocaoCatEmUso = Store.removeCategoria(catVendas.id);
   check('removeCategoria bloqueia exclusão de categoria em uso (tem lançamentos)', !!remocaoCatEmUso.erro);
@@ -674,7 +769,22 @@ const testBody = `
   check('saldo da caixinha volta a 250 depois de remover a retirada', Math.abs(Calc.saldoCaixinha(Store.get().caixinhasLancamentos, 'operacional').saldo - 250) < 0.001);
   check('lançamentos de caixinha NUNCA tocam a tabela real de entradas (continua só a entrada de 1000 registrada)', Store.get().entradas.filter(e=>Math.abs(e.valor-1000)<0.001).length === 1);
 
-  check('nenhum toast de erro disparado', __toastLog.filter(t=>t.tipo==='erro').length === 0);
+  // Diagnóstico do erro "Não foi possível salvar 'entrada'..." que a usuária reportou
+  // acontecer sempre ao registrar uma entrada (inclusive vindas de parcela de contrato
+  // recebida), mesmo a entrada aparecendo salva na tela. Sem acesso ao projeto Supabase
+  // dela para ver o erro real, o toast agora inclui o detalhe técnico (mensagem + código)
+  // devolvido pelo banco, pra próxima vez que acontecer dar pra saber a causa exata só
+  // pelo print da tela (RLS, constraint, coluna obrigatória, etc.).
+  __db.__forcarErro = { table:'entradas', op:'insert', error:{ message:'new row violates row-level security policy for table "entradas"', code:'42501' } };
+  Store.addEntrada({ data:'2026-08-19', valor:50, categoriaId:null, formaPagamento:'PIX' });
+  await flush();
+  check('erro de verdade na gravação da entrada dispara o toast de erro', __toastEl.className.includes('toast-erro'));
+  check('toast de erro de entrada inclui a mensagem técnica devolvida pelo banco', __toastEl.textContent.includes('new row violates row-level security policy'));
+  check('toast de erro de entrada inclui o código do erro', __toastEl.textContent.includes('42501'));
+  check('mesmo com erro forçado na gravação, a entrada continua no estado local (é por isso que "salva mesmo assim" na tela)', Store.get().entradas.some(e=>e.data==='2026-08-19' && Math.abs(e.valor-50)<0.001));
+  __toastEl.className = ''; __toastEl.textContent = ''; // limpa o toast proposital deste teste antes do check final abaixo
+
+  check('nenhum toast de erro disparado', !__toastEl.className.includes('toast-erro'));
 
   console.log('=== RESULTADO (mock Store / lógica, sem RLS real) ===');
   let allOk = true;
@@ -689,6 +799,7 @@ const testBody = `
 
 sandbox.__db = db;
 sandbox.__toastLog = toastLog;
+sandbox.__toastEl = toastEl;
 sandbox.__setExit = (code)=>{ process.exitCode = code; };
 
 vm.runInContext(testBody, context, { filename: 'test-body.js' });

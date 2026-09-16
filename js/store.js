@@ -62,7 +62,11 @@ function estadoPadrao(){
     movimentosEstoque: [],
     // Ajuste "Montar combos" — pacotes de produtos já cadastrados (ex: coffee
     // break), salvos como cadastro reutilizável (ver sql/021).
-    combos: []
+    combos: [],
+    // Pedido da usuária — compras parceladas no cartão de crédito, previstas
+    // em Planejado x Realizado (ver sql/023 e Calc.parcelasCompraCartao).
+    cartoes: [],
+    comprasCartao: []
   };
 }
 
@@ -71,15 +75,29 @@ function _sb(){
 }
 
 /** Roda uma escrita no Supabase em segundo plano; nunca esconde erro. */
+/** Monta um sufixo com o detalhe técnico do erro (mensagem + código do Postgres/Supabase,
+ * quando existirem), para aparecer junto do toast de erro. Isso existe porque, sem acesso
+ * direto ao projeto Supabase da cliente, o único jeito de diagnosticar um erro de gravação
+ * que ela reporta é o texto que aparece na tela dela — por isso não escondemos mais o
+ * detalhe técnico do erro, mesmo sendo menos "bonito". */
+function _detalheErro(error){
+  if(!error) return '';
+  const partes = [];
+  if(error.message) partes.push(error.message);
+  else if(typeof error === 'string' && error) partes.push(error);
+  if(error.code) partes.push(`código ${error.code}`);
+  return partes.length ? ` (${partes.join(' — ')})` : '';
+}
+
 function _persistir(promessa, contexto){
   Promise.resolve(promessa).then(({error})=>{
     if(error){
       console.error(`[Store] Falha ao salvar (${contexto}):`, error);
-      showToast(`Não foi possível salvar "${contexto}" no banco de dados. Verifique sua conexão e tente novamente.`, 'erro');
+      showToast(`Não foi possível salvar "${contexto}" no banco de dados${_detalheErro(error)}. Verifique sua conexão e tente novamente.`, 'erro');
     }
   }).catch(e=>{
     console.error(`[Store] Falha ao salvar (${contexto}):`, e);
-    showToast(`Não foi possível salvar "${contexto}" no banco de dados. Verifique sua conexão e tente novamente.`, 'erro');
+    showToast(`Não foi possível salvar "${contexto}" no banco de dados${_detalheErro(e)}. Verifique sua conexão e tente novamente.`, 'erro');
   });
 }
 
@@ -108,6 +126,8 @@ const Store = {
     if(!this._state.movimentosEstoque) this._state.movimentosEstoque = [];
     if(!this._state.categoriasProduto) this._state.categoriasProduto = [];
     if(!this._state.combos) this._state.combos = [];
+    if(!this._state.cartoes) this._state.cartoes = [];
+    if(!this._state.comprasCartao) this._state.comprasCartao = [];
     // Ajuste 19, ponto 2 — recalculado a cada leitura (nunca persistido)
     // para nunca depender de passar por addEntrada/updateEntrada: cobre
     // também um estado montado à mão (testes) ou qualquer forma futura de
@@ -122,7 +142,7 @@ const Store = {
     const sb = _sb();
     const estado = estadoPadrao();
 
-    const [empresaRes, insumosRes, histRes, itensPreparoRes, fichasRes, itensRes, custosRes, taxasRes, notifRes, categoriasRes, categoriasProdutoRes, entradasRes, saidasRes, planejadoRes, clientesRes, vendasRes, vendasItensRes, servicosRes, servicosItensRes, metasRes, reservasRes, contratosRes, contratosParcelasRes, caixinhasRes, caixinhasLancamentosRes, usuariosEmpresaRes, lojasRes, movimentosEstoqueRes, combosRes, combosItensRes] = await Promise.all([
+    const [empresaRes, insumosRes, histRes, itensPreparoRes, fichasRes, itensRes, custosRes, taxasRes, notifRes, categoriasRes, categoriasProdutoRes, entradasRes, saidasRes, planejadoRes, clientesRes, vendasRes, vendasItensRes, servicosRes, servicosItensRes, metasRes, reservasRes, contratosRes, contratosParcelasRes, caixinhasRes, caixinhasLancamentosRes, usuariosEmpresaRes, lojasRes, movimentosEstoqueRes, combosRes, combosItensRes, cartoesRes, comprasCartaoRes] = await Promise.all([
       sb.from('companies').select('nome, faturamento_medio_mensal, segmento_negocio, saldo_inicial_caixa, saldo_inicial_data').eq('id', companyId).single(),
       sb.from('insumos').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
       sb.from('insumos_historico_precos').select('*').eq('company_id', companyId).order('data', {ascending:true}),
@@ -152,7 +172,9 @@ const Store = {
       sb.from('lojas').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
       sb.from('movimentos_estoque').select('*').eq('company_id', companyId).order('criado_em', {ascending:false}),
       sb.from('combos').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
-      sb.from('combos_itens').select('*').eq('company_id', companyId)
+      sb.from('combos_itens').select('*').eq('company_id', companyId),
+      sb.from('cartoes').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
+      sb.from('compras_cartao').select('*').eq('company_id', companyId).order('data_compra', {ascending:false})
     ]);
 
     if(empresaRes.data){
@@ -436,6 +458,18 @@ const Store = {
       observacoes: c.observacoes || '',
       criadoPor: c.criado_por || null, criadoEm: c.criado_em,
       itens: itensComboPorCombo[c.id] || []
+    }));
+
+    // Pedido da usuária — cadastro de cartões + compras parceladas no cartão
+    // (previsão em Planejado x Realizado, ver sql/023).
+    estado.cartoes = (cartoesRes.data || []).map(c=>({
+      id: c.id, nome: c.nome, criadoEm: c.criado_em
+    }));
+    estado.comprasCartao = (comprasCartaoRes.data || []).map(c=>({
+      id: c.id, cartaoId: c.cartao_id || null, categoriaId: c.categoria_id || null,
+      item: c.item, fornecedor: c.fornecedor || '', valorTotal: Number(c.valor_total),
+      parcelas: Number(c.parcelas), diaPagamento: Number(c.dia_pagamento),
+      dataCompra: c.data_compra, criadoEm: c.criado_em
     }));
 
     // Ajuste 19, ponto 2 — garante que as duas categorias de sistema
@@ -1379,6 +1413,86 @@ const Store = {
       'planejado'
     );
     return item;
+  },
+
+  /* ---------------------------------------------------------------
+     CARTÕES DE CRÉDITO + COMPRAS NO CARTÃO (pedido da usuária, ver sql/023)
+     ---------------------------------------------------------------
+     "Cartões" é um cadastro simples (só nome), igual Clientes. "Compras
+     no cartão" guarda a compra inteira (item, fornecedor, valor total,
+     nº de parcelas, dia de pagamento, data da compra) — NUNCA uma lista
+     de parcelas: o calendário de parcelas é sempre recalculado a partir
+     desses 4 campos na hora de exibir (Calc.parcelasCompraCartao), então
+     editar valorTotal/parcelas/diaPagamento/dataCompra já reorganiza tudo
+     sozinho. As parcelas só entram como PREVISÃO em Planejado x
+     Realizado — nunca geram uma Saída sozinhas.
+  --------------------------------------------------------------- */
+  addCartao(dados){
+    const id = uuidv4();
+    const item = { id, nome: dados.nome, criadoEm: new Date().toISOString() };
+    this._state.cartoes.push(item);
+    _persistir(_sb().from('cartoes').insert({
+      id, company_id: this._companyId, nome: item.nome
+    }), `cartão "${item.nome}"`);
+    return item;
+  },
+  getCartao(id){
+    return this._state.cartoes.find(c=>c.id===id) || null;
+  },
+  updateCartao(id, dados){
+    const item = this.getCartao(id);
+    if(!item) return null;
+    Object.assign(item, dados);
+    _persistir(_sb().from('cartoes').update({ nome: item.nome }).eq('id', id), `cartão "${item.nome}"`);
+    return item;
+  },
+  removeCartao(id){
+    const item = this.getCartao(id);
+    this._state.cartoes = this._state.cartoes.filter(c=>c.id!==id);
+    _persistir(_sb().from('cartoes').delete().eq('id', id), `remoção do cartão "${item ? item.nome : ''}"`);
+    // Compras já lançadas nesse cartão continuam existindo — só perdem a
+    // referência (o banco marca cartao_id como nulo automaticamente, "on
+    // delete set null"), mesmo padrão de removeCliente.
+    this._state.comprasCartao.forEach(c=>{ if(c.cartaoId===id) c.cartaoId = null; });
+  },
+
+  addCompraCartao(dados){
+    const id = uuidv4();
+    const item = {
+      id, cartaoId: dados.cartaoId || null, categoriaId: dados.categoriaId || null,
+      item: dados.item, fornecedor: dados.fornecedor || '', valorTotal: Number(dados.valorTotal) || 0,
+      parcelas: Math.max(1, Math.round(Number(dados.parcelas) || 1)),
+      diaPagamento: Math.min(31, Math.max(1, Math.round(Number(dados.diaPagamento) || 1))),
+      dataCompra: dados.dataCompra, criadoEm: new Date().toISOString()
+    };
+    this._state.comprasCartao.unshift(item);
+    _persistir(_sb().from('compras_cartao').insert({
+      id, company_id: this._companyId, cartao_id: item.cartaoId, categoria_id: item.categoriaId,
+      item: item.item, fornecedor: item.fornecedor, valor_total: item.valorTotal,
+      parcelas: item.parcelas, dia_pagamento: item.diaPagamento, data_compra: item.dataCompra
+    }), 'compra no cartão');
+    return item;
+  },
+  getCompraCartao(id){
+    return this._state.comprasCartao.find(c=>c.id===id) || null;
+  },
+  updateCompraCartao(id, dados){
+    const item = this.getCompraCartao(id);
+    if(!item) return null;
+    Object.assign(item, dados);
+    item.valorTotal = Number(item.valorTotal) || 0;
+    item.parcelas = Math.max(1, Math.round(Number(item.parcelas) || 1));
+    item.diaPagamento = Math.min(31, Math.max(1, Math.round(Number(item.diaPagamento) || 1)));
+    _persistir(_sb().from('compras_cartao').update({
+      cartao_id: item.cartaoId, categoria_id: item.categoriaId, item: item.item,
+      fornecedor: item.fornecedor, valor_total: item.valorTotal, parcelas: item.parcelas,
+      dia_pagamento: item.diaPagamento, data_compra: item.dataCompra
+    }).eq('id', id), 'compra no cartão');
+    return item;
+  },
+  removeCompraCartao(id){
+    this._state.comprasCartao = this._state.comprasCartao.filter(c=>c.id!==id);
+    _persistir(_sb().from('compras_cartao').delete().eq('id', id), 'remoção de compra no cartão');
   },
 
   /* ---------------- ETAPA 3: CLIENTES ---------------- */

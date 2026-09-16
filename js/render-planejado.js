@@ -40,7 +40,7 @@ function renderPlanejadoXRealizado(root){
             <tr>
               <td data-label="Categoria"><b>${escapeHtml(l.categoria.nome)}</b></td>
               <td data-label="Tipo"><span class="badge ${l.categoria.tipo==='entrada'?'badge-verde':'badge-erro'}">${l.categoria.tipo==='entrada'?'Entrada':'Saída'}</span></td>
-              <td data-label="Planejado" class="num">${l.estimado!=null ? fmtBRL(l.estimado) : '<span class="small-muted">não definido</span>'}</td>
+              <td data-label="Planejado" class="num">${l.estimado!=null ? `${fmtBRL(l.estimado)}${l.previstoCartao>0?`<div class="small-muted" style="font-size:11px;font-weight:400;">${l.estimadoManual?`${fmtBRL(l.estimadoManual)} manual + `:''}${fmtBRL(l.previstoCartao)} de cartão</div>`:''}` : '<span class="small-muted">não definido</span>'}</td>
               <td data-label="Realizado" class="num"><b>${fmtBRL(l.realizado)}</b></td>
               <td data-label="Diferença" class="num">${l.diferenca!=null ? `<span style="color:${_corDiferenca(l)};font-weight:700;">${l.diferenca>=0?'+':''}${fmtBRL(l.diferenca)}${l.diferencaPct!=null?` (${l.diferencaPct>=0?'+':''}${fmtPct(l.diferencaPct)})`:''}</span>` : '—'}</td>
               <td data-label="" style="text-align:right;"><button class="btn-icon" onclick="abrirFormPlanejado('${l.categoria.id}')">✏️</button></td>
@@ -57,6 +57,59 @@ function renderPlanejadoXRealizado(root){
         <div class="sentence-box">${_fraseDesvio(l)}</div>
       `).join('') || `<p class="small-muted">Nenhuma categoria com desvio relevante (acima de 15%) neste período.</p>`}
     </div>` : ''}
+
+    ${renderCardComprasCartaoHtml(state, mes, ano)}
+  `;
+}
+
+/**
+ * Pedido da usuária — "Compras no cartão": registra uma compra parcelada
+ * feita num cartão de crédito (item, fornecedor, valor total, quantas
+ * parcelas, dia de pagamento) e o valor de cada parcela já entra como
+ * PREVISÃO na categoria escolhida, no mês certo, na tabela acima (ver
+ * Calc.planejadoXRealizado + Calc.parcelasCompraCartao). Nunca gera uma
+ * Saída sozinha — isso continua sendo lançado manualmente quando a
+ * fatura do cartão é paga de verdade.
+ */
+function renderCardComprasCartaoHtml(state, mes, ano){
+  const compras = state.comprasCartao || [];
+  return `
+    <div class="card" id="cardComprasCartao">
+      <div class="card-header">
+        <h2>Compras no cartão de crédito</h2>
+        <p>Uma compra parcelada aqui já divide o valor mês a mês e soma automaticamente no "Planejado" da categoria escolhida, no mês de cada parcela — nunca lança uma Saída sozinha; isso você continua fazendo manualmente ao pagar a fatura.</p>
+        <div class="actions"><button class="btn btn-secondary btn-sm" onclick="abrirFormCompraCartao()">+ Nova compra no cartão</button></div>
+      </div>
+      ${state.cartoes.length===0 ? `<div class="note-box info"><span class="icon">ℹ️</span><span>Cadastre pelo menos um cartão em <a href="#" onclick="App.navigate('cartoes');return false;">Cartões</a> antes de lançar uma compra.</span></div>` : ''}
+      ${compras.length===0 ? `<p class="small-muted">Nenhuma compra no cartão cadastrada.</p>` : `
+      <div style="overflow-x:auto;">
+      <table class="data-table">
+        <thead><tr><th>Cartão</th><th>Item</th><th>Fornecedor</th><th>Categoria</th><th class="num">Valor total</th><th>Parcelas</th><th class="num">Parcela em ${NOMES_MESES[mes-1]}/${ano}</th><th></th></tr></thead>
+        <tbody>
+          ${[...compras].sort((a,b)=>b.dataCompra.localeCompare(a.dataCompra)).map(c=>{
+            const cartao = c.cartaoId ? state.cartoes.find(ct=>ct.id===c.cartaoId) : null;
+            const categoria = c.categoriaId ? state.categorias.find(cat=>cat.id===c.categoriaId) : null;
+            const todasParcelas = Calc.parcelasCompraCartao(c);
+            const parcelaDoMes = todasParcelas.find(p=>p.mes===mes && p.ano===ano);
+            return `
+            <tr>
+              <td data-label="Cartão">${cartao?escapeHtml(cartao.nome):'<span class="small-muted">—</span>'}</td>
+              <td data-label="Item">${escapeHtml(c.item)}</td>
+              <td data-label="Fornecedor">${escapeHtml(c.fornecedor)||'<span class="small-muted">—</span>'}</td>
+              <td data-label="Categoria">${categoria?escapeHtml(categoria.nome):'<span class="small-muted" title="Sem categoria, não aparece no comparativo acima">não definida</span>'}</td>
+              <td data-label="Valor total" class="num">${fmtBRL(c.valorTotal)}</td>
+              <td data-label="Parcelas">${c.parcelas}x de ${fmtBRL(c.valorTotal/c.parcelas)} <button class="btn-icon" title="Ver todas as parcelas" onclick="verParcelasCompraCartao('${c.id}')">👁️</button></td>
+              <td data-label="Parcela em ${NOMES_MESES[mes-1]}/${ano}" class="num">${parcelaDoMes ? `<b>${fmtBRL(parcelaDoMes.valor)}</b>` : '<span class="small-muted">—</span>'}</td>
+              <td data-label="" style="text-align:right;">
+                <button class="btn-icon" onclick="abrirFormCompraCartao('${c.id}')">✏️</button>
+                <button class="btn-icon" onclick="excluirCompraCartao('${c.id}')">🗑️</button>
+              </td>
+            </tr>
+          `;}).join('')}
+        </tbody>
+      </table>
+      </div>`}
+    </div>
   `;
 }
 
@@ -122,4 +175,124 @@ function salvarPlanejado(){
   Modal.closeCustom();
   App.rerender();
   showToast('Valor planejado salvo.');
+}
+
+/* =====================================================================
+   COMPRAS NO CARTÃO DE CRÉDITO (pedido da usuária, ver sql/023)
+   ===================================================================== */
+function abrirFormCompraCartao(id){
+  const state = Store.get();
+  const item = id ? Store.getCompraCartao(id) : null;
+  const categoriasSaida = state.categorias.filter(c=>c.tipo==='saida' && !c.transferencia);
+  const dataPadrao = item ? item.dataCompra : new Date().toISOString().substring(0,10);
+  const html = `
+    <button class="modal-close" onclick="Modal.closeCustom()">×</button>
+    <h3>${item?'Editar':'Nova'} compra no cartão</h3>
+    <div class="form-grid">
+      <div class="field">
+        <label>Cartão <span class="req">*</span></label>
+        <select id="cc_cartaoId">
+          <option value="">Selecione...</option>
+          ${state.cartoes.map(c=>`<option value="${c.id}" ${item&&item.cartaoId===c.id?'selected':''}>${escapeHtml(c.nome)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="field">
+        <label>Categoria (saída) <span class="req">*</span></label>
+        <select id="cc_categoriaId">
+          <option value="">Selecione...</option>
+          ${categoriasSaida.map(c=>`<option value="${c.id}" ${item&&item.categoriaId===c.id?'selected':''}>${escapeHtml(c.nome)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="field"><label>Item <span class="req">*</span></label><input type="text" id="cc_item" value="${item?escapeHtml(item.item):''}" placeholder="Ex: Notebook novo"></div>
+      <div class="field"><label>Fornecedor</label><input type="text" id="cc_fornecedor" value="${item?escapeHtml(item.fornecedor):''}" placeholder="Opcional"></div>
+      <div class="field">
+        <label>Valor total <span class="req">*</span></label>
+        <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="cc_valorTotal" value="${item?item.valorTotal:''}" placeholder="0,00"></div>
+        <span class="error-msg">Informe um valor válido (maior que zero).</span>
+      </div>
+      <div class="field">
+        <label>Quantas vezes (parcelas) <span class="req">*</span></label>
+        <input type="number" min="1" step="1" id="cc_parcelas" value="${item?item.parcelas:'1'}">
+      </div>
+      <div class="field">
+        <label>Dia de pagamento <span class="req">*</span></label>
+        <input type="number" min="1" max="31" step="1" id="cc_diaPagamento" value="${item?item.diaPagamento:''}" placeholder="Ex: 10">
+        <span class="small-muted" style="font-size:11.5px;">Dia do mês em que a fatura costuma vencer.</span>
+      </div>
+      <div class="field"><label>Data da compra <span class="req">*</span></label><input type="date" id="cc_dataCompra" value="${dataPadrao}"></div>
+    </div>
+    <p class="small-muted" style="margin-top:2px;">O valor total é dividido igualmente pelas parcelas (o arredondamento, se houver, fica na última). A 1ª parcela cai no mês da compra se o dia de pagamento ainda não tiver passado; senão, no mês seguinte.</p>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarCompraCartao(${item?`'${item.id}'`:'null'})">Salvar</button>
+    </div>
+  `;
+  Modal.openCustom(html);
+}
+function salvarCompraCartao(id){
+  const cartaoId = document.getElementById('cc_cartaoId').value || null;
+  const categoriaId = document.getElementById('cc_categoriaId').value || null;
+  const item = txtInput('cc_item');
+  const valorTotal = numInput('cc_valorTotal');
+  const parcelas = parseInt(document.getElementById('cc_parcelas').value, 10) || 0;
+  const diaPagamento = parseInt(document.getElementById('cc_diaPagamento').value, 10) || 0;
+  const dataCompra = document.getElementById('cc_dataCompra').value;
+
+  const cartaoInvalido = !cartaoId;
+  const categoriaInvalida = !categoriaId;
+  const itemInvalido = !item;
+  const valorInvalido = !(valorTotal>0);
+  const parcelasInvalidas = !(parcelas>=1);
+  const diaInvalido = !(diaPagamento>=1 && diaPagamento<=31);
+  const dataInvalida = !dataCompra;
+  setErro('cc_cartaoId', cartaoInvalido);
+  setErro('cc_categoriaId', categoriaInvalida);
+  setErro('cc_item', itemInvalido);
+  setErro('cc_valorTotal', valorInvalido);
+  setErro('cc_parcelas', parcelasInvalidas);
+  setErro('cc_diaPagamento', diaInvalido);
+  setErro('cc_dataCompra', dataInvalida);
+  if(cartaoInvalido || categoriaInvalida || itemInvalido || valorInvalido || parcelasInvalidas || diaInvalido || dataInvalida){
+    showToast('Verifique os campos destacados.', 'erro');
+    return;
+  }
+  const dados = { cartaoId, categoriaId, item, fornecedor: txtInput('cc_fornecedor'), valorTotal, parcelas, diaPagamento, dataCompra };
+  if(id) Store.updateCompraCartao(id, dados); else Store.addCompraCartao(dados);
+  Modal.closeCustom();
+  App.rerender();
+  showToast('Compra no cartão salva.');
+}
+function excluirCompraCartao(id){
+  if(!confirmar('Excluir esta compra no cartão? As parcelas previstas dela somem do Planejado — isso não mexe em nenhuma Saída já lançada.')) return;
+  Store.removeCompraCartao(id);
+  App.rerender();
+}
+function verParcelasCompraCartao(id){
+  const state = Store.get();
+  const compra = Store.getCompraCartao(id);
+  if(!compra) return;
+  const cartao = compra.cartaoId ? state.cartoes.find(c=>c.id===compra.cartaoId) : null;
+  const parcelas = Calc.parcelasCompraCartao(compra);
+  const html = `
+    <button class="modal-close" onclick="Modal.closeCustom()">×</button>
+    <h3>Parcelas — ${escapeHtml(compra.item)}</h3>
+    <p class="small-muted">${cartao?escapeHtml(cartao.nome):'Sem cartão'} · ${fmtBRL(compra.valorTotal)} em ${compra.parcelas}x</p>
+    <table class="data-table">
+      <thead><tr><th>Parcela</th><th>Mês previsto</th><th class="num">Valor</th></tr></thead>
+      <tbody>
+        ${parcelas.map(p=>`
+          <tr>
+            <td data-label="Parcela">${p.numero}/${compra.parcelas}</td>
+            <td data-label="Mês previsto">${NOMES_MESES[p.mes-1]}/${p.ano}</td>
+            <td data-label="Valor" class="num">${fmtBRL(p.valor)}</td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+    <p class="small-muted" style="margin-top:10px;">Só previsão — nenhuma dessas parcelas vira Saída sozinha. Para editar valores/datas, edite a compra inteira (ela recalcula esta lista automaticamente).</p>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="Modal.closeCustom()">Fechar</button>
+    </div>
+  `;
+  Modal.openCustom(html);
 }

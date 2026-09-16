@@ -592,11 +592,17 @@ const Calc = {
     const entradasMes = this.filtrarPorMes(state.entradas, mes, ano);
     const saidasMes = this.filtrarPorMes(state.saidas, mes, ano);
     const planejadoMes = (state.planejado||[]).filter(p=>p.mes===mes && p.ano===ano);
+    // Pedido da usuária — compras no cartão de crédito entram como PREVISÃO
+    // aqui: a parcela do mês soma em cima do valor planejado manual da
+    // categoria escolhida na compra (nunca grava nada em `planejado`, é só
+    // somado na hora de montar esta tela — ver Calc.parcelasCartaoNoMes).
+    const parcelasCartaoMes = this.parcelasCartaoNoMes(state.comprasCartao, mes, ano);
 
     const categoriasRelevantes = new Set();
     planejadoMes.forEach(p=>categoriasRelevantes.add(p.categoriaId));
     entradasMes.forEach(e=>{ if(e.categoriaId) categoriasRelevantes.add(e.categoriaId); });
     saidasMes.forEach(s=>{ if(s.categoriaId) categoriasRelevantes.add(s.categoriaId); });
+    parcelasCartaoMes.forEach(({compra})=>{ if(compra.categoriaId) categoriasRelevantes.add(compra.categoriaId); });
 
     const linhas = [...categoriasRelevantes].map(categoriaId=>{
       const categoria = (state.categorias||[]).find(c=>c.id===categoriaId);
@@ -606,13 +612,17 @@ const Calc = {
       // confusa e sem sentido num comparativo planejado x realizado.
       if(!categoria || categoria.transferencia) return null;
       const planejado = planejadoMes.find(p=>p.categoriaId===categoriaId);
-      const estimado = planejado ? Number(planejado.valorEstimado) : null;
+      const estimadoManual = planejado ? Number(planejado.valorEstimado) : null;
+      const previstoCartao = parcelasCartaoMes
+        .filter(({compra})=>compra.categoriaId===categoriaId)
+        .reduce((s,{parcela})=>s+(Number(parcela.valor)||0), 0);
+      const estimado = (estimadoManual!=null || previstoCartao>0) ? (estimadoManual||0) + previstoCartao : null;
       const realizado = categoria.tipo==='entrada'
         ? this.somaLancamentos(entradasMes.filter(e=>e.categoriaId===categoriaId))
         : this.somaLancamentos(saidasMes.filter(s=>s.categoriaId===categoriaId));
       const diferenca = estimado!=null ? (realizado - estimado) : null;
       const diferencaPct = (estimado!=null && estimado>0) ? (diferenca/estimado)*100 : null;
-      return { categoria, estimado, realizado, diferenca, diferencaPct };
+      return { categoria, estimado, estimadoManual, previstoCartao, realizado, diferenca, diferencaPct };
     }).filter(Boolean);
 
     linhas.sort((a,b)=> a.categoria.tipo===b.categoria.tipo ? a.categoria.nome.localeCompare(b.categoria.nome) : (a.categoria.tipo==='entrada'?-1:1));
@@ -1031,6 +1041,78 @@ const Calc = {
   /** Soma do valor das parcelas previstas (ainda não recebidas) do mês — ver `parcelasPrevistasNoMes` acima. */
   valorPrevistoRecebimentoMes(contratos, mes, ano){
     return this.parcelasPrevistasNoMes(contratos, mes, ano).reduce((s,l)=>s+(Number(l.parcela.valor)||0), 0);
+  },
+
+  /* ---------------------------------------------------------------
+     COMPRAS NO CARTÃO DE CRÉDITO (pedido da usuária, ver sql/023)
+     ---------------------------------------------------------------
+     Diferente de contratos/parcelas (onde cada parcela é uma linha
+     própria no banco, com status pago/pendente que muda com o tempo),
+     uma compra no cartão nunca muda de status por aqui — a usuária
+     decidiu que isso é só PREVISÃO dentro de Planejado x Realizado; a
+     Saída de verdade ela lança à parte, manualmente, quando paga a
+     fatura. Por isso o calendário de parcelas inteiro é recalculado
+     aqui, a partir de 4 campos só (valor total, nº de parcelas, dia de
+     pagamento e data da compra) — nunca fica gravado linha a linha.
+  --------------------------------------------------------------- */
+
+  /**
+   * Gera o calendário de parcelas de uma compra no cartão.
+   * Regra de qual mês cada parcela cai (aproximação simples do ciclo de
+   * fechamento/vencimento de um cartão real, já que só existe UM campo de
+   * "dia de pagamento" — sem um dia de fechamento separado): se o dia de
+   * pagamento ainda não tiver passado no mês da compra (diaPagamento >=
+   * dia da compra), a 1ª parcela cai no mês da própria compra; senão, cai
+   * no mês seguinte. As parcelas seguintes vêm uma por mês a partir daí.
+   * O valor de cada parcela é valorTotal/parcelas, com o resto do
+   * arredondamento (centavos) jogado na ÚLTIMA parcela, pra soma bater
+   * exatamente com o valor total.
+   * Devolve: [{ numero, mes, ano, valor, dataPrevista }, ...]
+   */
+  parcelasCompraCartao(compra){
+    const n = Math.max(1, Math.round(Number(compra.parcelas) || 1));
+    const valorTotal = Number(compra.valorTotal) || 0;
+    const diaPagamento = Math.min(31, Math.max(1, Math.round(Number(compra.diaPagamento) || 1)));
+    const dataCompra = new Date(compra.dataCompra + 'T00:00:00');
+
+    let mes = dataCompra.getMonth() + 1;
+    let ano = dataCompra.getFullYear();
+    if(diaPagamento < dataCompra.getDate()){
+      mes++;
+      if(mes > 12){ mes = 1; ano++; }
+    }
+
+    const valorBase = Math.floor((valorTotal / n) * 100) / 100;
+    const resto = Math.round((valorTotal - valorBase * n) * 100) / 100;
+
+    const parcelas = [];
+    for(let i = 0; i < n; i++){
+      let mesParcela = mes + i;
+      let anoParcela = ano;
+      while(mesParcela > 12){ mesParcela -= 12; anoParcela++; }
+      const valor = (i === n - 1) ? Math.round((valorBase + resto) * 100) / 100 : valorBase;
+      const ultimoDiaDoMes = new Date(anoParcela, mesParcela, 0).getDate();
+      const dia = Math.min(diaPagamento, ultimoDiaDoMes);
+      const dataPrevista = `${anoParcela}-${String(mesParcela).padStart(2,'0')}-${String(dia).padStart(2,'0')}`;
+      parcelas.push({ numero: i + 1, mes: mesParcela, ano: anoParcela, valor, dataPrevista });
+    }
+    return parcelas;
+  },
+
+  /** Todas as parcelas (de todas as compras no cartão) que caem num mês/ano específico. Devolve [{compra, parcela}]. */
+  parcelasCartaoNoMes(comprasCartao, mes, ano){
+    const linhas = [];
+    (comprasCartao || []).forEach(compra=>{
+      this.parcelasCompraCartao(compra).forEach(parcela=>{
+        if(parcela.mes === mes && parcela.ano === ano) linhas.push({ compra, parcela });
+      });
+    });
+    return linhas.sort((a,b)=>a.parcela.dataPrevista.localeCompare(b.parcela.dataPrevista));
+  },
+
+  /** Soma do valor das parcelas de cartão previstas para um mês/ano — ver `parcelasCartaoNoMes` acima. */
+  valorPrevistoCartaoMes(comprasCartao, mes, ano){
+    return this.parcelasCartaoNoMes(comprasCartao, mes, ano).reduce((s,l)=>s+(Number(l.parcela.valor)||0), 0);
   },
 
   /* ---------------------------------------------------------------

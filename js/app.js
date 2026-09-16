@@ -86,7 +86,10 @@ const NAV_GROUPS = [
     {rota:'custos-fixos', label:'Custos Fixos', ic:'🏢'},
     {rota:'planejado', label:'Planejado x Realizado', ic:'📈'},
     {rota:'servicos', label:'Serviços', ic:'🛠️'},
-    {rota:'clientes', label:'Clientes', ic:'🧑‍🤝‍🧑'}
+    {rota:'clientes', label:'Clientes', ic:'🧑‍🤝‍🧑'},
+    // Pedido da usuária — cadastro de cartões de crédito, usado ao registrar
+    // uma "Compra no cartão" dentro de Planejado x Realizado (ver sql/023).
+    {rota:'cartoes', label:'Cartões', ic:'💳'}
   ]},
   { label: 'Configurações', items: [
     {rota:'config', label:'Configurações Gerais', ic:'⚙️'}
@@ -363,6 +366,7 @@ const App = {
         case 'categorias': renderCategorias(root); break;
         case 'planejado': renderPlanejadoXRealizado(root); break;
         case 'clientes': renderClientes(root); break;
+        case 'cartoes': renderCartoes(root); break;
         // "vendas" não é mais uma tela separada (Ajuste 7 — fundida com Entradas):
         // mantido como alias para não quebrar links/atalhos antigos com #/vendas.
         case 'vendas': renderEntradas(root); break;

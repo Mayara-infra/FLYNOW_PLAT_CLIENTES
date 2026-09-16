@@ -113,7 +113,9 @@ const path = require('path');
   check('"Fluxo de Caixa" agora só tem Entradas e Saídas', JSON.stringify(menu.fluxoCaixa)===JSON.stringify(['entradas','saidas']));
   check('"Estoque" continua com as 5 telas de sempre', JSON.stringify(menu.estoque)===JSON.stringify(['fichas','insumos','movimentacoes-estoque','controle-estoque','lista-compras']));
   check('"Precificação" tem Taxas, Fichas Técnicas, Precificação e Simulador (sem Serviços)', JSON.stringify(menu.precificacao)===JSON.stringify(['taxas','fichas','precificacao','simulador']));
-  check('"Cadastros" tem Categorias, Custos Fixos, Planejado, Serviços e Clientes', JSON.stringify(menu.cadastros)===JSON.stringify(['categorias','custos-fixos','planejado','servicos','clientes']));
+  // Pedido da usuária — cadastro de Cartões, usado nas Compras no cartão (ver
+  // sql/023), entrou como o 6º item de "Cadastros" (Calc.parcelasCompraCartao).
+  check('"Cadastros" tem Categorias, Custos Fixos, Planejado, Serviços, Clientes e Cartões', JSON.stringify(menu.cadastros)===JSON.stringify(['categorias','custos-fixos','planejado','servicos','clientes','cartoes']));
   check('"Configurações" (Gerente) tem Configurações Gerais + Usuários no MESMO grupo', JSON.stringify(menu.configuracoes)===JSON.stringify(['config','usuarios']));
 
   /* ============ (1) Categoria de entrada puxada do cadastro ============ */

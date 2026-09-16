@@ -1157,3 +1157,46 @@ Nada — os dois ajustes são só de tela/interface. O de parcelas usa uma colun
 - **`Store.updateParcelaContrato`** (novas verificações em `tests/test-store-mock.js`): bloqueia edição de uma parcela já recebida (e confirma que o valor original permanece intacto no banco); edita valor e data de uma parcela pendente e confirma que o valor total do contrato é recalculado corretamente e que a mudança é persistida no banco; devolve erro (sem quebrar) para uma parcela inexistente.
 - **Regressão completa**: os 46 arquivos de teste da suíte passam sem nenhuma outra alteração de comportamento.
 - **Botão de ocultar o menu**: verificação manual recomendada após subir os arquivos (é uma mudança só de tela, sem lógica de cálculo para cobrir em teste automatizado) — clicar no botão "«" no computador, confirmar que o menu some e a tela ganha o espaço todo, clicar em "»" para trazer de volta, e recarregar a página para confirmar que a preferência foi lembrada.
+
+## 38. Diagnóstico do erro "Não foi possível salvar 'entrada'..." (e confirmação de que editar entrada já existe)
+
+A usuária relatou que, toda vez que registra uma entrada — inclusive as geradas automaticamente ao marcar uma parcela de contrato como recebida —, aparece o aviso vermelho "Não foi possível salvar 'entrada' no banco de dados. Verifique sua conexão e tente novamente.", mas mesmo assim o lançamento aparece na tela.
+
+**O que foi investigado.** O sistema é desenhado para nunca esconder um erro de gravação (ver o comentário no topo de `js/store.js`): toda função `addX/updateX/removeX` primeiro atualiza a tela na hora (por isso o lançamento aparece imediatamente) e, em paralelo, tenta gravar no Supabase — se a gravação falhar, o aviso aparece, mas o que já apareceu na tela **não é desfeito automaticamente**. Ou seja: "aparece na tela mas dá erro" não quer dizer necessariamente "salvou mesmo assim" — pode ser que a gravação de fato tenha falhado, e o lançamento só continue visível até a próxima vez que a página recarregar os dados do banco (nesse momento ele sumiria, porque nunca chegou a ser gravado).
+
+Foram descartadas como causa: o gatilho que preenche automaticamente quem lançou o registro (`tg_set_criado_por`) e a trava que evita importar duas vezes a mesma linha de um relatório importado (`uq_entradas_referencia_externa`) — nenhum dos dois se aplica ao caminho de "marcar parcela como recebida". Não foi encontrada nenhuma causa certa nesta rodada porque isso depende de ver o erro técnico exato que o banco da FLYNOW (o projeto Supabase da empresa) devolve — algo que só aparece nos bastidores, sem acesso direto ao projeto.
+
+**O que foi corrigido nesta parte:** o aviso de erro agora inclui, entre parênteses, o motivo técnico exato devolvido pelo banco (mensagem + código), em vez de mostrar sempre o mesmo texto genérico. Assim, da próxima vez que isso acontecer, um print da tela já é suficiente para descobrir a causa exata (por exemplo, se for um problema de permissão de acesso, o texto vai mostrar algo como "new row violates row-level security policy" — se for outra coisa, o texto técnico vai apontar exatamente o quê).
+
+**Sobre "editar uma entrada":** essa opção já existe hoje — na tela Entradas, o botão "✏️" ao lado de cada lançamento abre o mesmo formulário de cadastro já preenchido, incluindo entradas que vieram de uma parcela de contrato recebida. Nenhuma mudança de código foi necessária para isso; se o que falta é diferente (por exemplo, poder corrigir uma parcela que já foi marcada como recebida diretamente na tela de Contratos, hoje bloqueado de propósito para proteger o lançamento financeiro já gerado), vale confirmar para ajustar essa regra especificamente.
+
+### 38.1 O que rodar
+
+Nada de novo no banco — só o texto do aviso de erro mudou (`js/store.js`).
+
+### 38.2 Testes realizados
+
+- **Novo teste em `tests/test-store-mock.js`**: simula um erro de verdade vindo do banco falso (código `42501`, mensagem de violação de política de segurança) ao gravar uma entrada, e confirma que o aviso de erro exibido inclui essa mensagem e esse código — e confirma também que o lançamento permanece na tela mesmo com o erro (reproduzindo exatamente o comportamento relatado).
+- **Regressão completa**: os 46 arquivos de teste da suíte passam sem nenhuma outra alteração de comportamento.
+- Também foi corrigido, nesta mesma rodada de testes, um problema no próprio mock de teste: o elemento de aviso (toast) simulado era recriado do zero a cada consulta, então nenhum teste anterior conseguia realmente conferir o texto que aparecia nele — agora o mock reaproveita um único elemento, e o novo teste acima é o primeiro a checar o texto do aviso de verdade.
+
+## 39. Compras no cartão de crédito (previsão em Planejado x Realizado)
+
+Pedido da usuária: registrar uma compra parcelada feita num cartão de crédito — item, fornecedor, valor total, quantas parcelas e o dia de pagamento — e já ver esse valor dividido mês a mês dentro do Planejado x Realizado, sem precisar montar a divisão na mão.
+
+**Cadastro de Cartões (novo, em Cadastros).** Uma lista simples (só o nome do cartão, ex: "Nubank PJ", "Inter") — igual Clientes/Categorias — usada só para identificar em qual cartão uma compra foi feita.
+
+**Compras no cartão (dentro de Planejado x Realizado).** Um novo card "Compras no cartão de crédito" foi adicionado nessa tela, com a lista de compras já cadastradas e um botão "+ Nova compra no cartão". Cada compra pede: cartão, categoria de saída (pra saber onde ela entra no comparativo acima), item, fornecedor (opcional), valor total, quantas vezes e o dia de pagamento da fatura. A partir desses 4 números (valor total, parcelas, dia de pagamento e data da compra), o sistema já calcula sozinho o calendário completo de parcelas: o valor de cada parcela (valor total ÷ parcelas, com o arredondamento de centavos, se houver, ficando na última parcela) e em qual mês cada uma cai (a 1ª parcela entra no mês da própria compra se o dia de pagamento ainda não tiver passado; senão, no mês seguinte — e as parcelas seguintes vêm uma por mês a partir daí). Um botão "👁️ Ver parcelas" mostra esse calendário completo (mês a mês) de qualquer compra.
+
+**Como isso aparece no comparativo.** A parcela do mês soma automaticamente em cima do "Planejado" da categoria escolhida, naquele mês — se você já tinha definido um valor planejado manual pra ela, os dois aparecem somados (com uma notinha mostrando quanto é manual e quanto é de cartão); se não tinha nenhum valor definido, a categoria deixa de aparecer como "não definido" e passa a mostrar só a previsão do cartão. **Importante: isso é só previsão** — igual às parcelas previstas de contratos que já existiam em Entradas, nada aqui vira uma Saída sozinho. A Saída de verdade continua sendo lançada manualmente por você quando a fatura do cartão é paga (evita duplicar valor, ou ficar errado se a fatura real vier diferente do previsto por causa de juros ou outras compras).
+
+Editar uma compra (mudar valor total, nº de parcelas, dia de pagamento ou data) recalcula o calendário inteiro sozinho — não existe uma lista de parcelas gravada linha a linha pra sincronizar manualmente. Excluir uma compra tira a previsão dela do Planejado x Realizado, sem mexer em nenhuma Saída já lançada. Excluir um cartão não apaga as compras já lançadas nele, só desvincula (mesma regra já usada para excluir um Cliente).
+
+### 39.1 O que rodar
+
+Rodar `sql/023_cartoes_compras_cartao.sql` no SQL Editor do Supabase (cria as tabelas `cartoes` e `compras_cartao`, com Row Level Security no mesmo padrão de sempre).
+
+### 39.2 Testes realizados
+
+- **Novas verificações em `tests/test-store-mock.js`** para `Calc.parcelasCompraCartao` (calendário de parcelas: quantidade certa, mês da 1ª parcela conforme o dia de pagamento, soma batendo exatamente com o valor total, arredondamento na última parcela), `Calc.planejadoXRealizado` com compras no cartão (soma em cima do planejado manual existente, aparece mesmo sem planejado manual definido, não inventa nada em mês sem parcela) e o CRUD completo de `Store.addCartao/updateCartao/removeCartao/addCompraCartao/updateCompraCartao/removeCompraCartao` (incluindo editar uma compra e o calendário inteiro se reorganizar sozinho, e excluir um cartão sem apagar as compras já lançadas nele).
+- **Regressão completa**: os 46 arquivos de teste da suíte passam. Como `Store.init()` agora também carrega as tabelas `cartoes`/`compras_cartao`, os bancos falsos de 9 outros arquivos de teste (cada um com seu próprio mock) precisaram ganhar essas duas chaves vazias — e um teste de menu (`test-ajuste9-lista6-render.js`) precisou ser atualizado porque o grupo "Cadastros" ganhou um 6º item ("Cartões").
