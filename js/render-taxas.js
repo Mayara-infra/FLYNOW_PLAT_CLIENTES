@@ -10,15 +10,26 @@ const TIPOS_TAXA = [
   {valor:'outra', label:'Outra'}
 ];
 
+window._buscaTaxas = window._buscaTaxas || '';
+
 function renderTaxas(root){
+  window._buscaTaxas = '';
   root.innerHTML = `
     <div class="note-box info"><span class="icon">ℹ️</span><span>Nesta versão, as taxas e percentuais cadastrados aqui incidem sobre o preço de venda de <b>todos os produtos</b>. Cadastre apenas o que realmente se aplica ao seu negócio.</span></div>
     <div class="toolbar-row">
       <p class="small-muted" style="margin:0;">Impostos, taxa de cartão, delivery, comissões e marketplace.</p>
       <div class="actions"><button class="btn btn-primary" onclick="abrirFormTaxa()">+ Nova taxa</button></div>
     </div>
+    <div class="field" style="max-width:320px;margin-bottom:12px;">
+      <input type="text" id="tx_busca" placeholder="🔎 Buscar taxa pelo nome..." value="${escapeHtml(window._buscaTaxas)}" oninput="mudarBuscaTaxas(this.value)">
+    </div>
     <div class="card" id="cardTaxas"></div>
   `;
+  renderListaTaxas();
+}
+
+function mudarBuscaTaxas(valor){
+  window._buscaTaxas = valor || '';
   renderListaTaxas();
 }
 
@@ -31,11 +42,13 @@ function renderListaTaxas(){
     card.innerHTML = `<div class="empty-state"><div class="ic">٪</div><h3>Nenhuma taxa cadastrada</h3><button class="btn btn-primary" onclick="abrirFormTaxa()">+ Nova taxa</button></div>`;
     return;
   }
+  const taxasFiltradas = filtrarOrdenarPorNome(state.taxas, window._buscaTaxas, 'nome');
   card.innerHTML = `
+    ${taxasFiltradas.length===0 ? `<p class="small-muted">Nenhuma taxa encontrada para "${escapeHtml(window._buscaTaxas)}".</p>` : `
     <table class="data-table">
       <thead><tr><th>Nome</th><th>Tipo</th><th class="num">Percentual</th><th></th></tr></thead>
       <tbody>
-        ${state.taxas.map(t=>`
+        ${taxasFiltradas.map(t=>`
           <tr>
             <td data-label="Nome"><b>${escapeHtml(t.nome)}</b></td>
             <td data-label="Tipo"><span class="badge badge-neutro">${TIPOS_TAXA.find(x=>x.valor===t.tipo)?.label||t.tipo}</span></td>
@@ -48,6 +61,7 @@ function renderListaTaxas(){
         `).join('')}
       </tbody>
     </table>
+    `}
     <div class="kpi-tile ${soma>=95?'warn':''} highlight" style="margin-top:10px;max-width:320px;"><div class="lbl">Soma dos percentuais</div><div class="val">${fmtPct(soma)}</div></div>
     ${soma>=95 ? `<div class="note-box warn" style="margin-top:10px;"><span class="icon">⚠️</span><span>A soma dos percentuais está muito alta. Somada à margem desejada de um produto, pode ultrapassar 100% e impedir o cálculo do preço sugerido.</span></div>` : ''}
   `;

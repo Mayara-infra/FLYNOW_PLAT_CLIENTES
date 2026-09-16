@@ -16,15 +16,26 @@
    fichas técnicas/serviços em todo o sistema) — se o preço de um
    produto mudar depois, o combo reflete a mudança automaticamente.
    ===================================================================== */
+window._buscaCombos = window._buscaCombos || '';
+
 function renderCombos(root){
   const state = Store.get();
+  window._buscaCombos = '';
   root.innerHTML = `
     <div class="toolbar-row">
       <p class="small-muted" style="margin:0;">Monte pacotes com produtos já cadastrados (ex: coffee break) — informe a quantidade de cada item, veja o custo e o lucro calculados na hora, e emita um PDF de proposta para enviar ao cliente.</p>
       <div class="actions"><button class="btn btn-primary" onclick="abrirFormCombo()">+ Novo combo</button></div>
     </div>
+    <div class="field" style="max-width:320px;margin-bottom:12px;">
+      <input type="text" id="cmb_busca" placeholder="🔎 Buscar combo pelo nome..." value="${escapeHtml(window._buscaCombos)}" oninput="mudarBuscaCombos(this.value)">
+    </div>
     <div class="card" id="cardCombos"></div>
   `;
+  renderListaCombos();
+}
+
+function mudarBuscaCombos(valor){
+  window._buscaCombos = valor || '';
   renderListaCombos();
 }
 
@@ -37,11 +48,16 @@ function renderListaCombos(){
     return;
   }
   const insumosPorId = Object.fromEntries(state.insumos.map(i=>[i.id,i]));
+  const combosFiltrados = filtrarOrdenarPorNome(state.combos, window._buscaCombos, 'nome');
+  if(combosFiltrados.length===0){
+    card.innerHTML = `<p class="small-muted">Nenhum combo encontrado para "${escapeHtml(window._buscaCombos)}".</p>`;
+    return;
+  }
   card.innerHTML = `
     <table class="data-table">
       <thead><tr><th>Combo</th><th class="num">Pessoas</th><th class="num">Itens</th><th class="num">Custo</th><th class="num">Preço de venda</th><th class="num">Lucro</th><th></th></tr></thead>
       <tbody>
-        ${state.combos.map(c=>{
+        ${combosFiltrados.map(c=>{
           const t = Calc.calcularTotaisCombo(c, state.fichas, insumosPorId);
           return `
           <tr style="cursor:pointer;" onclick="App.navigate('combos','${c.id}')">

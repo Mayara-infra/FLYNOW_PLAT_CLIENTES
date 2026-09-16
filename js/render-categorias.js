@@ -6,10 +6,15 @@
    para negócio (Documento 03: "quais gastos possuem maior peso" só faz
    sentido se as categorias forem as do próprio empresário).
    ===================================================================== */
+window._buscaCategoriasEntrada = window._buscaCategoriasEntrada || '';
+window._buscaCategoriasSaida = window._buscaCategoriasSaida || '';
+window._buscaCategoriasProduto = window._buscaCategoriasProduto || '';
+
 function renderCategorias(root){
   const state = Store.get();
-  const entradas = state.categorias.filter(c=>c.tipo==='entrada');
-  const saidas = state.categorias.filter(c=>c.tipo==='saida');
+  window._buscaCategoriasEntrada = '';
+  window._buscaCategoriasSaida = '';
+  window._buscaCategoriasProduto = '';
 
   root.innerHTML = `
     <div class="toolbar-row">
@@ -20,23 +25,72 @@ function renderCategorias(root){
 
     <div class="card">
       <div class="card-header"><h2>Categorias de entrada</h2></div>
-      ${renderListaCategoriasHtml(entradas, 'badge-verde')}
+      <div class="field" style="max-width:320px;margin-bottom:12px;">
+        <input type="text" id="cate_busca" placeholder="🔎 Buscar categoria..." value="${escapeHtml(window._buscaCategoriasEntrada)}" oninput="mudarBuscaCategoriasEntrada(this.value)">
+      </div>
+      <div id="areaCategoriasEntrada"></div>
     </div>
     <div class="card">
       <div class="card-header"><h2>Categorias de saída</h2><p>Classifique cada uma como Fixo ou Variável para aparecer separado no Dashboard.</p></div>
-      ${renderListaCategoriasHtml(saidas, 'badge-erro', true)}
+      <div class="field" style="max-width:320px;margin-bottom:12px;">
+        <input type="text" id="cats_busca" placeholder="🔎 Buscar categoria..." value="${escapeHtml(window._buscaCategoriasSaida)}" oninput="mudarBuscaCategoriasSaida(this.value)">
+      </div>
+      <div id="areaCategoriasSaida"></div>
     </div>
 
     <div class="card">
       <div class="card-header"><h2>Categorias de produto</h2><p>Usadas na lista suspensa "Categoria" ao cadastrar um produto em Fichas Técnicas (ex: "Espetinhos", "Bebidas").</p><div class="actions"><button class="btn btn-secondary btn-sm" onclick="abrirFormCategoriaProduto()">+ Nova categoria de produto</button></div></div>
-      ${renderListaCategoriasProdutoHtml(state.categoriasProduto)}
+      <div class="field" style="max-width:320px;margin-bottom:12px;">
+        <input type="text" id="catp_busca" placeholder="🔎 Buscar categoria de produto..." value="${escapeHtml(window._buscaCategoriasProduto)}" oninput="mudarBuscaCategoriasProduto(this.value)">
+      </div>
+      <div id="areaCategoriasProduto"></div>
     </div>
   `;
+  renderListaCategoriasEntrada();
+  renderListaCategoriasSaida();
+  renderListaCategoriasProduto();
 }
 
-function renderListaCategoriasProdutoHtml(lista){
+function mudarBuscaCategoriasEntrada(valor){
+  window._buscaCategoriasEntrada = valor || '';
+  renderListaCategoriasEntrada();
+}
+function mudarBuscaCategoriasSaida(valor){
+  window._buscaCategoriasSaida = valor || '';
+  renderListaCategoriasSaida();
+}
+function mudarBuscaCategoriasProduto(valor){
+  window._buscaCategoriasProduto = valor || '';
+  renderListaCategoriasProduto();
+}
+
+function renderListaCategoriasEntrada(){
+  const state = Store.get();
+  const area = document.getElementById('areaCategoriasEntrada');
+  if(!area) return;
+  const lista = filtrarOrdenarPorNome(state.categorias.filter(c=>c.tipo==='entrada'), window._buscaCategoriasEntrada, 'nome');
+  area.innerHTML = renderListaCategoriasHtml(lista, 'badge-verde', false, window._buscaCategoriasEntrada);
+}
+function renderListaCategoriasSaida(){
+  const state = Store.get();
+  const area = document.getElementById('areaCategoriasSaida');
+  if(!area) return;
+  const lista = filtrarOrdenarPorNome(state.categorias.filter(c=>c.tipo==='saida'), window._buscaCategoriasSaida, 'nome');
+  area.innerHTML = renderListaCategoriasHtml(lista, 'badge-erro', true, window._buscaCategoriasSaida);
+}
+function renderListaCategoriasProduto(){
+  const state = Store.get();
+  const area = document.getElementById('areaCategoriasProduto');
+  if(!area) return;
+  const lista = filtrarOrdenarPorNome(state.categoriasProduto, window._buscaCategoriasProduto, 'nome');
+  area.innerHTML = renderListaCategoriasProdutoHtml(lista, window._buscaCategoriasProduto);
+}
+
+function renderListaCategoriasProdutoHtml(lista, busca){
   if(lista.length===0){
-    return `<p class="small-muted">Nenhuma categoria de produto cadastrada ainda.</p>`;
+    return busca
+      ? `<p class="small-muted">Nenhuma categoria de produto encontrada para "${escapeHtml(busca)}".</p>`
+      : `<p class="small-muted">Nenhuma categoria de produto cadastrada ainda.</p>`;
   }
   return `
     <table class="data-table">
@@ -84,9 +138,11 @@ function excluirCategoriaProduto(id){
 
 const GRUPOS_CUSTO = { fixo: 'Fixo', variavel: 'Variável' };
 
-function renderListaCategoriasHtml(lista, corBadge, mostrarGrupo){
+function renderListaCategoriasHtml(lista, corBadge, mostrarGrupo, busca){
   if(lista.length===0){
-    return `<p class="small-muted">Nenhuma categoria cadastrada ainda.</p>`;
+    return busca
+      ? `<p class="small-muted">Nenhuma categoria encontrada para "${escapeHtml(busca)}".</p>`
+      : `<p class="small-muted">Nenhuma categoria cadastrada ainda.</p>`;
   }
   return `
     <table class="data-table">

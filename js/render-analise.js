@@ -1,8 +1,11 @@
 /* =====================================================================
    PRECIFICAÇÃO FLYNOW — Tela: Análise Gerencial
    ===================================================================== */
+window._buscaAnaliseProdutos = window._buscaAnaliseProdutos || '';
+
 function renderAnalise(root){
   const state = Store.get();
+  window._buscaAnaliseProdutos = '';
   const precificacoes = obterPrecificacoesTodasFichas();
   const validos = precificacoes.filter(p=>!p.resultado.erro);
 
@@ -39,30 +42,10 @@ function renderAnalise(root){
   root.innerHTML = `
     <div class="card">
       <div class="card-header"><h2>Comparação entre produtos</h2><p>Custo, preço e lucro pelo preço de venda atual — margem real calculada em cima do que é hoje praticado.</p></div>
-      <table class="data-table">
-        <thead><tr><th>Produto</th><th class="num">Custo</th><th class="num">Preço</th><th class="num">Lucro</th><th class="num">Margem real</th><th class="num">Margem desejada</th><th class="num">Volume/mês</th></tr></thead>
-        <tbody>
-          ${precificacoes.map(({ficha,resultado})=>{
-            const semCusto = resultado.erro;
-            const custoUnit = semCusto ? null : resultado.custoBaseParaMargem;
-            const cmp = !semCusto ? resultado.comparacaoPrecoAtual : null;
-            return `<tr onclick="App.navigate('precificacao','${ficha.id}')" style="cursor:pointer;">
-              <td data-label="Produto"><b>${escapeHtml(ficha.nome)}</b>
-                ${maiorMargem&&maiorMargem.ficha.id===ficha.id?'<span class="badge badge-verde">maior margem real</span>':''}
-                ${menorMargem&&menorMargem.ficha.id===ficha.id&&comMargemReal.length>1?'<span class="badge badge-alerta">menor margem real</span>':''}
-                ${maiorCusto&&maiorCusto.ficha.id===ficha.id?'<span class="badge badge-info">maior custo</span>':''}
-                ${semCusto?'<span class="badge badge-erro">sem custo cadastrado</span>':''}
-              </td>
-              <td data-label="Custo" class="num">${custoUnit!=null?fmtBRL(custoUnit):'<span class="small-muted">—</span>'}</td>
-              <td data-label="Preço" class="num">${ficha.precoAtual!=null?fmtBRL(ficha.precoAtual):'<span class="small-muted">—</span>'}</td>
-              <td data-label="Lucro" class="num">${cmp?fmtBRL(cmp.lucroAtualEstimado):'<span class="small-muted">—</span>'}</td>
-              <td data-label="Margem real" class="num">${cmp?fmtPct(cmp.margemAtualPct):'<span class="small-muted">—</span>'}</td>
-              <td data-label="Margem desejada" class="num">${ficha.margemDesejadaPct!=null?fmtPct(ficha.margemDesejadaPct):'<span class="small-muted">—</span>'}</td>
-              <td data-label="Volume/mês" class="num">${ficha.volumeVendidoMensal!=null?fmtNum(ficha.volumeVendidoMensal):'—'}</td>
-            </tr>`;
-          }).join('')}
-        </tbody>
-      </table>
+      <div class="field" style="max-width:320px;margin-bottom:12px;">
+        <input type="text" id="an_busca" placeholder="🔎 Buscar produto pelo nome..." value="${escapeHtml(window._buscaAnaliseProdutos)}" oninput="mudarBuscaAnaliseProdutos(this.value)">
+      </div>
+      <div id="areaComparacaoProdutos"></div>
     </div>
 
     ${oportunidades.length>0 ? `
@@ -107,5 +90,56 @@ function renderAnalise(root){
         </div>
       `).join('')}
     </div>
+  `;
+  renderTabelaComparacaoProdutos();
+}
+
+function mudarBuscaAnaliseProdutos(valor){
+  window._buscaAnaliseProdutos = valor || '';
+  renderTabelaComparacaoProdutos();
+}
+
+function renderTabelaComparacaoProdutos(){
+  const area = document.getElementById('areaComparacaoProdutos');
+  if(!area) return;
+  const precificacoes = obterPrecificacoesTodasFichas();
+  const validos = precificacoes.filter(p=>!p.resultado.erro);
+  const destaque = (arr, fn, dir)=> arr.length ? [...arr].sort((a,b)=> dir==='desc' ? fn(b)-fn(a) : fn(a)-fn(b))[0] : null;
+  const comMargemReal = validos.filter(p=>p.resultado.comparacaoPrecoAtual);
+  const maiorMargem = destaque(comMargemReal, p=>p.resultado.comparacaoPrecoAtual.margemAtualPct, 'desc');
+  const menorMargem = destaque(comMargemReal, p=>p.resultado.comparacaoPrecoAtual.margemAtualPct, 'asc');
+  const maiorCusto = destaque(validos, p=>p.resultado.custoBaseParaMargem, 'desc');
+  const linhas = filtrarOrdenarPorNome(precificacoes, window._buscaAnaliseProdutos, p=>p.ficha.nome);
+
+  if(linhas.length===0){
+    area.innerHTML = `<p class="small-muted">Nenhum produto encontrado para "${escapeHtml(window._buscaAnaliseProdutos)}".</p>`;
+    return;
+  }
+
+  area.innerHTML = `
+    <table class="data-table">
+      <thead><tr><th>Produto</th><th class="num">Custo</th><th class="num">Preço</th><th class="num">Lucro</th><th class="num">Margem real</th><th class="num">Margem desejada</th><th class="num">Volume/mês</th></tr></thead>
+      <tbody>
+        ${linhas.map(({ficha,resultado})=>{
+          const semCusto = resultado.erro;
+          const custoUnit = semCusto ? null : resultado.custoBaseParaMargem;
+          const cmp = !semCusto ? resultado.comparacaoPrecoAtual : null;
+          return `<tr onclick="App.navigate('precificacao','${ficha.id}')" style="cursor:pointer;">
+            <td data-label="Produto"><b>${escapeHtml(ficha.nome)}</b>
+              ${maiorMargem&&maiorMargem.ficha.id===ficha.id?'<span class="badge badge-verde">maior margem real</span>':''}
+              ${menorMargem&&menorMargem.ficha.id===ficha.id&&comMargemReal.length>1?'<span class="badge badge-alerta">menor margem real</span>':''}
+              ${maiorCusto&&maiorCusto.ficha.id===ficha.id?'<span class="badge badge-info">maior custo</span>':''}
+              ${semCusto?'<span class="badge badge-erro">sem custo cadastrado</span>':''}
+            </td>
+            <td data-label="Custo" class="num">${custoUnit!=null?fmtBRL(custoUnit):'<span class="small-muted">—</span>'}</td>
+            <td data-label="Preço" class="num">${ficha.precoAtual!=null?fmtBRL(ficha.precoAtual):'<span class="small-muted">—</span>'}</td>
+            <td data-label="Lucro" class="num">${cmp?fmtBRL(cmp.lucroAtualEstimado):'<span class="small-muted">—</span>'}</td>
+            <td data-label="Margem real" class="num">${cmp?fmtPct(cmp.margemAtualPct):'<span class="small-muted">—</span>'}</td>
+            <td data-label="Margem desejada" class="num">${ficha.margemDesejadaPct!=null?fmtPct(ficha.margemDesejadaPct):'<span class="small-muted">—</span>'}</td>
+            <td data-label="Volume/mês" class="num">${ficha.volumeVendidoMensal!=null?fmtNum(ficha.volumeVendidoMensal):'—'}</td>
+          </tr>`;
+        }).join('')}
+      </tbody>
+    </table>
   `;
 }

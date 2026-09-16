@@ -1,15 +1,26 @@
 /* =====================================================================
    FLYNOW GESTÃO — Tela: Clientes (Etapa 3)
    ===================================================================== */
+window._buscaClientes = window._buscaClientes || '';
+
 function renderClientes(root){
   const state = Store.get();
+  window._buscaClientes = '';
   root.innerHTML = `
     <div class="toolbar-row">
       <p class="small-muted" style="margin:0;">Cadastro simples de clientes — usado para identificar quem comprou em cada venda.</p>
       <div class="actions"><button class="btn btn-primary" onclick="abrirFormCliente()">+ Novo cliente</button></div>
     </div>
+    <div class="field" style="max-width:320px;margin-bottom:12px;">
+      <input type="text" id="cli_busca" placeholder="🔎 Buscar cliente pelo nome..." value="${escapeHtml(window._buscaClientes)}" oninput="mudarBuscaClientes(this.value)">
+    </div>
     <div class="card" id="cardClientes"></div>
   `;
+  renderListaClientes();
+}
+
+function mudarBuscaClientes(valor){
+  window._buscaClientes = valor || '';
   renderListaClientes();
 }
 
@@ -21,16 +32,27 @@ function renderListaClientes(){
     card.innerHTML = `<div class="empty-state"><div class="ic">🧑‍🤝‍🧑</div><h3>Nenhum cliente cadastrado</h3><button class="btn btn-primary" onclick="abrirFormCliente()">+ Novo cliente</button></div>`;
     return;
   }
+  // Ajuste — a lista de Clientes continua ordenada por valor faturado
+  // (recurso de ranking já existente e confirmado antes) mesmo depois do
+  // pedido de ordem alfabética nas demais telas; a busca por nome entra
+  // por cima desse ranking, sem substituí-lo.
   const clientesOrdenados = [...state.clientes].sort((a,b)=>
     Calc.faturamentoPorCliente(b.id, state.vendas, state.contratos, state.entradas) - Calc.faturamentoPorCliente(a.id, state.vendas, state.contratos, state.entradas)
   );
+  const busca = semAcento(window._buscaClientes);
+  const clientesFiltrados = busca ? clientesOrdenados.filter(c=>semAcento(c.nome).includes(busca)) : clientesOrdenados;
+
+  if(clientesFiltrados.length===0){
+    card.innerHTML = `<p class="small-muted">Nenhum cliente encontrado para "${escapeHtml(window._buscaClientes)}".</p>`;
+    return;
+  }
 
   card.innerHTML = `
     <p class="small-muted" style="margin-bottom:10px;">"Valor faturado" é o total histórico vendido/contratado/recebido com o cliente (soma de todas as vendas + valor total dos contratos vinculados a ele + entradas avulsas lançadas com ele selecionado) — inclui vendas fiado ainda não recebidas e parcelas de contrato ainda pendentes, então não é o mesmo que "dinheiro já em caixa".</p>
     <table class="data-table">
       <thead><tr><th>Nome</th><th>Telefone</th><th>Observações</th><th class="num">Valor faturado</th><th></th></tr></thead>
       <tbody>
-        ${clientesOrdenados.map(c=>{
+        ${clientesFiltrados.map(c=>{
           const faturado = Calc.faturamentoPorCliente(c.id, state.vendas, state.contratos, state.entradas);
           return `
           <tr>

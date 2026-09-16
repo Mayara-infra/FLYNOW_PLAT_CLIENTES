@@ -12,10 +12,19 @@
    (antes não existia nenhum cálculo de custo para eles), reaproveitando
    a mesma tela — roteada com o prefixo "srv-" no id.
    ===================================================================== */
+/** Ajuste — pedido da usuária: busca + ordem alfabética nas duas listas
+ * desta tela (produtos e serviços), mesmo padrão de render-fichas.js/
+ * render-insumos.js (busca ignora acentos, ordena pt-BR). Cada lista
+ * mantém seu próprio texto de busca, e só a área da tabela é repintada a
+ * cada tecla — o input de busca (fora do container repintado) nunca
+ * perde o foco. */
+window._buscaPrecifProdutos = window._buscaPrecifProdutos || '';
+window._buscaPrecifServicos = window._buscaPrecifServicos || '';
+
 function renderPrecificacao(root){
   const state = Store.get();
-  const precificacoes = obterPrecificacoesTodasFichas();
-  const precificacoesServicos = obterPrecificacoesTodosServicos();
+  window._buscaPrecifProdutos = '';
+  window._buscaPrecifServicos = '';
 
   if(state.fichas.length===0 && state.servicos.length===0){
     root.innerHTML = `<div class="card"><div class="empty-state"><div class="ic">💰</div><h3>Nenhum produto ou serviço cadastrado</h3><p class="small-muted">Crie uma ficha técnica ou um serviço para ver a precificação sugerida.</p><button class="btn btn-primary" onclick="App.navigate('fichas')">Ir para Fichas Técnicas</button></div></div>`;
@@ -26,62 +35,105 @@ function renderPrecificacao(root){
     ${state.fichas.length===0 ? '' : `
     <div class="card">
       <div class="card-header"><h2>Precificação por produto</h2><p>Clique em um produto para ver o detalhamento completo.</p></div>
-      <table class="data-table">
-        <thead><tr><th>Produto</th><th class="num">Custo total</th><th class="num">Preço atual</th><th class="num">Preço sugerido</th><th class="num">Margem</th><th class="num">Lucro</th><th></th></tr></thead>
-        <tbody>
-          ${precificacoes.map(({ficha, resultado})=>{
-            if(resultado.erro){
-              return `<tr style="cursor:pointer;" onclick="App.navigate('precificacao','${ficha.id}')">
-                <td data-label="Produto"><b>${escapeHtml(ficha.nome)}</b></td>
-                <td colspan="5" data-label="Situação"><span class="badge badge-erro">${escapeHtml(resultado.mensagem)}</span></td>
-                <td></td>
-              </tr>`;
-            }
-            const abaixo = resultado.comparacaoPrecoAtual && resultado.comparacaoPrecoAtual.diferencaRS>0;
-            const margemPct = resultado.margemPct;
-            return `
-            <tr style="cursor:pointer;" onclick="App.navigate('precificacao','${ficha.id}')">
-              <td data-label="Produto"><b>${escapeHtml(ficha.nome)}</b> ${abaixo?'<span class="badge badge-alerta">abaixo do sugerido</span>':''}</td>
-              <td data-label="Custo total" class="num">${fmtBRL(resultado.custoTotalUnitario)}</td>
-              <td data-label="Preço atual" class="num">${ficha.precoAtual?fmtBRL(ficha.precoAtual):'—'}</td>
-              <td data-label="Preço sugerido" class="num"><b>${fmtBRL(resultado.preco)}</b></td>
-              <td data-label="Margem" class="num">${fmtPct(margemPct)}</td>
-              <td data-label="Lucro" class="num">${fmtBRL(resultado.lucroUnit)}</td>
-              <td data-label="" style="text-align:right;"><button class="btn btn-secondary btn-sm">Detalhes</button></td>
-            </tr>`;
-          }).join('')}
-        </tbody>
-      </table>
+      <div class="field" style="max-width:320px;margin-bottom:12px;">
+        <input type="text" id="pp_busca" placeholder="🔎 Buscar produto pelo nome..." value="${escapeHtml(window._buscaPrecifProdutos)}" oninput="mudarBuscaPrecifProdutos(this.value)">
+      </div>
+      <div id="areaPrecifProdutos"></div>
     </div>`}
     ${state.servicos.length===0 ? '' : `
     <div class="card" style="margin-top:16px;">
       <div class="card-header"><h2>Precificação por serviço</h2><p>Clique em um serviço para ver o detalhamento completo.</p></div>
-      <table class="data-table">
-        <thead><tr><th>Serviço</th><th class="num">Custo total</th><th class="num">Preço atual</th><th class="num">Preço sugerido</th><th class="num">Margem</th><th class="num">Lucro</th><th></th></tr></thead>
-        <tbody>
-          ${precificacoesServicos.map(({servico, resultado})=>{
-            if(resultado.erro){
-              return `<tr style="cursor:pointer;" onclick="App.navigate('precificacao','srv-${servico.id}')">
-                <td data-label="Serviço"><b>${escapeHtml(servico.nome)}</b></td>
-                <td colspan="5" data-label="Situação"><span class="badge badge-erro">${escapeHtml(resultado.mensagem)}</span></td>
-                <td></td>
-              </tr>`;
-            }
-            const abaixo = resultado.comparacaoPrecoAtual && resultado.comparacaoPrecoAtual.diferencaRS>0;
-            return `
-            <tr style="cursor:pointer;" onclick="App.navigate('precificacao','srv-${servico.id}')">
-              <td data-label="Serviço"><b>${escapeHtml(servico.nome)}</b> ${abaixo?'<span class="badge badge-alerta">abaixo do sugerido</span>':''}</td>
-              <td data-label="Custo total" class="num">${fmtBRL(resultado.custoTotalUnitario)}</td>
-              <td data-label="Preço atual" class="num">${servico.valor?fmtBRL(servico.valor):'—'}</td>
-              <td data-label="Preço sugerido" class="num"><b>${fmtBRL(resultado.preco)}</b></td>
-              <td data-label="Margem" class="num">${fmtPct(resultado.margemPct)}</td>
-              <td data-label="Lucro" class="num">${fmtBRL(resultado.lucroUnit)}</td>
-              <td data-label="" style="text-align:right;"><button class="btn btn-secondary btn-sm">Detalhes</button></td>
-            </tr>`;
-          }).join('')}
-        </tbody>
-      </table>
+      <div class="field" style="max-width:320px;margin-bottom:12px;">
+        <input type="text" id="ps_busca" placeholder="🔎 Buscar serviço pelo nome..." value="${escapeHtml(window._buscaPrecifServicos)}" oninput="mudarBuscaPrecifServicos(this.value)">
+      </div>
+      <div id="areaPrecifServicos"></div>
     </div>`}
+  `;
+  renderTabelaPrecifProdutos();
+  renderTabelaPrecifServicos();
+}
+
+function mudarBuscaPrecifProdutos(valor){
+  window._buscaPrecifProdutos = valor || '';
+  renderTabelaPrecifProdutos();
+}
+function mudarBuscaPrecifServicos(valor){
+  window._buscaPrecifServicos = valor || '';
+  renderTabelaPrecifServicos();
+}
+
+function renderTabelaPrecifProdutos(){
+  const area = document.getElementById('areaPrecifProdutos');
+  if(!area) return;
+  const precificacoes = filtrarOrdenarPorNome(obterPrecificacoesTodasFichas(), window._buscaPrecifProdutos, p=>p.ficha.nome);
+  if(precificacoes.length===0){
+    area.innerHTML = `<p class="small-muted">Nenhum produto encontrado para "${escapeHtml(window._buscaPrecifProdutos)}".</p>`;
+    return;
+  }
+  area.innerHTML = `
+    <table class="data-table">
+      <thead><tr><th>Produto</th><th class="num">Custo total</th><th class="num">Preço atual</th><th class="num">Preço sugerido</th><th class="num">Margem</th><th class="num">Lucro</th><th></th></tr></thead>
+      <tbody>
+        ${precificacoes.map(({ficha, resultado})=>{
+          if(resultado.erro){
+            return `<tr style="cursor:pointer;" onclick="App.navigate('precificacao','${ficha.id}')">
+              <td data-label="Produto"><b>${escapeHtml(ficha.nome)}</b></td>
+              <td colspan="5" data-label="Situação"><span class="badge badge-erro">${escapeHtml(resultado.mensagem)}</span></td>
+              <td></td>
+            </tr>`;
+          }
+          const abaixo = resultado.comparacaoPrecoAtual && resultado.comparacaoPrecoAtual.diferencaRS>0;
+          const margemPct = resultado.margemPct;
+          return `
+          <tr style="cursor:pointer;" onclick="App.navigate('precificacao','${ficha.id}')">
+            <td data-label="Produto"><b>${escapeHtml(ficha.nome)}</b> ${abaixo?'<span class="badge badge-alerta">abaixo do sugerido</span>':''}</td>
+            <td data-label="Custo total" class="num">${fmtBRL(resultado.custoTotalUnitario)}</td>
+            <td data-label="Preço atual" class="num">${ficha.precoAtual?fmtBRL(ficha.precoAtual):'—'}</td>
+            <td data-label="Preço sugerido" class="num"><b>${fmtBRL(resultado.preco)}</b></td>
+            <td data-label="Margem" class="num">${fmtPct(margemPct)}</td>
+            <td data-label="Lucro" class="num">${fmtBRL(resultado.lucroUnit)}</td>
+            <td data-label="" style="text-align:right;"><button class="btn btn-secondary btn-sm">Detalhes</button></td>
+          </tr>`;
+        }).join('')}
+      </tbody>
+    </table>
+  `;
+}
+
+function renderTabelaPrecifServicos(){
+  const area = document.getElementById('areaPrecifServicos');
+  if(!area) return;
+  const precificacoesServicos = filtrarOrdenarPorNome(obterPrecificacoesTodosServicos(), window._buscaPrecifServicos, p=>p.servico.nome);
+  if(precificacoesServicos.length===0){
+    area.innerHTML = `<p class="small-muted">Nenhum serviço encontrado para "${escapeHtml(window._buscaPrecifServicos)}".</p>`;
+    return;
+  }
+  area.innerHTML = `
+    <table class="data-table">
+      <thead><tr><th>Serviço</th><th class="num">Custo total</th><th class="num">Preço atual</th><th class="num">Preço sugerido</th><th class="num">Margem</th><th class="num">Lucro</th><th></th></tr></thead>
+      <tbody>
+        ${precificacoesServicos.map(({servico, resultado})=>{
+          if(resultado.erro){
+            return `<tr style="cursor:pointer;" onclick="App.navigate('precificacao','srv-${servico.id}')">
+              <td data-label="Serviço"><b>${escapeHtml(servico.nome)}</b></td>
+              <td colspan="5" data-label="Situação"><span class="badge badge-erro">${escapeHtml(resultado.mensagem)}</span></td>
+              <td></td>
+            </tr>`;
+          }
+          const abaixo = resultado.comparacaoPrecoAtual && resultado.comparacaoPrecoAtual.diferencaRS>0;
+          return `
+          <tr style="cursor:pointer;" onclick="App.navigate('precificacao','srv-${servico.id}')">
+            <td data-label="Serviço"><b>${escapeHtml(servico.nome)}</b> ${abaixo?'<span class="badge badge-alerta">abaixo do sugerido</span>':''}</td>
+            <td data-label="Custo total" class="num">${fmtBRL(resultado.custoTotalUnitario)}</td>
+            <td data-label="Preço atual" class="num">${servico.valor?fmtBRL(servico.valor):'—'}</td>
+            <td data-label="Preço sugerido" class="num"><b>${fmtBRL(resultado.preco)}</b></td>
+            <td data-label="Margem" class="num">${fmtPct(resultado.margemPct)}</td>
+            <td data-label="Lucro" class="num">${fmtBRL(resultado.lucroUnit)}</td>
+            <td data-label="" style="text-align:right;"><button class="btn btn-secondary btn-sm">Detalhes</button></td>
+          </tr>`;
+        }).join('')}
+      </tbody>
+    </table>
   `;
 }
 
@@ -187,6 +239,7 @@ function renderPrecificacaoDetalhe(root, id){
         <div class="kpi-tile highlight"><div class="lbl">Preço sugerido</div><div class="val">${fmtBRL(resultado.preco)}</div>${ficha.posicionamentoPct?`<div class="sub">inclui posicionamento de ${fmtPct(ficha.posicionamentoPct)}</div>`:''}</div>
         <div class="kpi-tile"><div class="lbl">Lucro estimado</div><div class="val">${fmtBRL(resultado.lucroUnit)}</div></div>
         <div class="kpi-tile"><div class="lbl">Margem de lucro</div><div class="val">${fmtPct(resultado.margemPct)}</div><div class="sub">sobre o custo (já com o fixo)</div></div>
+        <div class="kpi-tile"><div class="lbl">Margem sobre o preço de venda</div><div class="val">${fmtPct(resultado.margemSobrePrecoPct)}</div><div class="sub">sobre o preço sugerido (${fmtBRL(resultado.preco)})</div></div>
         <div class="kpi-tile"><div class="lbl">Margem de contribuição</div><div class="val">${fmtBRL(resultado.margemContribuicaoUnit)}</div></div>
       </div>
 
@@ -195,8 +248,8 @@ function renderPrecificacaoDetalhe(root, id){
       ${resultado.comparacaoPrecoAtual ? `
         <div class="card-header" style="margin-top:20px;"><h2 style="font-size:15px;">Preço atual x preço sugerido</h2></div>
         <div class="result-grid">
-          <div class="kpi-tile"><div class="lbl">Preço atual</div><div class="val">${fmtBRL(resultado.comparacaoPrecoAtual.precoAtual)}</div><div class="sub">margem estimada ${fmtPct(resultado.comparacaoPrecoAtual.margemAtualPct)}</div></div>
-          <div class="kpi-tile"><div class="lbl">Preço sugerido</div><div class="val">${fmtBRL(resultado.preco)}</div><div class="sub">margem ${fmtPct(resultado.margemPct)}</div></div>
+          <div class="kpi-tile"><div class="lbl">Preço atual</div><div class="val">${fmtBRL(resultado.comparacaoPrecoAtual.precoAtual)}</div><div class="sub">margem ${fmtPct(resultado.comparacaoPrecoAtual.margemAtualPct)} sobre o custo · ${fmtPct(resultado.comparacaoPrecoAtual.margemAtualSobrePrecoPct)} sobre o preço</div></div>
+          <div class="kpi-tile"><div class="lbl">Preço sugerido</div><div class="val">${fmtBRL(resultado.preco)}</div><div class="sub">margem ${fmtPct(resultado.margemPct)} sobre o custo · ${fmtPct(resultado.margemSobrePrecoPct)} sobre o preço</div></div>
           <div class="kpi-tile">
             <div class="lbl">Diferença</div>
             <!-- Ajuste — pedido da usuária: a cor deste card comparava "preço

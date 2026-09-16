@@ -258,6 +258,13 @@ const Calc = {
     // Excel) usarem o mesmo número em vez de recalcular (e possivelmente
     // divergir) cada uma por conta própria.
     const margemPct = custoBaseParaMargem>0 ? (lucroUnit/custoBaseParaMargem)*100 : 0;
+    // Pedido da usuária: além da margem sobre o custo (acima — a que o
+    // sistema sempre chamou de "margem", na prática um markup), mostrar
+    // TAMBÉM a margem calculada em cima do PREÇO DE VENDA sugerido — a
+    // diferença clássica entre "markup" (sobre custo) e "margem" (sobre
+    // preço). Este campo é um ADICIONAL: nunca substitui margemPct, só
+    // complementa, para quem quiser ver as duas leituras lado a lado.
+    const margemSobrePrecoPct = preco>0 ? (lucroUnit/preco)*100 : 0;
 
     let pontoEquilibrioUnidades = null, pontoEquilibrioReceita = null;
     if(custosFixosMensaisTotal>0 && margemContribuicaoUnit>0){
@@ -276,11 +283,15 @@ const Calc = {
       // (com o fixo rateado), para poder ser comparada de forma coerente com
       // a margem desejada (ambas na mesma unidade — % sobre o custo-base).
       const margemAtualPct = custoBaseParaMargem>0 ? (lucroAtualEstimado/custoBaseParaMargem)*100 : 0;
+      // Mesmo adicional de margemSobrePrecoPct, só que para o preço ATUAL
+      // (praticado hoje) em vez do preço sugerido.
+      const margemAtualSobrePrecoPct = ficha.precoAtual>0 ? (lucroAtualEstimado/ficha.precoAtual)*100 : 0;
       comparacaoPrecoAtual = {
         precoAtual: ficha.precoAtual,
         diferencaRS: diff,
         diferencaPct: (diff/ficha.precoAtual)*100,
         margemAtualPct,
+        margemAtualSobrePrecoPct,
         lucroAtualEstimado,
         custoTotalNoPrecoAtual
       };
@@ -290,7 +301,7 @@ const Calc = {
       ...custoFicha,
       percentuaisSoma, erro:false,
       custoFixoRateadoEfetivo, custoFixoRateadoAutomatico, custoBaseParaMargem,
-      preco, valorPercentuaisRS, custoTotalUnitario, lucroUnit, margemContribuicaoUnit, margemPct,
+      preco, valorPercentuaisRS, custoTotalUnitario, lucroUnit, margemContribuicaoUnit, margemPct, margemSobrePrecoPct,
       pontoEquilibrioUnidades, pontoEquilibrioReceita,
       comparacaoPrecoAtual
     };
@@ -363,6 +374,10 @@ const Calc = {
     const lucroUnit = preco - custoTotalUnitario;
     const margemContribuicaoUnit = preco - custoServico.custoVariavelUnitario - valorPercentuaisRS;
     const margemPct = custoBaseParaMargem>0 ? (lucroUnit/custoBaseParaMargem)*100 : 0;
+    // Mesmo adicional pedido pela usuária para Produtos (ver
+    // calcularPrecificacaoFicha): margem sobre o PREÇO DE VENDA sugerido,
+    // ao lado da margem sobre o custo — nunca substitui margemPct.
+    const margemSobrePrecoPct = preco>0 ? (lucroUnit/preco)*100 : 0;
 
     let pontoEquilibrioUnidades = null, pontoEquilibrioReceita = null;
     if(custosFixosMensaisTotal>0 && margemContribuicaoUnit>0){
@@ -378,11 +393,13 @@ const Calc = {
       const custoTotalNoPrecoAtual = custoBaseParaMargem + (servico.valor*(percentuaisSoma/100));
       const lucroAtualEstimado = servico.valor - custoTotalNoPrecoAtual;
       const margemAtualPct = custoBaseParaMargem>0 ? (lucroAtualEstimado/custoBaseParaMargem)*100 : 0;
+      const margemAtualSobrePrecoPct = servico.valor>0 ? (lucroAtualEstimado/servico.valor)*100 : 0;
       comparacaoPrecoAtual = {
         precoAtual: servico.valor,
         diferencaRS: diff,
         diferencaPct: (diff/servico.valor)*100,
         margemAtualPct,
+        margemAtualSobrePrecoPct,
         lucroAtualEstimado
       };
     }
@@ -391,7 +408,7 @@ const Calc = {
       ...custoServico,
       percentuaisSoma, erro:false,
       custoFixoRateadoEfetivo, custoFixoRateadoAutomatico, custoBaseParaMargem,
-      preco, valorPercentuaisRS, custoTotalUnitario, lucroUnit, margemContribuicaoUnit, margemPct,
+      preco, valorPercentuaisRS, custoTotalUnitario, lucroUnit, margemContribuicaoUnit, margemPct, margemSobrePrecoPct,
       pontoEquilibrioUnidades, pontoEquilibrioReceita,
       comparacaoPrecoAtual
     };

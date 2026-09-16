@@ -18,15 +18,26 @@
    cálculo em si vive em Calc.calcularCustoServico/calcularPrecificacaoServico
    (js/calculos.js); esta tela só monta a interface.
    ===================================================================== */
+window._buscaServicos = window._buscaServicos || '';
+
 function renderServicos(root){
   const state = Store.get();
+  window._buscaServicos = '';
   root.innerHTML = `
     <div class="toolbar-row">
       <p class="small-muted" style="margin:0;">Cadastre serviços vendidos pela sua empresa — sem controle de estoque. Podem usar insumos e ter seu próprio preço sugerido (veja em "Precificação"), e podem ser vendidos junto com produtos na tela de Vendas.</p>
       <div class="actions"><button class="btn btn-primary" onclick="abrirFormServico()">+ Novo serviço</button></div>
     </div>
+    <div class="field" style="max-width:320px;margin-bottom:12px;">
+      <input type="text" id="srv_busca" placeholder="🔎 Buscar serviço pelo nome..." value="${escapeHtml(window._buscaServicos)}" oninput="mudarBuscaServicos(this.value)">
+    </div>
     <div class="card" id="cardServicos"></div>
   `;
+  renderListaServicos();
+}
+
+function mudarBuscaServicos(valor){
+  window._buscaServicos = valor || '';
   renderListaServicos();
 }
 
@@ -38,11 +49,16 @@ function renderListaServicos(){
     card.innerHTML = `<div class="empty-state"><div class="ic">🛠️</div><h3>Nenhum serviço cadastrado</h3><button class="btn btn-primary" onclick="abrirFormServico()">+ Novo serviço</button></div>`;
     return;
   }
+  const servicosFiltrados = filtrarOrdenarPorNome(state.servicos, window._buscaServicos, 'nome');
+  if(servicosFiltrados.length===0){
+    card.innerHTML = `<p class="small-muted">Nenhum serviço encontrado para "${escapeHtml(window._buscaServicos)}".</p>`;
+    return;
+  }
   card.innerHTML = `
     <table class="data-table">
       <thead><tr><th>Nome</th><th class="num">Valor</th><th></th><th></th></tr></thead>
       <tbody>
-        ${state.servicos.map(s=>`
+        ${servicosFiltrados.map(s=>`
           <tr style="cursor:pointer;" onclick="App.navigate('servicos','${s.id}')">
             <td data-label="Nome"><b>${escapeHtml(s.nome)}</b></td>
             <td data-label="Valor" class="num">${fmtBRL(s.valor)}</td>
@@ -278,6 +294,7 @@ function renderPrecificacaoDetalheServico(root, id){
         <div class="kpi-tile highlight"><div class="lbl">Preço sugerido</div><div class="val">${fmtBRL(resultado.preco)}</div>${servico.posicionamentoPct?`<div class="sub">inclui posicionamento de ${fmtPct(servico.posicionamentoPct)}</div>`:''}</div>
         <div class="kpi-tile"><div class="lbl">Lucro estimado</div><div class="val">${fmtBRL(resultado.lucroUnit)}</div></div>
         <div class="kpi-tile"><div class="lbl">Margem de lucro</div><div class="val">${fmtPct(resultado.margemPct)}</div><div class="sub">sobre o custo (já com o fixo)</div></div>
+        <div class="kpi-tile"><div class="lbl">Margem sobre o preço de venda</div><div class="val">${fmtPct(resultado.margemSobrePrecoPct)}</div><div class="sub">sobre o preço sugerido (${fmtBRL(resultado.preco)})</div></div>
         <div class="kpi-tile"><div class="lbl">Margem de contribuição</div><div class="val">${fmtBRL(resultado.margemContribuicaoUnit)}</div></div>
       </div>
 
@@ -286,8 +303,8 @@ function renderPrecificacaoDetalheServico(root, id){
       ${resultado.comparacaoPrecoAtual ? `
         <div class="card-header" style="margin-top:20px;"><h2 style="font-size:15px;">Preço atual x preço sugerido</h2></div>
         <div class="result-grid">
-          <div class="kpi-tile"><div class="lbl">Preço atual</div><div class="val">${fmtBRL(resultado.comparacaoPrecoAtual.precoAtual)}</div><div class="sub">margem estimada ${fmtPct(resultado.comparacaoPrecoAtual.margemAtualPct)}</div></div>
-          <div class="kpi-tile"><div class="lbl">Preço sugerido</div><div class="val">${fmtBRL(resultado.preco)}</div><div class="sub">margem ${fmtPct(resultado.margemPct)}</div></div>
+          <div class="kpi-tile"><div class="lbl">Preço atual</div><div class="val">${fmtBRL(resultado.comparacaoPrecoAtual.precoAtual)}</div><div class="sub">margem ${fmtPct(resultado.comparacaoPrecoAtual.margemAtualPct)} sobre o custo · ${fmtPct(resultado.comparacaoPrecoAtual.margemAtualSobrePrecoPct)} sobre o preço</div></div>
+          <div class="kpi-tile"><div class="lbl">Preço sugerido</div><div class="val">${fmtBRL(resultado.preco)}</div><div class="sub">margem ${fmtPct(resultado.margemPct)} sobre o custo · ${fmtPct(resultado.margemSobrePrecoPct)} sobre o preço</div></div>
           <div class="kpi-tile">
             <div class="lbl">Diferença</div>
             <div class="val" style="color:${resultado.comparacaoPrecoAtual.lucroAtualEstimado>=0?'var(--verde-600)':'var(--erro)'};">${resultado.comparacaoPrecoAtual.diferencaRS>=0?'+':''}${fmtBRL(resultado.comparacaoPrecoAtual.diferencaRS)}</div>

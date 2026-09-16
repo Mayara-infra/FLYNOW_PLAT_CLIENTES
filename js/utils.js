@@ -71,6 +71,35 @@ function txtInput(id){
 }
 
 /**
+ * Ajuste — pedido da usuária: "todas as abas que tenham uma lista grande
+ * tenham a opção de pesquisar e que todas fiquem em ordem alfabética."
+ * Produtos e Insumos já tinham esse padrão (busca ignorando acentos +
+ * ordenação alfabética pt-BR), cada um com sua própria cópia da lógica
+ * (ver render-fichas.js/render-insumos.js) — mantidas como estão, sem
+ * mexer em código já funcionando e testado. Estas duas funções
+ * generalizam o MESMO padrão para as demais telas novas, evitando
+ * reescrever a lógica em cada arquivo.
+ */
+function semAcento(t){
+  return (t==null ? '' : String(t)).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
+}
+/**
+ * Filtra `lista` pelo texto de `busca` (ignorando acentos/maiúsculas) e
+ * ordena alfabeticamente (pt-BR). `campo` pode ser o nome de uma
+ * propriedade do item (ex: 'nome') ou uma função (item)=>string, para
+ * telas sem um único campo "nome" (ex: Custos Fixos, que usa categoria +
+ * descrição juntos).
+ */
+function filtrarOrdenarPorNome(lista, busca, campo){
+  const chave = campo || 'nome';
+  const valorDe = typeof chave === 'function' ? chave : (item)=> item ? item[chave] : '';
+  const b = semAcento(busca);
+  return (lista||[])
+    .filter(item => !b || semAcento(valorDe(item)).includes(b))
+    .sort((a, b2) => (valorDe(a)||'').localeCompare(valorDe(b2)||'', 'pt-BR', {sensitivity:'base'}));
+}
+
+/**
  * Etapa 7.2 — busca simples para listas de seleção (Vendas, Insumo em
  * Ficha Técnica): filtra as <option> de um <select> pelo texto digitado,
  * escondendo (não removendo) as que não batem — mesma técnica já usada

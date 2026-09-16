@@ -3,14 +3,25 @@
    ===================================================================== */
 const CATEGORIAS_CUSTO_FIXO = ['Aluguel','Salários','Pró-labore','Energia','Internet','Contabilidade','Sistemas','Telefone','Água','Outros'];
 
+window._buscaCustosFixos = window._buscaCustosFixos || '';
+
 function renderCustosFixos(root){
+  window._buscaCustosFixos = '';
   root.innerHTML = `
     <div class="toolbar-row">
       <p class="small-muted" style="margin:0;">Custos que normalmente não mudam com o volume de vendas — aluguel, salários, internet, entre outros.</p>
       <div class="actions"><button class="btn btn-primary" onclick="abrirFormCustoFixo()">+ Novo custo fixo</button></div>
     </div>
+    <div class="field" style="max-width:320px;margin-bottom:12px;">
+      <input type="text" id="cf_busca" placeholder="🔎 Buscar por categoria ou descrição..." value="${escapeHtml(window._buscaCustosFixos)}" oninput="mudarBuscaCustosFixos(this.value)">
+    </div>
     <div class="card" id="cardCustosFixos"></div>
   `;
+  renderListaCustosFixos();
+}
+
+function mudarBuscaCustosFixos(valor){
+  window._buscaCustosFixos = valor || '';
   renderListaCustosFixos();
 }
 
@@ -33,11 +44,18 @@ function renderListaCustosFixos(){
     const texto = atrasado ? `atrasado há ${Math.abs(diffDias)}d` : (diffDias===0 ? 'vence hoje' : `em ${diffDias}d`);
     return `${fmtData(c.dataVencimento+'T00:00:00')}${perto ? ` <span class="badge ${atrasado?'badge-erro':'badge-alerta'}" title="Lembrete de pagamento">${texto}</span>` : ''}`;
   };
+  // Sem um único campo "nome" (a linha é identificada por categoria +
+  // descrição) — a busca/ordenação usa os dois campos juntos.
+  const custosFiltrados = filtrarOrdenarPorNome(state.custosFixos, window._buscaCustosFixos, c=>`${c.categoria||''} ${c.descricao||''}`);
+  if(custosFiltrados.length===0){
+    card.innerHTML = `<p class="small-muted">Nenhum custo fixo encontrado para "${escapeHtml(window._buscaCustosFixos)}".</p>`;
+    return;
+  }
   card.innerHTML = `
     <table class="data-table">
       <thead><tr><th>Categoria</th><th>Descrição</th><th class="num">Valor mensal</th><th>Vencimento</th><th></th></tr></thead>
       <tbody>
-        ${state.custosFixos.map(c=>`
+        ${custosFiltrados.map(c=>`
           <tr>
             <td data-label="Categoria"><span class="badge badge-neutro">${escapeHtml(c.categoria)}</span></td>
             <td data-label="Descrição">${escapeHtml(c.descricao)||'—'}</td>
