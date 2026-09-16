@@ -1258,4 +1258,29 @@ Nada no banco — é só lógica de cálculo (`js/calculos.js`) e o texto de aju
 
 - **`tests/test-store-mock.js`**: novo teste confirma que a Entrada gerada por uma parcela de contrato já recebida entra na soma do "Valor faturado" do cliente, mas as parcelas ainda pendentes do mesmo contrato não entram (o total fica bem abaixo do valor cheio do contrato). Um teste antigo, que checava que a função "funciona sem o 4º parâmetro (entradas)", foi corrigido — como o cálculo agora é só sobre entradas, sem esse parâmetro o resultado é sempre 0 (nunca mais inventa um valor a partir de vendas/contratos).
 - **`tests/test-etapa5-ajuste7-render.js`** (smoke test de tela): o cenário de teste tinha uma venda fiado ainda não recebida e um contrato com a única parcela ainda pendente — o valor esperado de "Valor faturado" foi corrigido de R$3.500,00 (que incluía os dois, ainda não recebidos) para R$1.300,00 (só as 2 vendas já pagas desse cliente).
+
+## 43. Catálogo Online (piloto VK Shoes) — Etapa A: cadastro (fotos, tamanhos, campos de catálogo)
+
+Cliente VK Shoes (revende sapatos) perguntou se dava pra ter um catálogo online, com fotos e descrição, ligado ao estoque real. Análise técnica completa foi feita e salva no projeto FLYNOW ("FLYNOW GESTÃO - Catálogo Online (piloto VK Shoes) - Análise Técnica"), com o plano dividido em 4 etapas. Esta parte é só a **Etapa A**: o cadastro. Não existe vitrine pública ainda, e a tela de Vendas não muda nesta etapa — isso vem nas próximas (B, C, D), cada uma sujeita a aprovação antes de começar.
+
+Decisões já confirmadas com a usuária: escopo final é vitrine + carrinho + pedido via WhatsApp (etapas C/D, futuras); os produtos com variação de tamanho usam uma faixa fixa de **33 a 44** (não é numeração livre por produto); o WhatsApp do catálogo é o mesmo já usado pela empresa; e por enquanto é um piloto só pra VK Shoes (mas dentro do mesmo modelo multiempresa — qualquer empresa cliente poderá ativar depois).
+
+**O que foi adicionado nesta etapa:**
+
+- **Variação de tamanho.** Em "Editar dados do produto", um novo checkbox "Tem variação de tamanho (calçado)?". Ao marcar e salvar, o sistema cria automaticamente 12 linhas de estoque (tamanhos 33 a 44, todas começando em 0) pro produto. A partir daí, a tela do produto ganha uma seção "Estoque por tamanho", com um campo numérico por tamanho — o estoque total do produto (usado em todo o resto do sistema: alertas de estoque baixo, Lista de Compras, Controle de Estoque) passa a ser sempre a SOMA desses tamanhos, calculada automaticamente. O campo antigo "Estoque atual" do formulário de edição se esconde quando a variação está ligada (e mostra um aviso explicando onde editar agora), pra não ter dois lugares controlando o mesmo número.
+- **Fotos do produto.** Nova seção "Fotos do produto" na tela de cada produto, com upload de imagem (JPG/PNG), miniaturas, botão de excluir foto e botão de definir qualquer foto como capa (a primeira foto vira capa automaticamente). As fotos ficam guardadas no Supabase Storage, num bucket público chamado `produtos-fotos`.
+- **Campos de catálogo.** Nova seção "Catálogo online" na tela de cada produto: um checkbox pra escolher se aquele produto aparece (ou não) na futura vitrine pública, e um campo de descrição voltado pro cliente final (pode ser diferente de qualquer observação interna do produto).
+
+**Nada disso aparece pra clientes finais ainda** — é só cadastro, preparando o terreno. A vitrine pública (Etapa C) e o carrinho com pedido via WhatsApp (Etapa D) são as próximas etapas, cada uma com sua própria validação antes de começar.
+
+### 43.1 O que rodar
+
+1. **SQL** (`sql/025_catalogo_online_variacao_tamanho.sql`): cria as tabelas `fichas_tecnicas_variacoes` e `fichas_tecnicas_fotos`, adiciona as colunas novas em `fichas_tecnicas` (`tem_variacao`, `visivel_catalogo`, `descricao_catalogo`) e em `companies` (`catalogo_ativo`, `catalogo_slug`, `whatsapp_catalogo`), e configura o RLS de sempre (só a própria empresa enxerga seus dados). Seguro rodar mais de uma vez.
+2. **Passo manual no Supabase Dashboard (fora do SQL Editor, uma vez só):** Storage → New bucket → nome `produtos-fotos` → marcar **"Public bucket"** → Save. **Sem isso, o upload de fotos não funciona** — o sistema mostra um aviso claro se tentar sem o bucket configurado.
+
+### 43.2 Testes realizados
+
+- **`tests/test-store-mock.js`**: cobertura completa dos novos métodos de `Store` — criação automática das 12 variações (33 a 44) ao ligar `temVariacao`, sem duplicar se já existiam; `updateEstoqueVariacao` (isolamento entre tamanhos, recálculo do total, erro pra tamanho inválido, não recria variações já existentes); `visivelCatalogo`/`descricaoCatalogo` salvando e persistindo; upload de foto (sucesso e erro de produto não encontrado); adicionar/remover/definir capa de foto (incluindo o caso de remover a última foto restante); e os novos campos de `updateMeta` (`catalogoAtivo`, `catalogoSlug`, `whatsappCatalogo`).
+- **Novo `tests/test-catalogo-online-render.js`** (smoke test de tela, navegador real): confirma que o toggle "Tem variação de tamanho" aparece no formulário de edição; que ligá-lo cria a grade de 12 campos (33 a 44) na tela; que editar um tamanho pela tela atualiza o Store e o total exibido; que o checkbox e a descrição do catálogo salvam corretamente; e que a seção de fotos reflete fielmente o que está no Store (adicionar, trocar capa, remover).
+- **Regressão completa**: os 47 arquivos de teste da suíte passam, checado também em cópia limpa do projeto.
 - **Regressão completa**: os 46 arquivos de teste da suíte passam, checado também em cópia limpa do projeto.

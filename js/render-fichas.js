@@ -312,6 +312,11 @@ function renderFichaDetalhe(root, id){
   const state = Store.get();
   const insumosPorId = Object.fromEntries(state.insumos.map(i=>[i.id,i]));
   const custo = Calc.calcularCustoFicha(ficha, insumosPorId);
+  // Catálogo Online (piloto VK Shoes) — fichas antigas (ou fixtures de teste
+  // montadas direto em Store._state, sem passar por addFicha/_carregarDoSupabase)
+  // podem não ter esses 2 arrays ainda; nunca quebra a tela por isso.
+  const variacoesFicha = ficha.variacoes || [];
+  const fotosFicha = ficha.fotos || [];
 
   root.innerHTML = `
     <div class="link-back" onclick="App.navigate('fichas')">← Voltar para fichas técnicas</div>
@@ -406,6 +411,50 @@ function renderFichaDetalhe(root, id){
         return `<div class="note-box ${vencPerto?'warn':''}" style="margin-top:8px;"><span class="icon">${vencPerto?'⏰':'ℹ️'}</span><span>Vencimento cadastrado: ${fmtData(ficha.dataVencimento+'T00:00:00')}${vencPerto?` — ${diasVenc<0?`vencido há ${Math.abs(diasVenc)} dia(s)`:(diasVenc===0?'vence hoje':`vence em ${diasVenc} dia(s)`)}`:''}.</span></div>`;
       })()}
 
+      ${ficha.temVariacao ? `
+      <div class="card-header" style="margin-top:20px;"><h2 style="font-size:15px;">Estoque por tamanho</h2></div>
+      <p class="small-muted" style="margin-top:-4px;">Catálogo Online (piloto VK Shoes) — o "Estoque atual" acima é sempre a soma dos tamanhos aqui embaixo, e é ele que alimenta a vitrine (disponível/esgotado por tamanho).</p>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px;">
+        ${variacoesFicha.slice().sort((a,b)=>a.tamanho-b.tamanho).map(v=>`
+          <div class="field" style="margin:0;">
+            <label style="font-size:12px;">Tam. ${v.tamanho}</label>
+            <input type="number" min="0" step="1" value="${v.estoqueQtd}" onchange="salvarEstoqueVariacao('${ficha.id}',${v.tamanho},this.value)">
+          </div>
+        `).join('')}
+      </div>
+      ` : ''}
+
+      <div class="card-header" style="margin-top:20px;"><h2 style="font-size:15px;">Fotos do produto</h2></div>
+      <p class="small-muted" style="margin-top:-4px;">Catálogo Online (piloto VK Shoes) — fotos usadas na vitrine pública. A primeira foto adicionada vira a capa automaticamente; escolha outra a qualquer momento.</p>
+      ${fotosFicha.length===0 ? `<p class="small-muted">Nenhuma foto adicionada ainda.</p>` : `
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+        ${fotosFicha.slice().sort((a,b)=>a.ordem-b.ordem).map(f=>`
+          <div style="position:relative;width:90px;height:90px;">
+            <img src="${escapeHtml(f.url)}" alt="Foto do produto" style="width:90px;height:90px;object-fit:cover;border-radius:8px;border:2px solid ${f.capa?'var(--acao, #4E9BF0)':'transparent'};">
+            ${f.capa
+              ? `<span class="badge badge-verde" style="position:absolute;top:2px;left:2px;font-size:10px;padding:1px 5px;">Capa</span>`
+              : `<button class="btn-icon" title="Definir como capa" style="position:absolute;top:2px;left:2px;background:#fff;border-radius:6px;" onclick="Store.definirFotoCapa('${ficha.id}','${f.id}');App.rerender();">⭐</button>`}
+            <button class="btn-icon" title="Remover foto" style="position:absolute;top:2px;right:2px;background:#fff;border-radius:6px;" onclick="removerFotoProduto('${ficha.id}','${f.id}')">🗑️</button>
+          </div>
+        `).join('')}
+      </div>
+      `}
+      <div class="field" style="max-width:320px;">
+        <input type="file" id="fi_uploadFoto_${ficha.id}" accept="image/*" onchange="subirFotoProduto('${ficha.id}')">
+        <span class="help">JPG ou PNG. Requer o bucket "produtos-fotos" configurado no Supabase (ver sql/025).</span>
+      </div>
+
+      <div class="card-header" style="margin-top:20px;"><h2 style="font-size:15px;">Catálogo online</h2></div>
+      <p class="small-muted" style="margin-top:-4px;">Catálogo Online (piloto VK Shoes) — controla se este produto aparece na vitrine pública (a vitrine em si ainda não existe nesta etapa; isto já deixa o cadastro pronto para quando ela for construída).</p>
+      <div class="field">
+        <label><input type="checkbox" ${ficha.visivelCatalogo?'checked':''} onchange="Store.updateFicha('${ficha.id}',{visivelCatalogo:this.checked});App.rerender();showToast('Salvo.');"> Mostrar este produto no catálogo online</label>
+      </div>
+      <div class="field">
+        <label>Descrição para o catálogo <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+        <textarea id="fi_descCatalogo_${ficha.id}" rows="3" placeholder="Texto que o cliente final vê na vitrine..." onchange="Store.updateFicha('${ficha.id}',{descricaoCatalogo:this.value});showToast('Salvo.');">${escapeHtml(ficha.descricaoCatalogo||'')}</textarea>
+        <span class="help">Pode ser diferente de qualquer descrição interna — este texto é voltado para o cliente final.</span>
+      </div>
+
       <hr class="divider">
       <div class="actions" style="flex-wrap:wrap;">
         <button class="btn btn-secondary btn-sm" onclick="abrirTransformarEmPreparado('${ficha.id}')">🔁 Transformar em insumo preparado</button>
@@ -413,6 +462,36 @@ function renderFichaDetalhe(root, id){
       </div>
     </div>
   `;
+}
+
+/** Catálogo Online (piloto VK Shoes) — salva o estoque de um tamanho específico (33 a 44) e atualiza a tela. */
+function salvarEstoqueVariacao(fichaId, tamanho, valor){
+  const qtd = valor==='' ? 0 : parseFloat(valor);
+  const r = Store.updateEstoqueVariacao(fichaId, tamanho, qtd<0?0:qtd);
+  if(r && r.erro){ showToast(r.erro, 'erro'); return; }
+  App.rerender();
+  App.navigate('fichas', fichaId);
+}
+
+/** Catálogo Online (piloto VK Shoes) — envia a foto escolhida para o Storage (bucket "produtos-fotos") e registra no produto. */
+async function subirFotoProduto(fichaId){
+  const input = document.getElementById('fi_uploadFoto_'+fichaId);
+  const file = input && input.files && input.files[0];
+  if(!file) return;
+  const r = await Store.uploadFotoProduto(fichaId, file);
+  if(r && r.erro){ showToast(r.erro, 'erro'); return; }
+  App.rerender();
+  App.navigate('fichas', fichaId);
+  showToast('Foto adicionada.');
+}
+
+/** Catálogo Online (piloto VK Shoes) — remove uma foto do produto (do cadastro e do Storage). */
+function removerFotoProduto(fichaId, fotoId){
+  if(!confirmar('Remover esta foto do produto?')) return;
+  const r = Store.removeFotoProduto(fichaId, fotoId);
+  if(r && r.erro){ showToast(r.erro, 'erro'); return; }
+  App.rerender();
+  App.navigate('fichas', fichaId);
 }
 
 /**
@@ -501,6 +580,13 @@ function abrirEditarFicha(id){
           <option value="revenda" ${ficha.tipoProduto==='revenda'?'selected':''}>Revenda (comprado pronto, sem receita)</option>
         </select>
       </div>
+      <div class="field">
+        <label style="display:flex;align-items:center;gap:8px;font-weight:400;">
+          <input type="checkbox" id="ef_temVariacao" ${ficha.temVariacao?'checked':''} onchange="_efToggleCamposVariacao()">
+          Tem variação de tamanho (calçado)?
+        </label>
+        <span class="help">Marque para produtos como calçados, com estoque separado por tamanho (33 a 44). O estoque total passa a ser calculado automaticamente pela soma dos tamanhos, editada na tela do produto.</span>
+      </div>
     </div>
     <div class="form-grid" id="ef_camposRevenda" style="${ficha.tipoProduto==='revenda'?'':'display:none;'}">
       <div class="field">
@@ -514,9 +600,13 @@ function abrirEditarFicha(id){
       </div>
     </div>
     <div class="form-grid">
-      <div class="field">
+      <div class="field" id="ef_campoEstoqueManual" style="${ficha.temVariacao?'display:none;':''}">
         <label>Estoque atual <span style="font-weight:400;color:var(--texto-fraco)">(opcional — deixe vazio para não controlar estoque)</span></label>
         <input type="number" step="0.01" id="ef_estoque" value="${ficha.estoqueQtd??''}" placeholder="Ex: 20">
+      </div>
+      <div class="field" id="ef_avisoEstoqueVariacao" style="${ficha.temVariacao?'':'display:none;'}">
+        <label>Estoque atual</label>
+        <span class="help">Este produto tem variação de tamanho — o estoque é a soma dos tamanhos, editada na tela do produto (seção "Estoque por tamanho") depois de salvar.</span>
       </div>
       <div class="field">
         <label>Estoque mínimo <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
@@ -547,6 +637,15 @@ function _efToggleCamposRevenda(){
   const box = document.getElementById('ef_camposRevenda');
   if(box) box.style.display = tipo==='revenda' ? '' : 'none';
 }
+/** Catálogo Online (piloto VK Shoes): alterna entre o campo manual de "Estoque atual" e o
+ * aviso de que o estoque passa a ser controlado por tamanho — ver sql/025. */
+function _efToggleCamposVariacao(){
+  const temVariacao = document.getElementById('ef_temVariacao').checked;
+  const campoManual = document.getElementById('ef_campoEstoqueManual');
+  const aviso = document.getElementById('ef_avisoEstoqueVariacao');
+  if(campoManual) campoManual.style.display = temVariacao ? 'none' : '';
+  if(aviso) aviso.style.display = temVariacao ? '' : 'none';
+}
 function salvarEdicaoFicha(id){
   const nome = txtInput('ef_nome');
   if(!nome){ showToast('Informe o nome do produto.', 'erro'); return; }
@@ -556,18 +655,25 @@ function salvarEdicaoFicha(id){
   const estoqueMaximo = document.getElementById('ef_estoqueMaximo').value;
   const precoCompra = document.getElementById('ef_precoCompra').value;
   const precoVenda = document.getElementById('ef_precoVenda').value;
-  Store.updateFicha(id, {
+  const temVariacao = document.getElementById('ef_temVariacao').checked;
+  const dados = {
     nome, categoria: txtInput('ef_categoria')||'Outros', unidadeVenda: txtInput('ef_unidade')||'1 unidade',
     volumeVendidoMensal: volume==='' ? null : parseFloat(volume),
     codigo: txtInput('ef_codigo'), fornecedor: txtInput('ef_fornecedor'),
     tipoProduto: document.getElementById('ef_tipoProduto').value,
-    estoqueQtd: estoque==='' ? null : parseFloat(estoque),
     estoqueMinimo: estoqueMinimo==='' ? null : parseFloat(estoqueMinimo),
     estoqueMaximo: estoqueMaximo==='' ? null : parseFloat(estoqueMaximo),
     dataVencimento: document.getElementById('ef_dataVencimento').value || null,
     precoCompra: precoCompra==='' ? null : parseFloat(precoCompra),
-    precoAtual: precoVenda==='' ? null : parseFloat(precoVenda)
-  });
+    precoAtual: precoVenda==='' ? null : parseFloat(precoVenda),
+    temVariacao
+  };
+  // Com variação de tamanho, o estoque total é derivado (soma dos tamanhos) —
+  // não manda estoqueQtd aqui pra não sobrescrever esse valor calculado.
+  if(!temVariacao){
+    dados.estoqueQtd = estoque==='' ? null : parseFloat(estoque);
+  }
+  Store.updateFicha(id, dados);
   Modal.closeCustom();
   App.rerender();
   showToast('Produto atualizado.');

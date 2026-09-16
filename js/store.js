@@ -26,7 +26,9 @@
 
 function estadoPadrao(){
   return {
-    meta: { empresa: '', faturamentoMedioMensal: null, segmentoNegocio: null, saldoInicialCaixa: null, saldoInicialData: null, atualizadoEm: null },
+    meta: { empresa: '', faturamentoMedioMensal: null, segmentoNegocio: null, saldoInicialCaixa: null, saldoInicialData: null, atualizadoEm: null,
+      // Catálogo Online (piloto VK Shoes) — ver sql/025.
+      catalogoAtivo: false, catalogoSlug: null, whatsappCatalogo: '' },
     insumos: [],
     fichas: [],
     custosFixos: [],
@@ -142,8 +144,8 @@ const Store = {
     const sb = _sb();
     const estado = estadoPadrao();
 
-    const [empresaRes, insumosRes, histRes, itensPreparoRes, fichasRes, itensRes, custosRes, taxasRes, notifRes, categoriasRes, categoriasProdutoRes, entradasRes, saidasRes, planejadoRes, clientesRes, vendasRes, vendasItensRes, servicosRes, servicosItensRes, metasRes, reservasRes, contratosRes, contratosParcelasRes, caixinhasRes, caixinhasLancamentosRes, usuariosEmpresaRes, lojasRes, movimentosEstoqueRes, combosRes, combosItensRes, cartoesRes, comprasCartaoRes] = await Promise.all([
-      sb.from('companies').select('nome, faturamento_medio_mensal, segmento_negocio, saldo_inicial_caixa, saldo_inicial_data').eq('id', companyId).single(),
+    const [empresaRes, insumosRes, histRes, itensPreparoRes, fichasRes, itensRes, custosRes, taxasRes, notifRes, categoriasRes, categoriasProdutoRes, entradasRes, saidasRes, planejadoRes, clientesRes, vendasRes, vendasItensRes, servicosRes, servicosItensRes, metasRes, reservasRes, contratosRes, contratosParcelasRes, caixinhasRes, caixinhasLancamentosRes, usuariosEmpresaRes, lojasRes, movimentosEstoqueRes, combosRes, combosItensRes, cartoesRes, comprasCartaoRes, fichasVariacoesRes, fichasFotosRes] = await Promise.all([
+      sb.from('companies').select('nome, faturamento_medio_mensal, segmento_negocio, saldo_inicial_caixa, saldo_inicial_data, catalogo_ativo, catalogo_slug, whatsapp_catalogo').eq('id', companyId).single(),
       sb.from('insumos').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
       sb.from('insumos_historico_precos').select('*').eq('company_id', companyId).order('data', {ascending:true}),
       sb.from('insumos_itens_preparo').select('*').eq('company_id', companyId),
@@ -174,7 +176,10 @@ const Store = {
       sb.from('combos').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
       sb.from('combos_itens').select('*').eq('company_id', companyId),
       sb.from('cartoes').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
-      sb.from('compras_cartao').select('*').eq('company_id', companyId).order('data_compra', {ascending:false})
+      sb.from('compras_cartao').select('*').eq('company_id', companyId).order('data_compra', {ascending:false}),
+      // Catálogo Online (piloto VK Shoes) — ver sql/025.
+      sb.from('fichas_tecnicas_variacoes').select('*').eq('company_id', companyId),
+      sb.from('fichas_tecnicas_fotos').select('*').eq('company_id', companyId).order('ordem', {ascending:true})
     ]);
 
     if(empresaRes.data){
@@ -183,6 +188,10 @@ const Store = {
       estado.meta.segmentoNegocio = empresaRes.data.segmento_negocio || null;
       estado.meta.saldoInicialCaixa = empresaRes.data.saldo_inicial_caixa==null ? null : Number(empresaRes.data.saldo_inicial_caixa);
       estado.meta.saldoInicialData = empresaRes.data.saldo_inicial_data || null;
+      // Catálogo Online (piloto VK Shoes) — ver sql/025.
+      estado.meta.catalogoAtivo = !!empresaRes.data.catalogo_ativo;
+      estado.meta.catalogoSlug = empresaRes.data.catalogo_slug || null;
+      estado.meta.whatsappCatalogo = empresaRes.data.whatsapp_catalogo || '';
     }
 
     const historicoPorInsumo = {};
@@ -243,6 +252,20 @@ const Store = {
       });
     });
 
+    // Catálogo Online (piloto VK Shoes) — ver sql/025.
+    const variacoesPorFicha = {};
+    (fichasVariacoesRes.data || []).forEach(v=>{
+      (variacoesPorFicha[v.ficha_id] ||= []).push({
+        id: v.id, tamanho: Number(v.tamanho), estoqueQtd: Number(v.estoque_qtd)
+      });
+    });
+    const fotosPorFicha = {};
+    (fichasFotosRes.data || []).forEach(foto=>{
+      (fotosPorFicha[foto.ficha_id] ||= []).push({
+        id: foto.id, url: foto.url, storagePath: foto.storage_path, capa: !!foto.capa, ordem: foto.ordem
+      });
+    });
+
     estado.fichas = (fichasRes.data || []).map(f=>({
       id: f.id,
       nome: f.nome,
@@ -280,7 +303,15 @@ const Store = {
       // lote): mesmo padrão de custos_fixos.data_vencimento (sql/016).
       dataVencimento: f.data_vencimento || null,
       criadoPor: f.criado_por || null,
-      criadoEm: f.criado_em
+      criadoEm: f.criado_em,
+      // Catálogo Online (piloto VK Shoes) — ver sql/025. temVariacao=true
+      // significa que estoqueQtd (acima) é sempre a SOMA de "variacoes"
+      // (uma linha por tamanho, 33 a 44) — ver Store.updateEstoqueVariacao.
+      temVariacao: !!f.tem_variacao,
+      visivelCatalogo: !!f.visivel_catalogo,
+      descricaoCatalogo: f.descricao_catalogo || '',
+      variacoes: variacoesPorFicha[f.id] || [],
+      fotos: fotosPorFicha[f.id] || []
     }));
 
     estado.custosFixos = (custosRes.data || []).map(c=>({
@@ -502,6 +533,10 @@ const Store = {
     if('segmentoNegocio' in dados) patch.segmento_negocio = dados.segmentoNegocio;
     if('saldoInicialCaixa' in dados) patch.saldo_inicial_caixa = dados.saldoInicialCaixa;
     if('saldoInicialData' in dados) patch.saldo_inicial_data = dados.saldoInicialData;
+    // Catálogo Online (piloto VK Shoes) — ver sql/025.
+    if('catalogoAtivo' in dados) patch.catalogo_ativo = dados.catalogoAtivo;
+    if('catalogoSlug' in dados) patch.catalogo_slug = dados.catalogoSlug;
+    if('whatsappCatalogo' in dados) patch.whatsapp_catalogo = dados.whatsappCatalogo;
     if(Object.keys(patch).length){
       _persistir(_sb().from('companies').update(patch).eq('id', this._companyId), 'dados da empresa');
     }
@@ -878,7 +913,13 @@ const Store = {
       // Ajuste 19, ponto 3 — vencimento (versão simples, sem controle de
       // lote): mesmo padrão de custos_fixos.data_vencimento (sql/016).
       dataVencimento: dados.dataVencimento ?? null,
-      criadoEm: new Date().toISOString()
+      criadoEm: new Date().toISOString(),
+      // Catálogo Online (piloto VK Shoes) — ver sql/025.
+      temVariacao: !!dados.temVariacao,
+      visivelCatalogo: !!dados.visivelCatalogo,
+      descricaoCatalogo: dados.descricaoCatalogo || '',
+      variacoes: [],
+      fotos: []
     };
     this._state.fichas.push(ficha);
     _persistir(_sb().from('fichas_tecnicas').insert({
@@ -891,8 +932,14 @@ const Store = {
       data_vencimento: ficha.dataVencimento,
       preco_atual: ficha.precoAtual, preco_compra: ficha.precoCompra,
       custo_fixo_rateado: ficha.custoFixoRateado, posicionamento_pct: ficha.posicionamentoPct,
-      preco_mercado_min: ficha.precoMercadoMin, preco_mercado_max: ficha.precoMercadoMax
+      preco_mercado_min: ficha.precoMercadoMin, preco_mercado_max: ficha.precoMercadoMax,
+      tem_variacao: ficha.temVariacao, visivel_catalogo: ficha.visivelCatalogo, descricao_catalogo: ficha.descricaoCatalogo
     }), `ficha técnica "${ficha.nome}"`);
+    // Se já nasce com variação de tamanho ligada, cria de cara as 12 linhas
+    // (33 a 44) com estoque 0 — mesmo caminho usado por updateFicha (ver
+    // _criarVariacoesTamanhoFicha abaixo), pra nunca ter duas lógicas
+    // diferentes pra essa mesma inicialização.
+    if(ficha.temVariacao) this._criarVariacoesTamanhoFicha(ficha);
     return ficha;
   },
 
@@ -937,10 +984,140 @@ const Store = {
     }
     if('estoqueMaximo' in dados) patch.estoque_maximo = ficha.estoqueMaximo;
     if('dataVencimento' in dados) patch.data_vencimento = ficha.dataVencimento;
+    // Catálogo Online (piloto VK Shoes) — ver sql/025.
+    if('visivelCatalogo' in dados) patch.visivel_catalogo = ficha.visivelCatalogo;
+    if('descricaoCatalogo' in dados) patch.descricao_catalogo = ficha.descricaoCatalogo;
+    let precisaCriarVariacoes = false;
+    if('temVariacao' in dados){
+      patch.tem_variacao = ficha.temVariacao;
+      // Liga variação de tamanho pela primeira vez: cria as 12 linhas
+      // (33 a 44, estoque 0) — a usuária preenche cada uma depois na tela.
+      // Se já existiam variações (foi desligado e ligado de novo), não
+      // duplica nem zera o que já tinha.
+      if(ficha.temVariacao && ficha.variacoes.length===0) precisaCriarVariacoes = true;
+    }
     if(Object.keys(patch).length){
       _persistir(_sb().from('fichas_tecnicas').update(patch).eq('id', id), `ficha técnica "${ficha.nome}"`);
     }
+    if(precisaCriarVariacoes) this._criarVariacoesTamanhoFicha(ficha);
     return ficha;
+  },
+
+  /**
+   * Cria as 12 linhas de variação de tamanho (33 a 44, estoque 0) para um
+   * produto que acabou de ligar "tem variação de tamanho" — faixa fixa
+   * decidida com a usuária (calçado adulto), não é uma numeração livre por
+   * produto. Depois de criadas, o estoque de cada tamanho é editado uma a
+   * uma pela tela (ver Store.updateEstoqueVariacao) — nunca recriamos essas
+   * linhas de novo depois desta primeira vez (ver chamadores).
+   */
+  _criarVariacoesTamanhoFicha(ficha){
+    const linhas = [];
+    for(let tamanho=33; tamanho<=44; tamanho++){
+      linhas.push({ id: uuidv4(), tamanho, estoqueQtd: 0 });
+    }
+    ficha.variacoes = linhas;
+    ficha.estoqueQtd = 0;
+    const companyId = this._companyId;
+    _persistir(_sb().from('fichas_tecnicas_variacoes').insert(
+      linhas.map(v=>({ id: v.id, company_id: companyId, ficha_id: ficha.id, tamanho: v.tamanho, estoque_qtd: v.estoqueQtd }))
+    ).then(async r=>{
+      if(r.error) return r;
+      return _sb().from('fichas_tecnicas').update({ estoque_qtd: 0 }).eq('id', ficha.id);
+    }), `tamanhos do produto "${ficha.nome}"`);
+  },
+
+  /**
+   * Atualiza o estoque de UM tamanho (33 a 44) de um produto com variação,
+   * e recalcula fichas_tecnicas.estoque_qtd como a soma de todos os
+   * tamanhos — assim o resto do sistema (alertas de estoque baixo, Lista
+   * de Compras, Controle de Estoque) continua lendo estoqueQtd exatamente
+   * como sempre, sem precisar saber que por trás existe uma grade de
+   * tamanhos.
+   */
+  updateEstoqueVariacao(fichaId, tamanho, estoqueQtd){
+    const ficha = this.getFicha(fichaId);
+    if(!ficha) return {erro:'Produto não encontrado.'};
+    const variacao = ficha.variacoes.find(v=>v.tamanho===Number(tamanho));
+    if(!variacao) return {erro:'Tamanho não encontrado para este produto.'};
+    variacao.estoqueQtd = Number(estoqueQtd)||0;
+    ficha.estoqueQtd = ficha.variacoes.reduce((s,v)=>s+v.estoqueQtd, 0);
+    const escrita = _sb().from('fichas_tecnicas_variacoes').update({ estoque_qtd: variacao.estoqueQtd }).eq('id', variacao.id).then(async r=>{
+      if(r.error) return r;
+      return _sb().from('fichas_tecnicas').update({ estoque_qtd: ficha.estoqueQtd }).eq('id', fichaId);
+    });
+    _persistir(escrita, `estoque do tamanho ${tamanho} de "${ficha.nome}"`);
+    return {ok:true, ficha};
+  },
+
+  /* ---------------- Catálogo Online (piloto VK Shoes) — fotos do produto ---------------- */
+  /**
+   * Envia uma foto (arquivo escolhido pela usuária) pro Storage do Supabase
+   * (bucket "produtos-fotos", ver sql/025) e já registra no produto — a
+   * tela só chama este método, sem precisar conhecer Storage/caminho de
+   * arquivo. Assíncrono porque o upload em si depende de rede (diferente
+   * do resto do Store, que é sempre otimista/local-primeiro).
+   */
+  async uploadFotoProduto(fichaId, file){
+    const ficha = this.getFicha(fichaId);
+    if(!ficha) return {erro:'Produto não encontrado.'};
+    const sb = _sb();
+    if(!sb || !sb.storage) return {erro:'Conexão com o banco não configurada — não foi possível enviar a foto.'};
+    const ext = (file.name.split('.').pop() || 'jpg').toLowerCase();
+    const path = `${this._companyId}/${fichaId}/${Date.now()}.${ext}`;
+    const { error: erroUpload } = await sb.storage.from('produtos-fotos').upload(path, file, { upsert:false });
+    if(erroUpload){
+      return {erro: `Não foi possível enviar a foto (${erroUpload.message||'erro desconhecido'}). Verifique se o bucket "produtos-fotos" existe e está público (ver sql/025).`};
+    }
+    const { data: urlData } = sb.storage.from('produtos-fotos').getPublicUrl(path);
+    return this.addFotoProduto(fichaId, urlData.publicUrl, path);
+  },
+  /** Adiciona uma foto já enviada ao Storage (bucket "produtos-fotos"). A primeira foto de um produto vira capa automaticamente. */
+  addFotoProduto(fichaId, url, storagePath){
+    const ficha = this.getFicha(fichaId);
+    if(!ficha) return {erro:'Produto não encontrado.'};
+    const id = uuidv4();
+    const capa = ficha.fotos.length===0;
+    const ordem = ficha.fotos.length;
+    const foto = { id, url, storagePath, capa, ordem };
+    ficha.fotos.push(foto);
+    _persistir(_sb().from('fichas_tecnicas_fotos').insert({
+      id, company_id: this._companyId, ficha_id: fichaId, url, storage_path: storagePath, capa, ordem
+    }), `foto do produto "${ficha.nome}"`);
+    return foto;
+  },
+  /** Remove uma foto (do cache local, do banco, e do arquivo em si no Storage). Se a removida era a capa, a próxima foto (se houver) vira capa. */
+  removeFotoProduto(fichaId, fotoId){
+    const ficha = this.getFicha(fichaId);
+    if(!ficha) return {erro:'Produto não encontrado.'};
+    const foto = ficha.fotos.find(f=>f.id===fotoId);
+    if(!foto) return {erro:'Foto não encontrada.'};
+    const eraCapa = foto.capa;
+    ficha.fotos = ficha.fotos.filter(f=>f.id!==fotoId);
+    if(eraCapa && ficha.fotos.length>0){
+      ficha.fotos[0].capa = true;
+      _persistir(_sb().from('fichas_tecnicas_fotos').update({ capa:true }).eq('id', ficha.fotos[0].id), 'nova capa do produto');
+    }
+    _persistir(_sb().from('fichas_tecnicas_fotos').delete().eq('id', fotoId), `remoção de foto do produto "${ficha.nome}"`);
+    // Apaga também o arquivo no Storage — sem isso, o bucket acumularia
+    // fotos órfãs que ninguém mais referencia.
+    if(foto.storagePath && _sb().storage){
+      _sb().storage.from('produtos-fotos').remove([foto.storagePath]);
+    }
+    return {ok:true};
+  },
+  /** Marca uma foto como capa (desmarca as outras) — só uma capa por produto. */
+  definirFotoCapa(fichaId, fotoId){
+    const ficha = this.getFicha(fichaId);
+    if(!ficha) return {erro:'Produto não encontrado.'};
+    const foto = ficha.fotos.find(f=>f.id===fotoId);
+    if(!foto) return {erro:'Foto não encontrada.'};
+    ficha.fotos.forEach(f=>{ f.capa = (f.id===fotoId); });
+    _persistir(_sb().from('fichas_tecnicas_fotos').update({ capa:false }).eq('ficha_id', fichaId).then(async r=>{
+      if(r.error) return r;
+      return _sb().from('fichas_tecnicas_fotos').update({ capa:true }).eq('id', fotoId);
+    }), 'capa do produto');
+    return {ok:true};
   },
 
   /**

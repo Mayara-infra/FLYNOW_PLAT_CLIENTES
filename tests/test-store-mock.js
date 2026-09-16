@@ -11,7 +11,7 @@ const vm = require('vm');
 const nodeCrypto = require('crypto');
 
 const toastLog = [];
-const db = { companies:{}, insumos:[], insumos_historico_precos:[], insumos_itens_preparo:[], fichas_tecnicas:[], fichas_tecnicas_itens:[], custos_fixos:[], taxas:[], notificacoes:[], categorias:[], categorias_produto:[], entradas:[], saidas:[], planejado:[], clientes:[], vendas:[], vendas_itens:[], servicos:[], servicos_itens:[], metas:[], reservas:[], contratos:[], contratos_parcelas:[], caixinhas:[], caixinhas_lancamentos:[], users:[], lojas:[], movimentos_estoque:[], combos:[], combos_itens:[], cartoes:[], compras_cartao:[] };
+const db = { companies:{}, insumos:[], insumos_historico_precos:[], insumos_itens_preparo:[], fichas_tecnicas:[], fichas_tecnicas_itens:[], custos_fixos:[], taxas:[], notificacoes:[], categorias:[], categorias_produto:[], entradas:[], saidas:[], planejado:[], clientes:[], vendas:[], vendas_itens:[], servicos:[], servicos_itens:[], metas:[], reservas:[], contratos:[], contratos_parcelas:[], caixinhas:[], caixinhas_lancamentos:[], users:[], lojas:[], movimentos_estoque:[], combos:[], combos_itens:[], cartoes:[], compras_cartao:[], fichas_tecnicas_variacoes:[], fichas_tecnicas_fotos:[] };
 db.companies['company-teste'] = { id:'company-teste', nome:'Donana Lanchonete', faturamento_medio_mensal: 15000 };
 
 function matchEq(rows, field, value){ return rows.filter(r=>r[field]===value); }
@@ -120,7 +120,22 @@ const sandbox = {
     }
   },
   showToast: (msg, tipo)=>{ toastLog.push({msg, tipo}); },
-  supabaseClient: { from: (table)=>builder(table) },
+  supabaseClient: {
+    from: (table)=>builder(table),
+    // Mock simples do Storage do Supabase, só o suficiente para testar
+    // Store.uploadFotoProduto (Catálogo Online, piloto VK Shoes) sem
+    // precisar de rede/projeto real — não simula erro de upload aqui (isso
+    // é testado à parte, forçando sb.storage ausente).
+    storage: {
+      from(bucket){
+        return {
+          upload(caminho, _file, _opts){ return Promise.resolve({ data:{path:caminho}, error:null }); },
+          getPublicUrl(caminho){ return { data: { publicUrl: `https://fake.supabase.co/storage/v1/object/public/${bucket}/${caminho}` } }; },
+          remove(_caminhos){ return Promise.resolve({ data:[], error:null }); }
+        };
+      }
+    }
+  },
   Auth: { state: { companyId: 'company-teste', empresaNome: 'Donana Lanchonete' } },
   Promise, setTimeout, clearTimeout
 };
@@ -407,6 +422,76 @@ const testBody = `
   check('addFicha grava código/fornecedor/estoque no banco falso', __db.fichas_tecnicas.find(f=>f.id===bolo.id).codigo === 'BOL-01' && __db.fichas_tecnicas.find(f=>f.id===bolo.id).estoque_qtd === 10);
   check('Store.getFicha reflete estoqueQtd/estoqueReporEm', Store.getFicha(bolo.id).estoqueQtd === 10 && Store.getFicha(bolo.id).estoqueReporEm === 3);
   check('produtosComEstoqueBaixo NÃO lista o bolo ainda (10 > 3)', Calc.produtosComEstoqueBaixo(Store.get().fichas).every(f=>f.id!==bolo.id));
+
+  // ---------------- Catálogo Online (piloto VK Shoes) — fotos, variação de tamanho, campos de catálogo ----------------
+  const tenis = Store.addFicha({ nome:'Tênis Casual', tipoProduto:'revenda', precoCompra:80, precoAtual:150 });
+  await flush();
+  check('addFicha nasce sem variação de tamanho por padrão (temVariacao=false)', Store.getFicha(tenis.id).temVariacao === false);
+  check('addFicha nasce fora do catálogo por padrão (visivelCatalogo=false)', Store.getFicha(tenis.id).visivelCatalogo === false);
+
+  Store.updateFicha(tenis.id, { temVariacao: true });
+  await flush();
+  check('updateFicha({temVariacao:true}) cria as 12 linhas de tamanho (33 a 44)', Store.getFicha(tenis.id).variacoes.length === 12);
+  check('as 12 linhas cobrem exatamente 33 a 44, sem pular nenhum', JSON.stringify(Store.getFicha(tenis.id).variacoes.map(v=>v.tamanho).sort((a,b)=>a-b)) === JSON.stringify([33,34,35,36,37,38,39,40,41,42,43,44]));
+  check('cada tamanho nasce com estoque 0', Store.getFicha(tenis.id).variacoes.every(v=>v.estoqueQtd===0));
+  check('estoqueQtd do produto vira 0 (soma dos 12 tamanhos, todos zerados)', Store.getFicha(tenis.id).estoqueQtd === 0);
+  check('as 12 linhas foram persistidas no banco falso (fichas_tecnicas_variacoes)', __db.fichas_tecnicas_variacoes.filter(v=>v.ficha_id===tenis.id).length === 12);
+  check('o estoque_qtd=0 também foi persistido na própria ficha', __db.fichas_tecnicas.find(f=>f.id===tenis.id).estoque_qtd === 0);
+
+  const r38 = Store.updateEstoqueVariacao(tenis.id, 38, 5);
+  const r39 = Store.updateEstoqueVariacao(tenis.id, 39, 3);
+  await flush();
+  check('updateEstoqueVariacao atualiza o estoque do tamanho certo (38 -> 5)', Store.getFicha(tenis.id).variacoes.find(v=>v.tamanho===38).estoqueQtd === 5);
+  check('updateEstoqueVariacao não mexe nos outros tamanhos (39 -> 3, continua isolado)', Store.getFicha(tenis.id).variacoes.find(v=>v.tamanho===39).estoqueQtd === 3);
+  check('estoqueQtd do produto é recalculado como a soma de todos os tamanhos (5+3=8)', Store.getFicha(tenis.id).estoqueQtd === 8);
+  check('updateEstoqueVariacao persiste o tamanho editado no banco falso', __db.fichas_tecnicas_variacoes.find(v=>v.ficha_id===tenis.id && v.tamanho===38).estoque_qtd === 5);
+  check('updateEstoqueVariacao persiste a soma recalculada na própria ficha', __db.fichas_tecnicas.find(f=>f.id===tenis.id).estoque_qtd === 8);
+  check('updateEstoqueVariacao devolve erro para um tamanho fora da faixa (nunca inventa linha nova)', !!Store.updateEstoqueVariacao(tenis.id, 50, 1).erro);
+  check('ligar temVariacao de novo NÃO recria nem zera as linhas já existentes', (Store.updateFicha(tenis.id,{temVariacao:true}), Store.getFicha(tenis.id).estoqueQtd) === 8);
+
+  Store.updateFicha(tenis.id, { visivelCatalogo: true, descricaoCatalogo: 'Tênis casual super confortável, ótimo pro dia a dia.' });
+  await flush();
+  check('updateFicha grava visivelCatalogo/descricaoCatalogo no cache local', Store.getFicha(tenis.id).visivelCatalogo === true && Store.getFicha(tenis.id).descricaoCatalogo.includes('confortável'));
+  check('updateFicha persiste visivel_catalogo/descricao_catalogo no banco falso', __db.fichas_tecnicas.find(f=>f.id===tenis.id).visivel_catalogo === true && __db.fichas_tecnicas.find(f=>f.id===tenis.id).descricao_catalogo.includes('confortável'));
+
+  // uploadFotoProduto — caminho completo (upload no Storage + addFotoProduto),
+  // usando o mock de Storage montado no sandbox (ver supabaseClient.storage acima).
+  const fotoUpload = await Store.uploadFotoProduto(tenis.id, { name:'tenis-frente.png' });
+  check('uploadFotoProduto sobe a foto e já registra no produto', !fotoUpload.erro && Store.getFicha(tenis.id).fotos.some(f=>f.id===fotoUpload.id));
+  check('a URL pública devolvida pelo Storage foi guardada na foto', fotoUpload.url.includes('produtos-fotos') && fotoUpload.url.endsWith('.png'));
+  check('o caminho do arquivo no Storage também foi guardado (usado depois pra apagar)', !!fotoUpload.storagePath && fotoUpload.storagePath.includes(tenis.id));
+  check('uploadFotoProduto devolve erro para um produto inexistente (nunca inventa)', !!(await Store.uploadFotoProduto('id-que-nao-existe', {name:'x.jpg'})).erro);
+  Store.removeFotoProduto(tenis.id, fotoUpload.id);
+
+  const foto1 = Store.addFotoProduto(tenis.id, 'https://exemplo.supabase.co/storage/v1/produtos-fotos/tenis-1.jpg', 'company-teste/tenis-1.jpg');
+  const foto2 = Store.addFotoProduto(tenis.id, 'https://exemplo.supabase.co/storage/v1/produtos-fotos/tenis-2.jpg', 'company-teste/tenis-2.jpg');
+  await flush();
+  check('a 1ª foto adicionada vira capa automaticamente', Store.getFicha(tenis.id).fotos.find(f=>f.id===foto1.id).capa === true);
+  check('a 2ª foto NÃO nasce como capa (só a 1ª é automática)', Store.getFicha(tenis.id).fotos.find(f=>f.id===foto2.id).capa === false);
+  check('as 2 fotos foram persistidas no banco falso (fichas_tecnicas_fotos)', __db.fichas_tecnicas_fotos.filter(f=>f.ficha_id===tenis.id).length === 2);
+
+  Store.definirFotoCapa(tenis.id, foto2.id);
+  await flush();
+  check('definirFotoCapa troca a capa para a foto escolhida', Store.getFicha(tenis.id).fotos.find(f=>f.id===foto2.id).capa === true);
+  check('definirFotoCapa desmarca a capa antiga (só uma capa por produto)', Store.getFicha(tenis.id).fotos.find(f=>f.id===foto1.id).capa === false);
+  check('a troca de capa foi persistida no banco falso', __db.fichas_tecnicas_fotos.find(f=>f.id===foto2.id).capa === true && __db.fichas_tecnicas_fotos.find(f=>f.id===foto1.id).capa === false);
+
+  const removidaFoto1 = Store.removeFotoProduto(tenis.id, foto1.id);
+  await flush();
+  check('removeFotoProduto funciona (não era mais a capa)', removidaFoto1.ok === true);
+  check('a foto removida some do cache local', !Store.getFicha(tenis.id).fotos.some(f=>f.id===foto1.id));
+  check('a foto removida some do banco falso', !__db.fichas_tecnicas_fotos.some(f=>f.id===foto1.id));
+  check('a foto restante (capa) continua lá', Store.getFicha(tenis.id).fotos.length === 1 && Store.getFicha(tenis.id).fotos[0].id === foto2.id);
+
+  const removidaFoto2 = Store.removeFotoProduto(tenis.id, foto2.id);
+  await flush();
+  check('remover a ÚLTIMA foto (que era a capa) não quebra nem inventa uma capa nova', removidaFoto2.ok === true && Store.getFicha(tenis.id).fotos.length === 0);
+
+  // Catálogo Online — configuração da empresa (whatsapp/slug/ativo), via updateMeta (mesmo padrão de sempre para dados de companies).
+  Store.updateMeta({ catalogoAtivo: true, catalogoSlug: 'vk-shoes', whatsappCatalogo: '5585999998888' });
+  await flush();
+  check('updateMeta grava os campos do catálogo no cache local', Store.get().meta.catalogoAtivo === true && Store.get().meta.catalogoSlug === 'vk-shoes' && Store.get().meta.whatsappCatalogo === '5585999998888');
+  check('updateMeta persiste os campos do catálogo no banco falso (companies)', __db.companies['company-teste'].catalogo_ativo === true && __db.companies['company-teste'].catalogo_slug === 'vk-shoes' && __db.companies['company-teste'].whatsapp_catalogo === '5585999998888');
 
   const entrega = Store.addServico({ nome:'Entrega', valor: 8 });
   await flush();
