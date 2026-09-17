@@ -380,7 +380,9 @@ const Store = {
         tipo: it.servico_id ? 'servico' : 'produto',
         fichaId: it.ficha_id || null,
         servicoId: it.servico_id || null,
-        quantidade: Number(it.quantidade), precoUnitario: Number(it.preco_unitario)
+        quantidade: Number(it.quantidade), precoUnitario: Number(it.preco_unitario),
+        // Catálogo Online (piloto VK Shoes) — Etapa B, ver sql/027.
+        tamanho: it.tamanho!=null ? Number(it.tamanho) : null
       });
     });
     estado.vendas = (vendasRes.data || []).map(v=>({
@@ -473,6 +475,8 @@ const Store = {
       quantidade: Number(m.quantidade),
       estoqueAntes: m.estoque_antes==null ? null : Number(m.estoque_antes),
       estoqueDepois: m.estoque_depois==null ? null : Number(m.estoque_depois),
+      // Catálogo Online (piloto VK Shoes) — Etapa B, ver sql/027.
+      tamanho: m.tamanho!=null ? Number(m.tamanho) : null,
       lojaId: m.loja_id || null, lojaDestinoId: m.loja_destino_id || null,
       motivo: m.motivo || '', observacao: m.observacao || '',
       criadoPor: m.criado_por || null, criadoEm: m.criado_em
@@ -1732,7 +1736,10 @@ const Store = {
       tipo: it.tipo === 'servico' ? 'servico' : 'produto',
       fichaId: it.tipo === 'servico' ? null : (it.fichaId || null),
       servicoId: it.tipo === 'servico' ? (it.servicoId || null) : null,
-      quantidade: it.quantidade, precoUnitario: it.precoUnitario
+      quantidade: it.quantidade, precoUnitario: it.precoUnitario,
+      // Catálogo Online (piloto VK Shoes) — Etapa B: tamanho vendido, só
+      // relevante pra produtos com temVariacao — ver sql/027.
+      tamanho: it.tipo === 'servico' ? null : (it.tamanho!=null && it.tamanho!=='' ? Number(it.tamanho) : null)
     }));
     const valorTotal = itens.reduce((s,it)=>s + (it.quantidade*it.precoUnitario), 0);
     const venda = {
@@ -1756,22 +1763,39 @@ const Store = {
       if(r.error) return r;
       return _sb().from('vendas_itens').insert(itens.map(it=>({
         id: it.id, company_id: companyId, venda_id: id, ficha_id: it.fichaId, servico_id: it.servicoId,
-        quantidade: it.quantidade, preco_unitario: it.precoUnitario
+        quantidade: it.quantidade, preco_unitario: it.precoUnitario, tamanho: it.tamanho
       })));
     });
     _persistir(escrita, 'venda');
 
-    // Desconta estoque dos produtos vendidos (soma por ficha, caso o mesmo
-    // produto apareça em mais de uma linha da venda).
-    const decrementoPorFicha = {};
+    // Desconta estoque dos produtos vendidos (soma por ficha+tamanho, caso
+    // o mesmo produto/tamanho apareça em mais de uma linha da venda).
+    // Catálogo Online (piloto VK Shoes) — Etapa B: um produto com variação
+    // de tamanho desconta do TAMANHO específico (nunca do "estoqueQtd"
+    // genérico, que é sempre a soma dos tamanhos — ver sql/025).
+    const decrementoPorChave = {};
     itens.forEach(it=>{
       if(it.tipo==='produto' && it.fichaId){
-        decrementoPorFicha[it.fichaId] = (decrementoPorFicha[it.fichaId]||0) + (Number(it.quantidade)||0);
+        const chave = it.fichaId + '|' + (it.tamanho!=null ? it.tamanho : '');
+        if(!decrementoPorChave[chave]) decrementoPorChave[chave] = { fichaId: it.fichaId, tamanho: it.tamanho, qtd: 0 };
+        decrementoPorChave[chave].qtd += (Number(it.quantidade)||0);
       }
     });
-    Object.entries(decrementoPorFicha).forEach(([fichaId, qtd])=>{
+    Object.values(decrementoPorChave).forEach(({fichaId, tamanho, qtd})=>{
       const ficha = this.getFicha(fichaId);
-      if(ficha && ficha.estoqueQtd!=null){
+      if(!ficha) return;
+      if(ficha.temVariacao){
+        // Sem tamanho informado não dá pra saber de qual variação
+        // descontar — a tela sempre exige escolher (ver js/render-vendas.js);
+        // isto é só uma proteção defensiva caso Store.addVenda seja chamado
+        // diretamente sem passar pelo formulário.
+        if(tamanho!=null){
+          this.addMovimentoEstoque({
+            data: venda.data, tipoMovimento:'saida', origem:'venda', origemVendaId: id,
+            fichaId, quantidade: qtd, tamanho, observacao: `Baixa automática por venda (tamanho ${tamanho})`
+          });
+        }
+      }else if(ficha.estoqueQtd!=null){
         // Ajuste pós-7.2, parte 3 — além de descontar o saldo, grava a
         // baixa no histórico de Movimentações do Estoque (rastreabilidade
         // completa: toda venda que sai de estoque deixa um rastro).
@@ -1824,18 +1848,28 @@ const Store = {
     // via "on delete set null") — não é apagada automaticamente, para nunca sumir dinheiro
     // do controle de caixa sem o usuário decidir isso explicitamente.
     this._state.entradas.forEach(e=>{ if(e.vendaId===id) e.vendaId = null; });
-    // Devolve ao estoque os produtos vendidos (mesma lógica somada por ficha, o
-    // inverso do desconto feito em addVenda) — se a ficha já foi excluída, não
-    // há o que devolver.
-    const incrementoPorFicha = {};
+    // Devolve ao estoque os produtos vendidos (mesma lógica somada por
+    // ficha+tamanho, o inverso do desconto feito em addVenda) — se a ficha
+    // já foi excluída, não há o que devolver.
+    const incrementoPorChave = {};
     (venda.itens||[]).forEach(it=>{
       if(it.tipo==='produto' && it.fichaId){
-        incrementoPorFicha[it.fichaId] = (incrementoPorFicha[it.fichaId]||0) + (Number(it.quantidade)||0);
+        const chave = it.fichaId + '|' + (it.tamanho!=null ? it.tamanho : '');
+        if(!incrementoPorChave[chave]) incrementoPorChave[chave] = { fichaId: it.fichaId, tamanho: it.tamanho, qtd: 0 };
+        incrementoPorChave[chave].qtd += (Number(it.quantidade)||0);
       }
     });
-    Object.entries(incrementoPorFicha).forEach(([fichaId, qtd])=>{
+    Object.values(incrementoPorChave).forEach(({fichaId, tamanho, qtd})=>{
       const ficha = this.getFicha(fichaId);
-      if(ficha && ficha.estoqueQtd!=null){
+      if(!ficha) return;
+      if(ficha.temVariacao){
+        if(tamanho!=null){
+          this.addMovimentoEstoque({
+            data: new Date().toISOString().substring(0,10), tipoMovimento:'entrada', origem:'ajuste',
+            fichaId, quantidade: qtd, tamanho, observacao: `Estorno automático (tamanho ${tamanho}) — venda que gerou esta baixa foi excluída`
+          });
+        }
+      }else if(ficha.estoqueQtd!=null){
         this.addMovimentoEstoque({
           data: new Date().toISOString().substring(0,10), tipoMovimento:'entrada', origem:'ajuste',
           fichaId, quantidade: qtd, observacao: 'Estorno automático — venda que gerou esta baixa foi excluída'
@@ -2465,6 +2499,14 @@ const Store = {
     const item = ficha || insumo;
     if(!item) return null;
 
+    // Catálogo Online (piloto VK Shoes) — Etapa B: produto com variação de
+    // tamanho tem um caminho próprio, porque a movimentação afeta o
+    // estoque de UM tamanho específico (nunca o "estoqueQtd" da ficha
+    // direto, que é sempre a soma dos tamanhos — ver sql/025).
+    if(ficha && ficha.temVariacao){
+      return this._addMovimentoEstoqueVariacao(ficha, dados);
+    }
+
     const estoqueAntes = item.estoqueQtd == null ? 0 : Number(item.estoqueQtd);
     let estoqueDepois = estoqueAntes;
     let quantidade = Number(dados.quantidade) || 0;
@@ -2499,7 +2541,7 @@ const Store = {
       id, data: dados.data, fichaId: dados.fichaId || null, insumoId: dados.insumoId || null,
       tipoMovimento: dados.tipoMovimento, origem: dados.origem || 'outros',
       origemVendaId: dados.origemVendaId || null,
-      quantidade, estoqueAntes, estoqueDepois,
+      quantidade, estoqueAntes, estoqueDepois, tamanho: null,
       lojaId: dados.lojaId || null, lojaDestinoId: dados.lojaDestinoId || null,
       motivo: dados.motivo || '', observacao: dados.observacao || '',
       criadoPor: null, criadoEm: new Date().toISOString()
@@ -2517,6 +2559,67 @@ const Store = {
       loja_id: movimento.lojaId, loja_destino_id: movimento.lojaDestinoId,
       motivo: movimento.motivo, observacao: movimento.observacao
     }), 'movimento de estoque');
+    return movimento;
+  },
+
+  /**
+   * Catálogo Online (piloto VK Shoes) — Etapa B: versão de
+   * addMovimentoEstoque() para produtos com variação de tamanho
+   * (ficha.temVariacao=true). Desconta/soma no TAMANHO específico
+   * (dados.tamanho) em vez do "estoqueQtd" da ficha, e recalcula
+   * estoqueQtd como a soma de todos os tamanhos — mesma regra usada em
+   * updateEstoqueVariacao(). Sem um tamanho válido (a tela sempre manda
+   * um — ver js/render-vendas.js), não há o que fazer, então não grava
+   * nenhum movimento.
+   */
+  _addMovimentoEstoqueVariacao(ficha, dados){
+    const tamanho = dados.tamanho!=null ? Number(dados.tamanho) : null;
+    const variacao = tamanho!=null ? (ficha.variacoes||[]).find(v=>v.tamanho===tamanho) : null;
+    if(!variacao) return null;
+
+    const estoqueAntes = Number(variacao.estoqueQtd) || 0;
+    let estoqueDepois = estoqueAntes;
+    let quantidade = Number(dados.quantidade) || 0;
+
+    if(dados.tipoMovimento==='entrada'){
+      estoqueDepois = estoqueAntes + quantidade;
+    }else if(dados.tipoMovimento==='saida'){
+      estoqueDepois = estoqueAntes - quantidade;
+    }else if(dados.tipoMovimento==='ajuste'){
+      const novoValor = Number(dados.novoValor);
+      estoqueDepois = novoValor;
+      quantidade = Math.abs(novoValor - estoqueAntes);
+    }else{
+      estoqueDepois = estoqueAntes; // transferência entre lojas não é suportada para produto com variação nesta etapa.
+    }
+
+    variacao.estoqueQtd = estoqueDepois;
+    ficha.estoqueQtd = (ficha.variacoes||[]).reduce((s,v)=>s+(Number(v.estoqueQtd)||0), 0);
+    _persistir(_sb().from('fichas_tecnicas_variacoes').update({ estoque_qtd: estoqueDepois }).eq('id', variacao.id), `estoque do tamanho ${tamanho} de "${ficha.nome}"`);
+    _persistir(_sb().from('fichas_tecnicas').update({ estoque_qtd: ficha.estoqueQtd }).eq('id', ficha.id), `estoque total de "${ficha.nome}"`);
+
+    const id = uuidv4();
+    const movimento = {
+      id, data: dados.data, fichaId: ficha.id, insumoId: null,
+      tipoMovimento: dados.tipoMovimento, origem: dados.origem || 'outros',
+      origemVendaId: dados.origemVendaId || null,
+      quantidade, estoqueAntes, estoqueDepois, tamanho,
+      lojaId: null, lojaDestinoId: null,
+      motivo: dados.motivo || '', observacao: dados.observacao || '',
+      criadoPor: null, criadoEm: new Date().toISOString()
+    };
+    this._state.movimentosEstoque = this._state.movimentosEstoque || [];
+    this._state.movimentosEstoque.unshift(movimento);
+    _persistir(_sb().from('movimentos_estoque').insert({
+      id, company_id: this._companyId, data: movimento.data,
+      ficha_id: movimento.fichaId, insumo_id: null,
+      tipo_movimento: movimento.tipoMovimento, origem: movimento.origem,
+      origem_venda_id: movimento.origemVendaId, quantidade: movimento.quantidade,
+      estoque_antes: movimento.estoqueAntes, estoque_depois: movimento.estoqueDepois,
+      tamanho: movimento.tamanho,
+      loja_id: null, loja_destino_id: null,
+      motivo: movimento.motivo, observacao: movimento.observacao
+    }), 'movimento de estoque (tamanho)');
     return movimento;
   }
 };

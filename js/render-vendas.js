@@ -127,9 +127,9 @@ function _precoSugeridoOuAtual(ficha){
 function _venda_linhaPadrao(){
   const state = Store.get();
   if(state.fichas.length>0){
-    return { tipo:'produto', fichaId: state.fichas[0].id, servicoId: null, quantidade: 1, precoUnitario: _precoSugeridoOuAtual(state.fichas[0]) };
+    return { tipo:'produto', fichaId: state.fichas[0].id, servicoId: null, quantidade: 1, precoUnitario: _precoSugeridoOuAtual(state.fichas[0]), tamanho: null };
   }
-  return { tipo:'servico', fichaId: null, servicoId: state.servicos[0].id, quantidade: 1, precoUnitario: state.servicos[0].valor };
+  return { tipo:'servico', fichaId: null, servicoId: state.servicos[0].id, quantidade: 1, precoUnitario: state.servicos[0].valor, tamanho: null };
 }
 
 function _venda_addLinha(){
@@ -145,6 +145,10 @@ function _venda_setCampo(idx, campo, valor){
   if(!linha) return;
   if(campo==='quantidade' || campo==='precoUnitario'){
     linha[campo] = parseFloat(valor) || 0;
+  }else if(campo==='tamanho'){
+    linha.tamanho = valor==='' ? null : Number(valor);
+    _venda_rerenderRows();
+    return;
   }else{
     linha[campo] = valor;
   }
@@ -156,6 +160,7 @@ function _venda_mudarTipo(idx, tipo){
   const linha = window._vendaItens[idx];
   if(!linha) return;
   linha.tipo = tipo;
+  linha.tamanho = null;
   if(tipo==='servico'){
     const s = state.servicos[0];
     linha.fichaId = null; linha.servicoId = s ? s.id : null; linha.precoUnitario = s ? s.valor : 0;
@@ -178,6 +183,10 @@ function _venda_mudarItem(idx, id){
     const f = state.fichas.find(x=>x.id===id);
     linha.fichaId = id;
     linha.precoUnitario = f ? _precoSugeridoOuAtual(f) : 0;
+    // Catálogo Online (piloto VK Shoes) — Etapa B: trocar de produto reseta
+    // o tamanho escolhido (os tamanhos disponíveis mudam de um produto pro
+    // outro; nunca reaproveita um tamanho do produto anterior).
+    linha.tamanho = null;
   }
   _venda_rerenderRows();
 }
@@ -194,7 +203,26 @@ function _venda_rerenderRows(){
     const temAmbos = state.fichas.length>0 && state.servicos.length>0;
     const fichaSelecionada = it.tipo==='produto' ? state.fichas.find(f=>f.id===it.fichaId) : null;
     let avisoEstoque = '';
-    if(fichaSelecionada && fichaSelecionada.estoqueQtd!=null){
+    let seletorTamanho = '';
+    if(fichaSelecionada && fichaSelecionada.temVariacao){
+      // Catálogo Online (piloto VK Shoes) — Etapa B: exige escolher o
+      // tamanho vendido; o aviso de estoque passa a ser sobre esse tamanho.
+      seletorTamanho = `
+        <select onchange="_venda_setCampo(${idx},'tamanho',this.value)" style="grid-column:1/-1;max-width:220px;">
+          <option value="">Escolha o tamanho... *</option>
+          ${(fichaSelecionada.variacoes||[]).slice().sort((a,b)=>a.tamanho-b.tamanho).map(v=>
+            `<option value="${v.tamanho}" ${it.tamanho===v.tamanho?'selected':''}>Tam. ${v.tamanho} — ${v.estoqueQtd>0?`estoque: ${fmtNum(v.estoqueQtd, v.estoqueQtd%1?2:0)}`:'esgotado'}</option>`
+          ).join('')}
+        </select>`;
+      if(it.tamanho!=null){
+        const variacao = (fichaSelecionada.variacoes||[]).find(v=>v.tamanho===it.tamanho);
+        if(variacao){
+          const restante = variacao.estoqueQtd - (Number(it.quantidade)||0);
+          const semEstoque = restante<0;
+          avisoEstoque = `<div class="small-muted" style="grid-column:1/-1;${semEstoque?'color:var(--alerta,#b45309);':''}">Estoque do tamanho ${it.tamanho} atual: ${fmtNum(variacao.estoqueQtd, variacao.estoqueQtd%1?2:0)} · após esta venda: ${fmtNum(restante, restante%1?2:0)}${semEstoque?' — vai ficar negativo':''}</div>`;
+        }
+      }
+    }else if(fichaSelecionada && fichaSelecionada.estoqueQtd!=null){
       const restante = fichaSelecionada.estoqueQtd - (Number(it.quantidade)||0);
       const minimo = fichaSelecionada.estoqueMinimo ?? fichaSelecionada.estoqueReporEm;
       const baixo = minimo!=null && restante<=minimo;
@@ -219,6 +247,7 @@ function _venda_rerenderRows(){
       <input type="number" min="0.01" step="0.01" value="${it.quantidade}" oninput="_venda_setCampo(${idx},'quantidade',this.value)" placeholder="Qtd">
       <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" value="${it.precoUnitario}" oninput="_venda_setCampo(${idx},'precoUnitario',this.value)"></div>
       <button class="btn-icon" onclick="_venda_removerLinha(${idx})" ${window._vendaItens.length<=1?'disabled':''}>🗑️</button>
+      ${seletorTamanho}
       ${avisoEstoque}
     </div>
   `;}).join('');
@@ -226,10 +255,19 @@ function _venda_rerenderRows(){
 }
 
 function salvarVenda(){
+  const state = Store.get();
   const data = document.getElementById('ven_data').value;
   if(!data){ showToast('Informe a data da venda.', 'erro'); return; }
   const itensValidos = window._vendaItens.filter(it=>(it.fichaId || it.servicoId) && it.quantidade>0 && it.precoUnitario>=0);
   if(itensValidos.length===0){ showToast('Adicione pelo menos um item válido (quantidade maior que zero).', 'erro'); return; }
+  // Catálogo Online (piloto VK Shoes) — Etapa B: todo item de produto com
+  // variação de tamanho precisa ter um tamanho escolhido antes de salvar.
+  const faltaTamanho = itensValidos.some(it=>{
+    if(it.tipo!=='produto' || !it.fichaId) return false;
+    const ficha = state.fichas.find(f=>f.id===it.fichaId);
+    return ficha && ficha.temVariacao && it.tamanho==null;
+  });
+  if(faltaTamanho){ showToast('Escolha o tamanho vendido em todos os produtos com variação de tamanho.', 'erro'); return; }
   const dados = {
     data,
     clienteId: document.getElementById('ven_cliente').value || null,
@@ -326,6 +364,10 @@ function abrirFormLancamento(){
         </select>
       </div>
       <div class="field" id="lc_qtdWrap" style="display:none;"><label>Quantidade</label><input type="number" min="0.01" step="0.01" id="lc_quantidade" value="1" oninput="_lanc_recalcularValor()"></div>
+      <div class="field" id="lc_tamanhoWrap" style="display:none;">
+        <label>Tamanho vendido <span class="req">*</span></label>
+        <select id="lc_tamanho" onchange="_lanc_recalcularValor()"></select>
+      </div>
       <div class="field">
         <label>Cliente <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
         <select id="lc_clienteId">
@@ -379,13 +421,40 @@ function _lanc_atualizarSemana(){
   const el = document.getElementById('lc_semana');
   if(el) el.value = Calc.semanaDoAno(data) ?? '';
 }
-/** Mostra/esconde os campos que só fazem sentido quando um produto/serviço foi escolhido (quantidade, status fiado) e recalcula o valor sugerido. */
+/**
+ * Catálogo Online (piloto VK Shoes) — Etapa B: monta as <option> do seletor
+ * de tamanho a partir das variações já cadastradas no produto (ver Etapa A),
+ * mostrando o estoque de cada tamanho pra ajudar a escolher (e deixando claro
+ * quando um tamanho está esgotado, sem impedir a venda — ver Store.addVenda).
+ */
+function _lanc_htmlOpcoesTamanho(ficha){
+  return `<option value="">Escolha o tamanho...</option>` +
+    (ficha.variacoes||[]).slice().sort((a,b)=>a.tamanho-b.tamanho).map(v=>
+      `<option value="${v.tamanho}">Tam. ${v.tamanho} — ${v.estoqueQtd>0?`estoque: ${fmtNum(v.estoqueQtd, v.estoqueQtd%1?2:0)}`:'esgotado'}</option>`
+    ).join('');
+}
+/** Mostra/esconde os campos que só fazem sentido quando um produto/serviço foi escolhido (quantidade, status fiado, tamanho) e recalcula o valor sugerido. */
 function _lanc_mudarItem(){
+  const state = Store.get();
   const itemId = document.getElementById('lc_item').value;
   const wrapQtd = document.getElementById('lc_qtdWrap');
   const wrapStatus = document.getElementById('lc_statusWrap');
+  const wrapTamanho = document.getElementById('lc_tamanhoWrap');
+  const selectTamanho = document.getElementById('lc_tamanho');
   if(wrapQtd) wrapQtd.style.display = itemId ? '' : 'none';
   if(wrapStatus) wrapStatus.style.display = itemId ? '' : 'none';
+  // Catálogo Online (piloto VK Shoes) — Etapa B: produto com variação de
+  // tamanho passa a exigir escolher o tamanho vendido, pra descontar do
+  // tamanho certo (nunca do "estoque atual" genérico, que aqui é só a soma
+  // de todos os tamanhos — ver sql/025).
+  const ficha = (itemId && window._lancTipoItem!=='servico') ? state.fichas.find(f=>f.id===itemId) : null;
+  if(ficha && ficha.temVariacao){
+    if(wrapTamanho) wrapTamanho.style.display = '';
+    if(selectTamanho) selectTamanho.innerHTML = _lanc_htmlOpcoesTamanho(ficha);
+  }else{
+    if(wrapTamanho) wrapTamanho.style.display = 'none';
+    if(selectTamanho) selectTamanho.innerHTML = '';
+  }
   // Puxar categoria automática pelo cadastro só existe para produtos (fichas
   // técnicas têm um campo "categoria" próprio; serviços não têm equivalente).
   if(window._lancTipoItem!=='servico') _lanc_puxarCategoriaDoProduto(itemId);
@@ -440,7 +509,21 @@ function _lanc_recalcularValor(){
   if(valorEl) valorEl.value = sugerido.toFixed(2);
   // Aviso de estoque só se aplica a produtos — serviços não têm estoque.
   if(avisoEl){
-    if(ficha && ficha.estoqueQtd!=null){
+    if(ficha && ficha.temVariacao){
+      // Catálogo Online (piloto VK Shoes) — Etapa B: aviso é sobre o
+      // TAMANHO escolhido, não sobre o "estoque atual" genérico da ficha
+      // (que é só a soma de todos os tamanhos).
+      const tamanhoSel = document.getElementById('lc_tamanho');
+      const tamanho = tamanhoSel && tamanhoSel.value ? Number(tamanhoSel.value) : null;
+      const variacao = tamanho!=null ? (ficha.variacoes||[]).find(v=>v.tamanho===tamanho) : null;
+      if(variacao){
+        const restante = variacao.estoqueQtd - qtd;
+        const semEstoque = restante<0;
+        avisoEl.innerHTML = `<div class="small-muted" style="margin-top:4px;${semEstoque?'color:var(--alerta,#b45309);':''}">Estoque do tamanho ${tamanho} atual: ${fmtNum(variacao.estoqueQtd, variacao.estoqueQtd%1?2:0)} · após esta venda: ${fmtNum(restante, restante%1?2:0)}${semEstoque?' — vai ficar negativo (sem estoque desse tamanho)':''}</div>`;
+      }else{
+        avisoEl.innerHTML = '';
+      }
+    }else if(ficha && ficha.estoqueQtd!=null){
       const restante = ficha.estoqueQtd - qtd;
       const minimo = ficha.estoqueMinimo ?? ficha.estoqueReporEm;
       const baixo = minimo!=null && restante<=minimo;
@@ -478,6 +561,19 @@ function salvarLancamento(){
     const nomeItem = ficha ? ficha.nome : (servico ? servico.nome : '');
     const quantidade = parseFloat(document.getElementById('lc_quantidade').value) || 0;
     if(quantidade<=0){ showToast('Informe uma quantidade maior que zero.', 'erro'); return; }
+    // Catálogo Online (piloto VK Shoes) — Etapa B: produto com variação de
+    // tamanho passa a EXIGIR o tamanho vendido (sem ele não dá pra saber de
+    // qual tamanho descontar o estoque). Estoque zerado não bloqueia a venda
+    // — só avisa — decisão confirmada com a usuária.
+    let tamanho = null;
+    let avisoEstoqueTamanho = false;
+    if(ficha && ficha.temVariacao){
+      const tamanhoVal = document.getElementById('lc_tamanho').value;
+      if(!tamanhoVal){ showToast('Escolha o tamanho vendido.', 'erro'); return; }
+      tamanho = Number(tamanhoVal);
+      const variacao = (ficha.variacoes||[]).find(v=>v.tamanho===tamanho);
+      if(variacao && (variacao.estoqueQtd - quantidade) < 0) avisoEstoqueTamanho = true;
+    }
     const status = document.getElementById('lc_status').value;
     // O valor final (já com desconto/edição manual considerados) é sempre respeitado —
     // por isso reconstruímos o preço unitário efetivo a partir dele, em vez de aplicar
@@ -488,11 +584,15 @@ function salvarLancamento(){
       taxas, desconto,
       itens: [ehServico
         ? { tipo:'servico', servicoId: itemId, quantidade, precoUnitario: precoUnitarioEfetivo }
-        : { tipo:'produto', fichaId: itemId, quantidade, precoUnitario: precoUnitarioEfetivo }]
+        : { tipo:'produto', fichaId: itemId, quantidade, precoUnitario: precoUnitarioEfetivo, tamanho }]
     });
     Modal.closeCustom();
     App.rerender();
-    showToast(status==='pago' ? 'Entrada registrada' + (ehServico?'.':' e estoque atualizado.') : 'Registrado como fiado (a receber).');
+    if(avisoEstoqueTamanho){
+      showToast(`Registrado — atenção: o tamanho ${tamanho} ficou sem estoque (ou negativo).`, 'erro');
+    }else{
+      showToast(status==='pago' ? 'Entrada registrada' + (ehServico?'.':' e estoque atualizado.') : 'Registrado como fiado (a receber).');
+    }
   }else{
     Store.addEntrada({ data, valor, categoriaId, formaPagamento, clienteId, clienteNome: clienteSelecionado ? clienteSelecionado.nome : '', descricao, taxas, desconto });
     Modal.closeCustom();

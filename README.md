@@ -1301,4 +1301,41 @@ Nada no banco — é só CSS e HTML/JS de tela.
 - **`tests/test-catalogo-online-render.js`** ajustado para os novos seletores (o checkbox de "Visível no catálogo" ganhou um id fixo, `fi_visivelCatalogo_<id>`, em vez de ser localizado pelo texto do label, que mudou) — todos os 18 checks continuam passando, incluindo os que confirmam presença das seções e o comportamento de ligar/desligar visibilidade, editar tamanho e gerenciar fotos.
 - **Verificação visual**: captura de tela do bloco novo com dados de exemplo (tamanhos com estoque zerado destacados em laranja, 3 fotos com selo de capa) confirmando o layout esperado antes da entrega.
 - **Regressão completa**: os 47 arquivos de teste da suíte passam, checado também em cópia limpa do projeto.
-- **Regressão completa**: os 46 arquivos de teste da suíte passam, checado também em cópia limpa do projeto.
+
+## 45. Catálogo Online — correção: fotos "subiam" sem erro mas não apareciam (faltava permissão de envio no Storage)
+
+Depois de ver a parte 32, a usuária tentou cadastrar fotos de verdade e recebeu o erro "Não foi possível enviar a foto (Bucket not found)". Depois de criar o bucket `produtos-fotos` manualmente (passo já documentado na parte 31), o erro sumiu da tela — mas as fotos enviadas apareciam quebradas, e checando o bucket pelo Supabase Dashboard, ele continuava vazio, mesmo depois de "enviar" uma foto pela tela.
+
+**Causa raiz.** Marcar um bucket como "Public" no Supabase controla só a LEITURA — o link de uma foto já enviada fica acessível pra qualquer pessoa, sem precisar estar logada. O ENVIO (upload) de um arquivo pro bucket é controlado à parte, por uma política de segurança (Row Level Security) na tabela interna `storage.objects` — e criar um bucket pelo Dashboard não cria nenhuma política automaticamente. Sem nenhuma política lá (o print do bucket mostrava "Policies: 0"), o Supabase não deixa ninguém enviar nada. Esse passo não tinha sido incluído no `sql/025` original porque não é um comportamento óbvio — só apareceu na prática, testando com a usuária.
+
+**O que mudou.** Novo arquivo `sql/026_catalogo_online_storage_policies.sql`, com 4 políticas de segurança no `storage.objects`, seguindo a mesma lógica do resto do sistema: um usuário logado só pode enviar, ver, atualizar ou apagar fotos dentro da pastinha da PRÓPRIA empresa dele (o caminho de cada foto sempre começa com o id da empresa, verificado com a função `storage.foldername(name)`). Nenhum código de tela ou de `Store` mudou — é só uma política de acesso que faltava no banco.
+
+### 45.1 O que rodar
+
+**`sql/026_catalogo_online_storage_policies.sql`** no SQL Editor do Supabase (precisa já ter rodado o `sql/025` antes, que cria o bucket e as tabelas). Seguro rodar mais de uma vez.
+
+Depois de rodar, as 2 fotos que ficaram "quebradas" na tela (de tentativas anteriores, que nunca chegaram a salvar de verdade no Storage) podem ser apagadas pelo 🗑️ na tela do produto e reenviadas — agora devem aparecer normalmente.
+
+### 45.2 Testes realizados
+
+Correção só de banco (política de acesso do Storage) — não há como simular Row Level Security do Storage nos testes automatizados existentes (eles usam um Supabase falso, sem esse tipo de regra). Validação feita em conjunto com a usuária, direto no ambiente de produção dela: erro "Bucket not found" reproduzido, causa raiz confirmada checando o bucket vazio no Dashboard e o "Policies: 0", e a política nova redigida a partir disso. **Confirmado pela usuária em produção: o envio de fotos passou a funcionar normalmente depois de criadas as 4 políticas (a criação pelo SQL Editor esbarrou num erro de permissão à parte — "must be owner of table objects" — resolvido criando as mesmas políticas pela tela Storage → Policies do Supabase Dashboard, que não tem essa restrição).**
+
+## 46. Catálogo Online — Etapa B: Vendas passa a exigir o tamanho vendido
+
+Continuação combinada com a usuária depois da Etapa A (cadastro) e do ajuste visual: produtos com variação de tamanho (como o tênis da VK Shoes) agora exigem escolher o tamanho na hora de registrar uma venda — sem isso, o sistema não saberia de qual tamanho descontar o estoque.
+
+**O que mudou.** No formulário único "Nova entrada" (o mesmo usado pra registrar toda venda), escolher um produto com variação de tamanho faz aparecer um campo obrigatório "Tamanho vendido", com uma opção pra cada tamanho cadastrado — mostrando o estoque de cada um (ou "esgotado" quando zerado). Tentar salvar sem escolher o tamanho é bloqueado com um aviso. O estoque descontado é sempre o do tamanho específico escolhido — o "estoque atual" que aparece na ficha do produto (a soma de todos os tamanhos) é só recalculado automaticamente depois, nunca editado direto.
+
+**Decisão confirmada com a usuária: vender um tamanho esgotado NÃO é bloqueado.** Se o tamanho escolhido já está com estoque zero (ou vai ficar negativo depois da venda), o sistema avisa mas deixa registrar a venda mesmo assim — o estoque desse tamanho fica negativo, sinalizando visualmente que aquele tamanho precisa de reposição, sem travar uma venda que já aconteceu de verdade (ex: numa loja física, o produto pode ter sido vendido antes do estoque no sistema ser atualizado).
+
+Excluir uma venda de um produto com tamanho devolve o estoque certinho pro tamanho de onde saiu (nunca para o total genérico do produto).
+
+### 46.1 O que rodar
+
+**`sql/027_catalogo_online_venda_exige_tamanho.sql`** no SQL Editor do Supabase — adiciona uma coluna opcional "tamanho" em `vendas_itens` (pra guardar qual tamanho foi vendido) e em `movimentos_estoque` (pra manter o histórico de estoque rastreável por tamanho). Seguro rodar mais de uma vez. Precisa já ter rodado o `sql/025` antes.
+
+### 46.2 Testes realizados
+
+- **`tests/test-store-mock.js`**: novo bloco de testes reaproveitando o produto "tênis" já usado nos testes da Etapa A — confirma que vender um tamanho desconta só aquele tamanho (sem afetar os outros), que o estoque total do produto é recalculado corretamente, que o tamanho vendido é persistido no banco falso (`vendas_itens` e `movimentos_estoque`), que vender um tamanho já esgotado não é bloqueado (fica negativo), que uma venda sem tamanho informado (chamada direta, sem passar pela tela) não altera nenhum estoque por segurança, e que excluir uma venda devolve o estoque certinho pro tamanho de origem.
+- **Novo `tests/test-catalogo-online-venda-tamanho-render.js`** (smoke test de tela, navegador real): cobre o fluxo completo pela UI — produto sem variação não mostra o campo de tamanho; produto com variação mostra o campo com as opções certas (estoque de cada tamanho, ou "esgotado"); salvar sem escolher o tamanho é bloqueado; vender um tamanho com estoque desconta só ele; vender um tamanho esgotado é permitido, com aviso. Um bug foi pego e corrigido durante a escrita deste teste: o seletor de tamanho não tinha uma opção vazia inicial, então o navegador selecionava o primeiro tamanho (33) sozinho — e a validação de "campo obrigatório" nunca disparava, porque o campo nunca ficava vazio de verdade. Corrigido adicionando um placeholder "Escolha o tamanho..." como primeira opção.
+- **Regressão completa**: os 48 arquivos de teste da suíte passam, checado também em cópia limpa do projeto.
