@@ -106,7 +106,13 @@ const MOCK_DATA = [
   // Fase 4, parte 37: além do filtro por categoria, agora também tem um filtro
   // por tamanho (só entram tamanhos com pelo menos 1 produto disponível — no
   // mock, 38 e 39; o 40 está esgotado e por isso não teria utilidade no filtro).
-  check('Mostra os filtros de tamanho (Todos os tamanhos + 38 + 39, sem o 40 esgotado)', await page.evaluate(() => document.querySelectorAll('#catFiltrosTamanho .cat-filtro-pill').length === 3 && !!document.getElementById('cat-filtro-tam-38') && !!document.getElementById('cat-filtro-tam-39') && !document.getElementById('cat-filtro-tam-40')));
+  // Ajuste pós-entrega: o filtro por tamanho virou uma lista suspensa
+  // (pedido da usuária) — deixou de ser uma fileira de "pills" que
+  // quebrava linha com muitos tamanhos.
+  check('Mostra o filtro de tamanho como lista suspensa (Todos os tamanhos + 38 + 39, sem o 40 esgotado)', await page.evaluate(() => {
+    const opcoes = [...document.querySelectorAll('#catFiltrosTamanho select option')].map(o=>o.value);
+    return JSON.stringify(opcoes) === JSON.stringify(['','38','39']);
+  }));
 
   const textoBolsa = await page.locator('#cat-produto-prod-bolsa').innerText();
   check('Produto sem variação disponível mostra o preço formatado', /R\$\s*89,90/.test(textoBolsa));
@@ -174,11 +180,11 @@ const MOCK_DATA = [
   await page.waitForTimeout(100);
   check('Voltar pra "Todos" mostra os 3 produtos de novo', await page.evaluate(() => document.querySelectorAll('.cat-card').length === 3));
 
-  /* ============ Filtro por tamanho (Fase 4, parte 37) ============ */
-  await page.click('#cat-filtro-tam-38');
+  /* ============ Filtro por tamanho, agora em lista suspensa (Fase 4, parte 37) ============ */
+  await page.selectOption('#catSelectTamanho', '38');
   await page.waitForTimeout(100);
   check('Filtrar por tamanho 38 mostra só o tênis (único produto com esse tamanho)', await page.evaluate(() => document.querySelectorAll('.cat-card').length === 1 && !!document.getElementById('cat-produto-prod-tenis')));
-  await page.click('#catFiltrosTamanho .cat-filtro-pill:has-text("Todos os tamanhos")');
+  await page.selectOption('#catSelectTamanho', '');
   await page.waitForTimeout(100);
   check('Voltar pra "Todos os tamanhos" mostra os 3 produtos de novo', await page.evaluate(() => document.querySelectorAll('.cat-card').length === 3));
   check('Categoria e tamanho se combinam (AND): "Calçados" + tamanho 38 ainda mostra o tênis', await page.evaluate(async () => {

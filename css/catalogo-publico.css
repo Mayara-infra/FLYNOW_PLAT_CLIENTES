@@ -50,12 +50,27 @@ button{font-family:inherit;cursor:pointer;}
 .cat-marca{color:rgba(255,255,255,.75);font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;margin-bottom:4px;}
 .cat-header h1{color:#fff;font-size:22px;}
 
-.cat-root{max-width:1080px;margin:-16px auto 0;padding:0 14px;}
+/* margin-top era negativo (-16px) até a Fase 4/parte 37 — dava um efeito
+   sutil de "sobrepor" o cabeçalho, inofensivo enquanto .cat-header não
+   tinha position:relative. Depois que o cabeçalho ganhou a camada
+   decorativa de fundo (.cat-header-bg, position:absolute) e passou a ser
+   position:relative, ele virou um elemento "posicionado" — que o navegador
+   sempre desenha por CIMA de irmãos não-posicionados, mesmo vindo depois
+   no HTML. Com isso, aquele -16px passou a esconder de verdade o topo dos
+   filtros por baixo do cabeçalho (bug reportado pela usuária). Corrigido
+   trocando por um respiro positivo, sem nenhuma sobreposição. */
+.cat-root{max-width:1080px;margin:18px auto 0;padding:0 14px;}
 .cat-msg{text-align:center;color:var(--cat-texto-fraco);padding:40px 16px;font-size:14.5px;}
 .cat-msg-erro{background:#fff;border-radius:var(--cat-raio);box-shadow:var(--cat-sombra);margin-top:10px;}
 
 .cat-filtros{display:flex;gap:8px;overflow-x:auto;padding:14px 2px;-webkit-overflow-scrolling:touch;}
-.cat-filtros.cat-filtros-tamanho{padding-top:0;}
+/* Filtro por tamanho em lista suspensa (pedido da usuária, ajuste pós-
+   entrega da Fase 4/parte 37 — a fileira de "pills" quebrava linha e
+   ficava apertada quando havia muitos tamanhos cadastrados). */
+.cat-filtro-select-wrap{display:flex;align-items:center;gap:10px;padding:10px 2px 4px;}
+.cat-filtro-select-wrap label{font-size:12.5px;font-weight:700;color:var(--cat-texto-suave);white-space:nowrap;}
+.cat-filtro-select-wrap select{flex:none;min-width:160px;background:#fff;border:1.5px solid var(--cat-borda);border-radius:10px;padding:8px 12px;font-size:13.5px;font-weight:600;color:var(--cat-texto);cursor:pointer;}
+.cat-filtro-select-wrap select:focus{outline:2px solid var(--cat-acento-500);outline-offset:1px;}
 .cat-filtro-pill{flex:none;background:#fff;border:1.5px solid var(--cat-borda);border-radius:20px;padding:7px 15px;font-size:13px;font-weight:600;color:var(--cat-texto-suave);white-space:nowrap;transition:.15s;}
 .cat-filtro-pill.ativo{background:var(--cat-azul-900);border-color:var(--cat-azul-900);color:#fff;}
 

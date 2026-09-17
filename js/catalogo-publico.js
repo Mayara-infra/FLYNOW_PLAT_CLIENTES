@@ -133,10 +133,19 @@ function renderCatalogoRaiz(){
       ${categorias.map(c=>`<button class="cat-filtro-pill ${_catFiltroCategoria===c?'ativo':''}" onclick="_catFiltrarCategoria('${escapeHtml(c).replace(/'/g,"\\'")}')">${escapeHtml(c)}</button>`).join('')}
     </div>` : '';
 
+  // Fase 4, parte 37 (ajuste pós-entrega): a usuária pediu pra virar uma
+  // lista suspensa — com a fileira de "pills" antiga, muitos tamanhos
+  // quebravam em 2 linhas e ficavam feios/apertados (e, combinado com o
+  // bug do cabeçalho corrigido acima, ficavam parcialmente escondidos).
+  // Um <select> não quebra linha nunca, seja qual for a quantidade de
+  // tamanhos cadastrados.
   const filtroTamanhoHtml = tamanhos.length>1 ? `
-    <div class="cat-filtros cat-filtros-tamanho" id="catFiltrosTamanho">
-      <button class="cat-filtro-pill ${_catFiltroTamanho===null?'ativo':''}" onclick="_catFiltrarTamanho(null)">Todos os tamanhos</button>
-      ${tamanhos.map(t=>`<button class="cat-filtro-pill ${_catFiltroTamanho===t?'ativo':''}" id="cat-filtro-tam-${t}" onclick="_catFiltrarTamanho(${t})">Tam. ${t}</button>`).join('')}
+    <div class="cat-filtro-select-wrap" id="catFiltrosTamanho">
+      <label for="catSelectTamanho">Tamanho</label>
+      <select id="catSelectTamanho" onchange="_catFiltrarTamanho(this.value===''?null:Number(this.value))">
+        <option value="" ${_catFiltroTamanho===null?'selected':''}>Todos os tamanhos</option>
+        ${tamanhos.map(t=>`<option value="${t}" ${_catFiltroTamanho===t?'selected':''}>Tam. ${t}</option>`).join('')}
+      </select>
     </div>` : '';
 
   root.innerHTML = `
