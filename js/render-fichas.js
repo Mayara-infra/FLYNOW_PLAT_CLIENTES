@@ -312,11 +312,6 @@ function renderFichaDetalhe(root, id){
   const state = Store.get();
   const insumosPorId = Object.fromEntries(state.insumos.map(i=>[i.id,i]));
   const custo = Calc.calcularCustoFicha(ficha, insumosPorId);
-  // Catálogo Online (piloto VK Shoes) — fichas antigas (ou fixtures de teste
-  // montadas direto em Store._state, sem passar por addFicha/_carregarDoSupabase)
-  // podem não ter esses 2 arrays ainda; nunca quebra a tela por isso.
-  const variacoesFicha = ficha.variacoes || [];
-  const fotosFicha = ficha.fotos || [];
 
   root.innerHTML = `
     <div class="link-back" onclick="App.navigate('fichas')">← Voltar para fichas técnicas</div>
@@ -411,66 +406,9 @@ function renderFichaDetalhe(root, id){
         return `<div class="note-box ${vencPerto?'warn':''}" style="margin-top:8px;"><span class="icon">${vencPerto?'⏰':'ℹ️'}</span><span>Vencimento cadastrado: ${fmtData(ficha.dataVencimento+'T00:00:00')}${vencPerto?` — ${diasVenc<0?`vencido há ${Math.abs(diasVenc)} dia(s)`:(diasVenc===0?'vence hoje':`vence em ${diasVenc} dia(s)`)}`:''}.</span></div>`;
       })()}
 
-      <div class="catalogo-box">
-        <div class="catalogo-box-header">
-          <div class="catalogo-box-title">
-            <span class="icon">🛍️</span>
-            <h2>Catálogo Online</h2>
-            <span class="badge-piloto">Piloto VK Shoes</span>
-          </div>
-          <label class="catalogo-toggle-visivel">
-            <input type="checkbox" id="fi_visivelCatalogo_${ficha.id}" style="margin:0;" ${ficha.visivelCatalogo?'checked':''} onchange="Store.updateFicha('${ficha.id}',{visivelCatalogo:this.checked});App.rerender();showToast('Salvo.');">
-            <span>${ficha.visivelCatalogo?'✅ Visível no catálogo':'🚫 Fora do catálogo'}</span>
-          </label>
-        </div>
-        <div class="catalogo-box-body">
-
-          ${ficha.temVariacao ? `
-          <div class="catalogo-subsecao">
-            <div class="catalogo-subsecao-titulo">📏 Estoque por tamanho</div>
-            <p class="catalogo-subsecao-desc">O "Estoque atual" da ficha é sempre a soma dos tamanhos aqui embaixo — é ele que vai alimentar a vitrine (disponível/esgotado por tamanho).</p>
-            <div class="tamanho-grid">
-              ${variacoesFicha.slice().sort((a,b)=>a.tamanho-b.tamanho).map(v=>`
-                <div class="tamanho-chip ${v.estoqueQtd<=0?'sem-estoque':''}">
-                  <span class="tam-num">Tam. ${v.tamanho}</span>
-                  <input type="number" min="0" step="1" value="${v.estoqueQtd}" onchange="salvarEstoqueVariacao('${ficha.id}',${v.tamanho},this.value)">
-                </div>
-              `).join('')}
-            </div>
-          </div>
-          ` : ''}
-
-          <div class="catalogo-subsecao">
-            <div class="catalogo-subsecao-titulo">🖼️ Fotos do produto</div>
-            <p class="catalogo-subsecao-desc">A primeira foto adicionada vira a capa automaticamente; escolha outra a qualquer momento com a ⭐.</p>
-            ${fotosFicha.length===0 ? `
-            <div class="foto-vazia"><span class="icon">🖼️</span>Nenhuma foto adicionada ainda.</div>
-            ` : `
-            <div class="fotos-grid">
-              ${fotosFicha.slice().sort((a,b)=>a.ordem-b.ordem).map(f=>`
-                <div class="foto-thumb ${f.capa?'capa':''}">
-                  <img src="${escapeHtml(f.url)}" alt="Foto do produto">
-                  ${f.capa
-                    ? `<span class="capa-badge">Capa</span>`
-                    : `<button class="foto-btn" title="Definir como capa" style="top:3px;left:3px;" onclick="Store.definirFotoCapa('${ficha.id}','${f.id}');App.rerender();">⭐</button>`}
-                  <button class="foto-btn" title="Remover foto" style="top:3px;right:3px;" onclick="removerFotoProduto('${ficha.id}','${f.id}')">🗑️</button>
-                </div>
-              `).join('')}
-            </div>
-            `}
-            <div class="field" style="max-width:320px;margin:0;">
-              <input type="file" id="fi_uploadFoto_${ficha.id}" accept="image/*" onchange="subirFotoProduto('${ficha.id}')">
-              <span class="help">JPG ou PNG. Requer o bucket "produtos-fotos" configurado no Supabase (ver sql/025).</span>
-            </div>
-          </div>
-
-          <div class="catalogo-subsecao">
-            <div class="catalogo-subsecao-titulo">📝 Descrição para o catálogo</div>
-            <p class="catalogo-subsecao-desc">Pode ser diferente de qualquer descrição interna — este texto é o que o cliente final vê na vitrine.</p>
-            <textarea id="fi_descCatalogo_${ficha.id}" rows="3" placeholder="Texto que o cliente final vê na vitrine..." onchange="Store.updateFicha('${ficha.id}',{descricaoCatalogo:this.value});showToast('Salvo.');">${escapeHtml(ficha.descricaoCatalogo||'')}</textarea>
-          </div>
-
-        </div>
+      <div class="note-box info" style="margin-top:20px;">
+        <span class="icon">🛍️</span>
+        <span>O catálogo online deste produto (fotos, tamanhos/estoque, visibilidade e descrição pro cliente final) agora é editado numa tela própria — <a onclick="App.navigate('catalogo','${ficha.id}')" style="cursor:pointer;font-weight:600;">abrir no Catálogo</a>.</span>
       </div>
 
       <hr class="divider">
@@ -482,35 +420,10 @@ function renderFichaDetalhe(root, id){
   `;
 }
 
-/** Catálogo Online (piloto VK Shoes) — salva o estoque de um tamanho específico (33 a 44) e atualiza a tela. */
-function salvarEstoqueVariacao(fichaId, tamanho, valor){
-  const qtd = valor==='' ? 0 : parseFloat(valor);
-  const r = Store.updateEstoqueVariacao(fichaId, tamanho, qtd<0?0:qtd);
-  if(r && r.erro){ showToast(r.erro, 'erro'); return; }
-  App.rerender();
-  App.navigate('fichas', fichaId);
-}
-
-/** Catálogo Online (piloto VK Shoes) — envia a foto escolhida para o Storage (bucket "produtos-fotos") e registra no produto. */
-async function subirFotoProduto(fichaId){
-  const input = document.getElementById('fi_uploadFoto_'+fichaId);
-  const file = input && input.files && input.files[0];
-  if(!file) return;
-  const r = await Store.uploadFotoProduto(fichaId, file);
-  if(r && r.erro){ showToast(r.erro, 'erro'); return; }
-  App.rerender();
-  App.navigate('fichas', fichaId);
-  showToast('Foto adicionada.');
-}
-
-/** Catálogo Online (piloto VK Shoes) — remove uma foto do produto (do cadastro e do Storage). */
-function removerFotoProduto(fichaId, fotoId){
-  if(!confirmar('Remover esta foto do produto?')) return;
-  const r = Store.removeFotoProduto(fichaId, fotoId);
-  if(r && r.erro){ showToast(r.erro, 'erro'); return; }
-  App.rerender();
-  App.navigate('fichas', fichaId);
-}
+// Catálogo Online (piloto VK Shoes) — salvarEstoqueVariacao/subirFotoProduto/
+// removerFotoProduto foram movidas para js/render-catalogo.js (Fase 4, parte
+// 37, renomeadas com sufixo "Catalogo") junto com a tela que hoje edita isso
+// (Cadastros → Catálogo), que deixou de viver dentro de Fichas Técnicas.
 
 /**
  * Modal de confirmação para transformar uma ficha técnica (produto) num

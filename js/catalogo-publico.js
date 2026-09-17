@@ -14,9 +14,12 @@
    WhatsApp da loja.
    ===================================================================== */
 
-let CATALOGO = { slug: null, empresaNome: '', whatsapp: '', produtos: [] };
+let CATALOGO = { slug: null, empresaNome: '', whatsapp: '', logoUrl: null, corPrimaria: null, corSecundaria: null, produtos: [] };
 let _catFiltroCategoria = null;
+let _catFiltroTamanho = null;
 let _catSelecaoTamanho = {}; // { [fichaId]: tamanho escolhido no card, antes de adicionar ao carrinho }
+let _catDetalheAberto = null; // fichaId do produto com o modal de detalhes aberto agora (ou null)
+let _catFotoAtivaIndex = 0; // índice da foto em destaque na galeria do modal de detalhes
 let carrinho = []; // [{ chave, fichaId, nome, preco, tamanho, qtd, fotoUrl }]
 
 function catToast(msg){
@@ -78,6 +81,9 @@ async function iniciarCatalogo(){
   CATALOGO.slug = slug;
   CATALOGO.empresaNome = data[0].empresa_nome || '';
   CATALOGO.whatsapp = (data[0].whatsapp || '').replace(/\D+/g,'');
+  CATALOGO.logoUrl = data[0].logo_url || null;
+  CATALOGO.corPrimaria = data[0].cor_primaria || null;
+  CATALOGO.corSecundaria = data[0].cor_secundaria || null;
   CATALOGO.produtos = data.map(p=>({
     id: p.produto_id,
     nome: p.produto_nome,
@@ -92,42 +98,105 @@ async function iniciarCatalogo(){
 
   document.title = `${CATALOGO.empresaNome} — Catálogo Online`;
   document.getElementById('catEmpresaNome').textContent = CATALOGO.empresaNome;
+  _catAplicarBranding();
 
   renderCatalogoRaiz();
+}
+
+/** Aplica a logo e as cores personalizadas da empresa (Fase 4, parte 37) — se
+ * ela não configurou nada em Configurações, fica tudo no padrão visual da
+ * FLYNOW definido em css/catalogo-publico.css. */
+function _catAplicarBranding(){
+  const logo = document.getElementById('catLogo');
+  if(CATALOGO.logoUrl){
+    logo.src = CATALOGO.logoUrl;
+    logo.style.display = '';
+  }
+  const raiz = document.documentElement;
+  if(CATALOGO.corPrimaria) raiz.style.setProperty('--cat-azul-900', CATALOGO.corPrimaria);
+  if(CATALOGO.corSecundaria){
+    raiz.style.setProperty('--cat-acento-600', CATALOGO.corSecundaria);
+    raiz.style.setProperty('--cat-acento-500', CATALOGO.corSecundaria);
+  }
 }
 
 function renderCatalogoRaiz(){
   const root = document.getElementById('catRoot');
   const categorias = [...new Set(CATALOGO.produtos.map(p=>p.categoria))];
+  // Tamanhos com pelo menos um produto disponível naquele tamanho — só esses
+  // entram no filtro (filtrar por um tamanho 100% esgotado não ajudaria ninguém).
+  const tamanhos = [...new Set(CATALOGO.produtos.flatMap(p=>(p.tamanhos||[]).filter(t=>t.disponivel).map(t=>t.tamanho)))].sort((a,b)=>a-b);
 
-  const filtrosHtml = categorias.length>1 ? `
-    <div class="cat-filtros" id="catFiltros">
-      <button class="cat-filtro-pill ${_catFiltroCategoria===null?'ativo':''}" onclick="_catFiltrar(null)">Todos</button>
-      ${categorias.map(c=>`<button class="cat-filtro-pill ${_catFiltroCategoria===c?'ativo':''}" onclick="_catFiltrar('${escapeHtml(c).replace(/'/g,"\\'")}')">${escapeHtml(c)}</button>`).join('')}
+  const filtroCategoriaHtml = categorias.length>1 ? `
+    <div class="cat-filtros" id="catFiltrosCategoria">
+      <button class="cat-filtro-pill ${_catFiltroCategoria===null?'ativo':''}" onclick="_catFiltrarCategoria(null)">Todos</button>
+      ${categorias.map(c=>`<button class="cat-filtro-pill ${_catFiltroCategoria===c?'ativo':''}" onclick="_catFiltrarCategoria('${escapeHtml(c).replace(/'/g,"\\'")}')">${escapeHtml(c)}</button>`).join('')}
+    </div>` : '';
+
+  const filtroTamanhoHtml = tamanhos.length>1 ? `
+    <div class="cat-filtros cat-filtros-tamanho" id="catFiltrosTamanho">
+      <button class="cat-filtro-pill ${_catFiltroTamanho===null?'ativo':''}" onclick="_catFiltrarTamanho(null)">Todos os tamanhos</button>
+      ${tamanhos.map(t=>`<button class="cat-filtro-pill ${_catFiltroTamanho===t?'ativo':''}" id="cat-filtro-tam-${t}" onclick="_catFiltrarTamanho(${t})">Tam. ${t}</button>`).join('')}
     </div>` : '';
 
   root.innerHTML = `
-    ${filtrosHtml}
+    ${filtroCategoriaHtml}
+    ${filtroTamanhoHtml}
     <div class="cat-grid" id="catGrid"></div>
   `;
   renderGrid();
 }
 
-function _catFiltrar(categoria){
+function _catFiltrarCategoria(categoria){
   _catFiltroCategoria = categoria;
+  renderCatalogoRaiz();
+}
+
+function _catFiltrarTamanho(tamanho){
+  _catFiltroTamanho = tamanho;
   renderCatalogoRaiz();
 }
 
 function renderGrid(){
   const grid = document.getElementById('catGrid');
-  const lista = _catFiltroCategoria ? CATALOGO.produtos.filter(p=>p.categoria===_catFiltroCategoria) : CATALOGO.produtos;
+  let lista = CATALOGO.produtos;
+  if(_catFiltroCategoria) lista = lista.filter(p=>p.categoria===_catFiltroCategoria);
+  if(_catFiltroTamanho!=null) lista = lista.filter(p=>p.temVariacao && (p.tamanhos||[]).some(t=>t.tamanho===_catFiltroTamanho && t.disponivel));
 
   if(lista.length===0){
-    grid.innerHTML = `<p class="cat-msg">Nenhum produto nesta categoria no momento.</p>`;
+    grid.innerHTML = `<p class="cat-msg">Nenhum produto encontrado com esse filtro.</p>`;
     return;
   }
 
   grid.innerHTML = lista.map(p=>_catCardHtml(p)).join('');
+}
+
+/** Chips de tamanho reaproveitados no card E no modal de detalhes — só muda o prefixo do id (pra não colidir quando os dois estão na tela ao mesmo tempo). */
+function _catTamanhosHtml(p, prefixoId){
+  const selecionado = _catSelecaoTamanho[p.id];
+  const temAlgumDisponivel = (p.tamanhos||[]).some(t=>t.disponivel);
+  return `
+    <div class="cat-tamanhos" data-ficha="${p.id}">
+      ${(p.tamanhos||[]).map(t=>`
+        <button type="button"
+          class="cat-tamanho-chip ${t.disponivel?'':'esgotado'} ${selecionado===t.tamanho?'selecionado':''}"
+          ${t.disponivel?'':'disabled'}
+          onclick="event.stopPropagation();_catSelecionarTamanho('${p.id}', ${t.tamanho})"
+          id="${prefixoId}-${p.id}-${t.tamanho}">${t.tamanho}</button>
+      `).join('')}
+    </div>
+    ${!temAlgumDisponivel ? '<p class="cat-esgotado-msg">Esgotado em todos os tamanhos</p>' : ''}
+  `;
+}
+
+function _catBotaoAddHtml(p, idPrefixo){
+  if(p.temVariacao){
+    const selecionado = _catSelecaoTamanho[p.id];
+    const temAlgumDisponivel = (p.tamanhos||[]).some(t=>t.disponivel);
+    const podeAdicionar = selecionado!=null;
+    return `<button type="button" class="cat-btn-add" id="${idPrefixo}-${p.id}" ${podeAdicionar?'':'disabled'} onclick="event.stopPropagation();adicionarAoCarrinho('${p.id}')">${temAlgumDisponivel ? 'Adicionar ao carrinho' : 'Esgotado'}</button>`;
+  }
+  return `<button type="button" class="cat-btn-add" id="${idPrefixo}-${p.id}" ${p.disponivel?'':'disabled'} onclick="event.stopPropagation();adicionarAoCarrinho('${p.id}')">${p.disponivel ? 'Adicionar ao carrinho' : 'Esgotado'}</button>`;
 }
 
 function _catCardHtml(p){
@@ -136,32 +205,15 @@ function _catCardHtml(p){
     ? `<img src="${escapeHtml(foto)}" alt="${escapeHtml(p.nome)}" class="cat-card-foto" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'cat-card-foto cat-card-foto-vazia',textContent:'📦'}))">`
     : `<div class="cat-card-foto cat-card-foto-vazia">📦</div>`;
 
-  let disponibilidadeHtml, botaoHtml;
+  const disponibilidadeHtml = p.temVariacao ? _catTamanhosHtml(p, 'cat-tamanho') : (p.disponivel ? '' : `<p class="cat-esgotado-msg">Esgotado</p>`);
+  const botaoHtml = _catBotaoAddHtml(p, 'cat-add');
 
-  if(p.temVariacao){
-    const selecionado = _catSelecaoTamanho[p.id];
-    const temAlgumDisponivel = (p.tamanhos||[]).some(t=>t.disponivel);
-    disponibilidadeHtml = `
-      <div class="cat-tamanhos" data-ficha="${p.id}">
-        ${(p.tamanhos||[]).map(t=>`
-          <button type="button"
-            class="cat-tamanho-chip ${t.disponivel?'':'esgotado'} ${selecionado===t.tamanho?'selecionado':''}"
-            ${t.disponivel?'':'disabled'}
-            onclick="_catSelecionarTamanho('${p.id}', ${t.tamanho})"
-            id="cat-tamanho-${p.id}-${t.tamanho}">${t.tamanho}</button>
-        `).join('')}
-      </div>
-      ${!temAlgumDisponivel ? '<p class="cat-esgotado-msg">Esgotado em todos os tamanhos</p>' : ''}
-    `;
-    const podeAdicionar = selecionado!=null;
-    botaoHtml = `<button type="button" class="cat-btn-add" id="cat-add-${p.id}" ${podeAdicionar?'':'disabled'} onclick="adicionarAoCarrinho('${p.id}')">${temAlgumDisponivel ? 'Adicionar ao carrinho' : 'Esgotado'}</button>`;
-  }else{
-    disponibilidadeHtml = p.disponivel ? '' : `<p class="cat-esgotado-msg">Esgotado</p>`;
-    botaoHtml = `<button type="button" class="cat-btn-add" id="cat-add-${p.id}" ${p.disponivel?'':'disabled'} onclick="adicionarAoCarrinho('${p.id}')">${p.disponivel ? 'Adicionar ao carrinho' : 'Esgotado'}</button>`;
-  }
-
+  // O card inteiro abre o modal de detalhes (galeria de fotos + descrição
+  // completa) — pedido da usuária ("cada card poder clicar e abrir mais
+  // detalhes"). Os controles de tamanho/adicionar usam stopPropagation
+  // (acima) pra não abrir o modal quando o clique é neles.
   return `
-    <div class="cat-card" id="cat-produto-${p.id}">
+    <div class="cat-card" id="cat-produto-${p.id}" onclick="_catAbrirDetalhe('${p.id}')">
       ${fotoHtml}
       <div class="cat-card-corpo">
         <div class="cat-card-nome">${escapeHtml(p.nome)}</div>
@@ -177,6 +229,57 @@ function _catCardHtml(p){
 function _catSelecionarTamanho(fichaId, tamanho){
   _catSelecaoTamanho[fichaId] = tamanho;
   renderGrid();
+  if(_catDetalheAberto===fichaId) _catRenderDetalheConteudo(fichaId);
+}
+
+/* ---------------- Modal de detalhes do produto (Fase 4, parte 37) ---------------- */
+
+function _catAbrirDetalhe(fichaId){
+  _catDetalheAberto = fichaId;
+  _catFotoAtivaIndex = 0;
+  _catRenderDetalheConteudo(fichaId);
+  document.getElementById('catDetalheOverlay').style.display = 'flex';
+}
+
+function _catFecharDetalhe(){
+  _catDetalheAberto = null;
+  document.getElementById('catDetalheOverlay').style.display = 'none';
+}
+
+function _catTrocarFotoDetalhe(indice){
+  _catFotoAtivaIndex = indice;
+  if(_catDetalheAberto) _catRenderDetalheConteudo(_catDetalheAberto);
+}
+
+function _catRenderDetalheConteudo(fichaId){
+  const p = CATALOGO.produtos.find(pr=>pr.id===fichaId);
+  const conteudo = document.getElementById('catDetalheConteudo');
+  if(!p || !conteudo) return;
+
+  const fotos = p.fotos && p.fotos.length ? p.fotos : [];
+  const fotoAtiva = fotos[_catFotoAtivaIndex] || fotos[0];
+  const fotoPrincipalHtml = fotoAtiva
+    ? `<img src="${escapeHtml(fotoAtiva.url)}" alt="${escapeHtml(p.nome)}" class="cat-detalhe-foto-principal">`
+    : `<div class="cat-detalhe-foto-principal cat-card-foto-vazia">📦</div>`;
+  const miniaturasHtml = fotos.length>1 ? `
+    <div class="cat-detalhe-miniaturas">
+      ${fotos.map((f,i)=>`<img src="${escapeHtml(f.url)}" alt="" class="cat-detalhe-miniatura ${i===_catFotoAtivaIndex?'ativa':''}" onclick="_catTrocarFotoDetalhe(${i})">`).join('')}
+    </div>` : '';
+
+  const disponibilidadeHtml = p.temVariacao ? _catTamanhosHtml(p, 'cat-modal-tamanho') : (p.disponivel ? '' : `<p class="cat-esgotado-msg">Esgotado</p>`);
+  const botaoHtml = _catBotaoAddHtml(p, 'cat-modal-add');
+
+  conteudo.innerHTML = `
+    ${fotoPrincipalHtml}
+    ${miniaturasHtml}
+    <div class="cat-detalhe-info">
+      <div class="cat-detalhe-nome">${escapeHtml(p.nome)}</div>
+      ${p.descricao ? `<p class="cat-detalhe-desc">${escapeHtml(p.descricao)}</p>` : ''}
+      <div class="cat-card-preco">R$ ${fmtNum(p.preco,2)}</div>
+      ${disponibilidadeHtml}
+      ${botaoHtml}
+    </div>
+  `;
 }
 
 function adicionarAoCarrinho(fichaId){

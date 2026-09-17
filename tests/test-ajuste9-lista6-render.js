@@ -87,16 +87,21 @@ const path = require('path');
   const checks = [];
   function check(name, cond){ checks.push({name, ok: !!cond}); }
 
-  /* ============ (6) Menu lateral reorganizado ============ */
+  /* ============ (6) Menu lateral reorganizado ============
+     Fase 4, parte 37 — cada grupo ganhou uma setinha pra recolher/expandir
+     (ver tests/test-sidebar-grupos-colapsaveis.js), então o rótulo de cada
+     grupo agora tem 2 <span> dentro de ".nav-group-label" (o nome + a seta),
+     e os itens do grupo moraram pra dentro de um ".nav-group-items" — daí
+     ler pelo primeiro <span> e olhar dentro desse container, em vez de
+     comparar o texto inteiro do rótulo e andar pelos "irmãos" direto. */
   const menu = await page.evaluate(() => {
-    const grupos = [...document.querySelectorAll('.nav-group-label')].map(g=>g.textContent);
+    const grupos = [...document.querySelectorAll('.nav-group-label')].map(g=>g.querySelector('span').textContent);
     const rotasDoGrupo = (nomeGrupo)=>{
-      const label = [...document.querySelectorAll('.nav-group-label')].find(g=>g.textContent===nomeGrupo);
+      const label = [...document.querySelectorAll('.nav-group-label')].find(g=>g.querySelector('span').textContent===nomeGrupo);
       if(!label) return null;
-      const rotas = [];
-      let el = label.nextElementSibling;
-      while(el && el.classList.contains('nav-item')){ rotas.push(el.dataset.rota); el = el.nextElementSibling; }
-      return rotas;
+      const itens = label.nextElementSibling;
+      if(!itens || !itens.classList.contains('nav-group-items')) return null;
+      return [...itens.querySelectorAll('.nav-item')].map(el=>el.dataset.rota);
     };
     return {
       grupos,
@@ -115,7 +120,9 @@ const path = require('path');
   check('"Precificação" tem Taxas, Fichas Técnicas, Precificação e Simulador (sem Serviços)', JSON.stringify(menu.precificacao)===JSON.stringify(['taxas','fichas','precificacao','simulador']));
   // Pedido da usuária — cadastro de Cartões, usado nas Compras no cartão (ver
   // sql/023), entrou como o 6º item de "Cadastros" (Calc.parcelasCompraCartao).
-  check('"Cadastros" tem Categorias, Custos Fixos, Planejado, Serviços, Clientes e Cartões', JSON.stringify(menu.cadastros)===JSON.stringify(['categorias','custos-fixos','planejado','servicos','clientes','cartoes']));
+  // "catalogo" (Fase 4, parte 37) entrou depois, como 7º item — ver
+  // js/render-catalogo.js.
+  check('"Cadastros" tem Categorias, Custos Fixos, Planejado, Serviços, Clientes, Cartões e Catálogo', JSON.stringify(menu.cadastros)===JSON.stringify(['categorias','custos-fixos','planejado','servicos','clientes','cartoes','catalogo']));
   check('"Configurações" (Gerente) tem Configurações Gerais + Usuários no MESMO grupo', JSON.stringify(menu.configuracoes)===JSON.stringify(['config','usuarios']));
 
   /* ============ (1) Categoria de entrada puxada do cadastro ============ */

@@ -89,7 +89,13 @@ const NAV_GROUPS = [
     {rota:'clientes', label:'Clientes', ic:'🧑‍🤝‍🧑'},
     // Pedido da usuária — cadastro de cartões de crédito, usado ao registrar
     // uma "Compra no cartão" dentro de Planejado x Realizado (ver sql/023).
-    {rota:'cartoes', label:'Cartões', ic:'💳'}
+    {rota:'cartoes', label:'Cartões', ic:'💳'},
+    // Fase 4, parte 37 — a usuária pediu pra tirar o cadastro do Catálogo
+    // Online de dentro de Fichas Técnicas e ter uma tela própria aqui em
+    // Cadastros, que já lista os produtos e deixa editar tudo (fotos,
+    // tamanhos/estoque, visibilidade, descrição) num lugar só — ver
+    // js/render-catalogo.js (renderCatalogo/renderCatalogoProduto).
+    {rota:'catalogo', label:'Catálogo', ic:'🛍️'}
   ]},
   { label: 'Configurações', items: [
     {rota:'config', label:'Configurações Gerais', ic:'⚙️'}
@@ -182,6 +188,7 @@ const TITULOS = {
   'analise':['Análise Gerencial de Produtos','Comparação entre produtos e alertas inteligentes'],
   'relatorios':['Relatórios','Relatório profissional pronto para exportar'],
   'config':['Configurações','Dados da empresa e opções do sistema'],
+  'catalogo':['Catálogo Online','Fotos, tamanhos, estoque e visibilidade dos produtos que aparecem na vitrine pública (piloto VK Shoes)'],
   // Etapa 6.1 — Admin Flynow (área exclusiva da equipe FLYNOW)
   'admin':['Admin Flynow','Painel administrativo exclusivo da equipe FLYNOW'],
   'admin-empresas':['Empresas','Empresas clientes cadastradas no FLYNOW GESTÃO'],
@@ -313,16 +320,45 @@ const App = {
     else if(papel==='company_admin') grupos = baseGroups;
     else if(papel==='company_user') grupos = ATENDENTE_NAV_GROUPS;
     else grupos = NAV_GROUPS;
-    nav.innerHTML = grupos.map(grupo=>`
-      ${grupo.label ? `<div class="nav-group-label">${grupo.label}</div>` : ''}
-      ${grupo.items.map(item=>`
+    const itemHtml = item => `
         <div class="nav-item" data-rota="${item.rota}" onclick="App.navigate('${item.rota}')">
           <span class="ic">${item.ic}</span>
           <span>${item.label}</span>
           ${item.badge ? `<span class="badge-count" id="badgeNav_${item.rota}" style="display:none;"></span>` : ''}
         </div>
-      `).join('')}
-    `).join('');
+      `;
+    // Pedido da usuária (Fase 4, parte 37): cada grupo do menu (label) ganha
+    // uma setinha pra recolher/expandir, pra ficar "mais organizado" — o
+    // estado de cada grupo fica lembrado entre visitas (mesmo padrão já
+    // usado no botão de ocultar o menu inteiro, ver _wireSidebarCollapseToggle),
+    // sempre expandido por padrão na primeira vez. Grupos sem label (ex: o
+    // topo do menu do Atendente) continuam sem cabeçalho nenhum, como já era.
+    nav.innerHTML = grupos.map(grupo=>{
+      if(!grupo.label) return grupo.items.map(itemHtml).join('');
+      const colapsado = this._grupoColapsado(grupo.label);
+      return `
+      <div class="nav-group-label" onclick="App.toggleNavGrupo('${grupo.label}')">
+        <span>${grupo.label}</span>
+        <span class="nav-group-chevron">${colapsado ? '▸' : '▾'}</span>
+      </div>
+      <div class="nav-group-items${colapsado ? ' colapsado' : ''}">
+        ${grupo.items.map(itemHtml).join('')}
+      </div>
+    `;
+    }).join('');
+    document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active', n.dataset.rota===this.rotaAtual));
+  },
+
+  _grupoColapsado(label){
+    try{ return localStorage.getItem('flynow_nav_grupo_colapsado_'+label) === '1'; }
+    catch(e){ return false; }
+  },
+
+  toggleNavGrupo(label){
+    const novoColapsado = !this._grupoColapsado(label);
+    try{ localStorage.setItem('flynow_nav_grupo_colapsado_'+label, novoColapsado ? '1' : '0'); }
+    catch(e){ /* ignora — só não lembra na próxima visita */ }
+    this.montarMenu();
   },
 
   navigate(rota, param){
@@ -386,6 +422,8 @@ const App = {
         case 'analise': renderAnalise(root); break;
         case 'relatorios': renderRelatorios(root, param); break;
         case 'config': renderConfig(root); break;
+        // ---------------- Fase 4, parte 37 — Catálogo Online (tela própria) ----------------
+        case 'catalogo': param ? renderCatalogoProduto(root, param) : renderCatalogo(root); break;
         // ---------------- Etapa 6.2 — Usuários da empresa (Gerente) ----------------
         case 'usuarios': this._entrarAreaGerente(root, ()=>renderUsuarios(root)); break;
         // ---------------- Etapa 6.1 — Admin Flynow ----------------

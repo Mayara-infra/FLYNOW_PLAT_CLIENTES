@@ -7,18 +7,20 @@
 <meta name="description" content="Catálogo online — escolha os produtos e faça seu pedido pelo WhatsApp.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/catalogo-publico.css?v=1">
+<link rel="stylesheet" href="css/catalogo-publico.css?v=2">
 <!-- Página pública, sem login — não carrega o app inteiro (index.html), só o
      necessário: cliente Supabase (leitura pública via view, ver sql/028) e um
      punhado de helpers de formatação já usados no resto do sistema. -->
 <script src="vendor/supabase.umd.js"></script>
-<script src="js/supabase-config.js?v=1"></script>
-<script src="js/utils.js?v=1"></script>
+<script src="js/supabase-config.js?v=2"></script>
+<script src="js/utils.js?v=2"></script>
 </head>
 <body>
 
 <header class="cat-header" id="catHeader">
+  <div class="cat-header-bg" aria-hidden="true"></div>
   <div class="cat-header-inner">
+    <img id="catLogo" class="cat-logo" alt="" style="display:none;">
     <div class="cat-header-txt">
       <div class="cat-marca">Catálogo Online</div>
       <h1 id="catEmpresaNome">Carregando…</h1>
@@ -54,8 +56,16 @@
   </div>
 </div>
 
+<!-- Modal de detalhes do produto (Fase 4, parte 37) -->
+<div id="catDetalheOverlay" class="cat-detalhe-overlay" style="display:none;" onclick="if(event.target===this) _catFecharDetalhe();">
+  <div class="cat-detalhe-painel">
+    <button class="cat-fechar cat-detalhe-fechar" onclick="_catFecharDetalhe()" aria-label="Fechar">✕</button>
+    <div id="catDetalheConteudo"></div>
+  </div>
+</div>
+
 <div id="catToast" class="cat-toast"></div>
 
-<script src="js/catalogo-publico.js?v=1"></script>
+<script src="js/catalogo-publico.js?v=2"></script>
 </body>
 </html>

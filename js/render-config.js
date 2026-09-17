@@ -53,6 +53,38 @@ function renderConfig(root){
           <input type="text" id="cfg_whatsappCatalogo" value="${escapeHtml(state.meta.whatsappCatalogo||'')}" placeholder="Ex: 5585999999999 (DDI + DDD + número)" onchange="_catalogo_salvarWhatsapp(this)">
           <span class="help">Só números, com o 55 do Brasil na frente. É pra este número que o botão "Fazer pedido" da vitrine envia a mensagem.</span>
         </div>
+
+        <div class="field" style="grid-column:1/-1;">
+          <label>Logo da loja <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+            ${state.meta.catalogoLogoUrl
+              ? `<img src="${escapeHtml(state.meta.catalogoLogoUrl)}" class="catalogo-logo-preview" alt="Logo atual">`
+              : `<div class="catalogo-logo-preview" style="display:flex;align-items:center;justify-content:center;font-size:22px;">🖼️</div>`}
+            <input type="file" id="cfg_uploadLogo" accept="image/*" onchange="_catalogo_subirLogo(this)" style="max-width:240px;">
+            ${state.meta.catalogoLogoUrl ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_catalogo_removerLogo()">Remover logo</button>` : ''}
+          </div>
+          <span class="help">JPG ou PNG, de preferência com fundo transparente. Aparece no topo da vitrine pública. Requer o bucket "produtos-fotos" configurado no Supabase (ver sql/025) — o mesmo já usado pelas fotos dos produtos.</span>
+        </div>
+
+        <div class="field">
+          <label>Cor principal da vitrine</label>
+          <div class="catalogo-cor-campo">
+            <input type="color" id="cfg_corPrimaria" value="${state.meta.catalogoCorPrimaria || '#211F33'}" onchange="_catalogo_salvarCor('catalogoCorPrimaria', this.value)">
+            <span class="small-muted">${state.meta.catalogoCorPrimaria ? escapeHtml(state.meta.catalogoCorPrimaria) : 'padrão FLYNOW'}</span>
+            ${state.meta.catalogoCorPrimaria ? `<button type="button" class="btn-icon" title="Usar cor padrão" onclick="_catalogo_resetarCor('catalogoCorPrimaria')">↺</button>` : ''}
+          </div>
+          <span class="help">Cor do fundo do cabeçalho da vitrine.</span>
+        </div>
+        <div class="field">
+          <label>Cor de destaque da vitrine</label>
+          <div class="catalogo-cor-campo">
+            <input type="color" id="cfg_corSecundaria" value="${state.meta.catalogoCorSecundaria || '#6E74B0'}" onchange="_catalogo_salvarCor('catalogoCorSecundaria', this.value)">
+            <span class="small-muted">${state.meta.catalogoCorSecundaria ? escapeHtml(state.meta.catalogoCorSecundaria) : 'padrão FLYNOW'}</span>
+            ${state.meta.catalogoCorSecundaria ? `<button type="button" class="btn-icon" title="Usar cor padrão" onclick="_catalogo_resetarCor('catalogoCorSecundaria')">↺</button>` : ''}
+          </div>
+          <span class="help">Cor dos botões, preços e tamanhos selecionados na vitrine.</span>
+        </div>
+
         ${state.meta.catalogoAtivo && state.meta.catalogoSlug ? `
         <div class="field" style="grid-column:1/-1;">
           <label>Link do catálogo (compartilhe no Instagram, WhatsApp etc.)</label>
@@ -97,7 +129,6 @@ function renderConfig(root){
 
 /* ---------------- Catálogo Online (piloto VK Shoes) — Etapa C/D ---------------- */
 
-/** Monta a URL pública da vitrine a partir do slug — usada só pra exibir/copiar (a página catalogo.html lê o slug direto da URL). */
 /** Monta a URL pública da vitrine a partir do slug — usada só pra exibir/copiar
  * (a página catalogo.html lê o slug direto da URL). Usa location.pathname (nunca
  * location.hash) de propósito: o app usa rotas com "#/..." (ex: "#/config") pra
@@ -145,6 +176,37 @@ async function _catalogo_copiarLink(){
     document.execCommand('copy');
   }
   showToast('Link copiado.');
+}
+
+/** Envia a logo escolhida pra vitrine pública (bucket "produtos-fotos", ver Store.uploadLogoEmpresa). */
+async function _catalogo_subirLogo(input){
+  const file = input.files && input.files[0];
+  if(!file) return;
+  const r = await Store.uploadLogoEmpresa(file);
+  if(r && r.erro){ showToast(r.erro, 'erro'); return; }
+  App.rerender();
+  showToast('Logo enviada.');
+}
+
+function _catalogo_removerLogo(){
+  if(!confirmar('Remover a logo da vitrine?')) return;
+  Store.removerLogoEmpresa();
+  App.rerender();
+  showToast('Logo removida.');
+}
+
+/** Salva a cor escolhida (hex, do <input type="color">) — campo é "catalogoCorPrimaria" ou "catalogoCorSecundaria". */
+function _catalogo_salvarCor(campo, valorHex){
+  Store.updateMeta({[campo]: valorHex});
+  App.rerender();
+  showToast('Salvo.');
+}
+
+/** Volta o campo de cor pro padrão da FLYNOW (grava null — a vitrine então usa o gradiente padrão). */
+function _catalogo_resetarCor(campo){
+  Store.updateMeta({[campo]: null});
+  App.rerender();
+  showToast('Cor padrão restaurada.');
 }
 
 function baixarBackupJSON(){

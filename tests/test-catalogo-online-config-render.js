@@ -23,6 +23,11 @@ const path = require('path');
   await page.waitForTimeout(300);
 
   await page.evaluate(() => {
+    // Além da tabela mockada de sempre, o Storage também é mockado (Fase 4,
+    // parte 37: logo da loja usa o mesmo bucket "produtos-fotos" já usado
+    // pelas fotos de produto) — guarda os arquivos "enviados"/"removidos"
+    // num objeto simples só pra dar pra inspecionar no teste.
+    window.__storageMock = { enviados: [], removidos: [] };
     window._sb = () => ({
       from(){
         const self = {
@@ -34,11 +39,28 @@ const path = require('path');
           then(resolve){ return Promise.resolve(resolve({ data:[], error:null })); }
         };
         return self;
+      },
+      storage: {
+        from(bucket){
+          return {
+            upload(path, file, opts){
+              window.__storageMock.enviados.push({ bucket, path });
+              return Promise.resolve({ data:{ path }, error:null });
+            },
+            getPublicUrl(path){
+              return { data:{ publicUrl: `https://exemplo.supabase.co/storage/v1/object/public/${bucket}/${path}` } };
+            },
+            remove(paths){
+              window.__storageMock.removidos.push(...paths);
+              return Promise.resolve({ data:[], error:null });
+            }
+          };
+        }
       }
     });
 
     Store._state = {
-      meta:{ empresa:'VK Shoes', faturamentoMedioMensal:null, segmentoNegocio:null, saldoInicialCaixa:null, saldoInicialData:null, atualizadoEm:null, catalogoAtivo:false, catalogoSlug:null, whatsappCatalogo:'' },
+      meta:{ empresa:'VK Shoes', faturamentoMedioMensal:null, segmentoNegocio:null, saldoInicialCaixa:null, saldoInicialData:null, atualizadoEm:null, catalogoAtivo:false, catalogoSlug:null, whatsappCatalogo:'', catalogoLogoUrl:null, catalogoLogoStoragePath:null, catalogoCorPrimaria:null, catalogoCorSecundaria:null },
       insumos:[], fichas:[], custosFixos:[], taxas:[], notificacoes:[],
       categorias:[], entradas:[], saidas:[], planejado:[],
       clientes:[], vendas:[], servicos:[], metas:[], reservas:[], contratos:[],
@@ -101,6 +123,44 @@ const path = require('path');
   check('Desativar o catálogo grava catalogoAtivo=false', await page.evaluate(() => Store.get().meta.catalogoAtivo === false));
   check('Desativado, o link público some da tela (mas o slug continua salvo)', !await page.evaluate(() => !!document.getElementById('cfg_linkCatalogo')));
   check('O slug continua salvo mesmo com o catálogo desativado', await page.evaluate(() => Store.get().meta.catalogoSlug === 'vk-shoes'));
+
+  /* ---------- Logo e cores personalizadas da vitrine (Fase 4, parte 37) ---------- */
+  check('Sem logo configurada, mostra o placeholder (🖼️) em vez da <img>', await page.evaluate(() => !document.querySelector('.catalogo-logo-preview[src]')));
+  check('Os campos de cor começam no padrão da FLYNOW (mostrando "padrão FLYNOW", não um hex salvo)', /padrão flynow/i.test(await page.locator('#viewRoot').innerText()));
+
+  await page.setInputFiles('#cfg_uploadLogo', { name: 'logo-vkshoes.png', mimeType: 'image/png', buffer: Buffer.from([0x89,0x50,0x4e,0x47]) });
+  await page.waitForTimeout(200);
+  check('Enviar um arquivo de logo grava o caminho no bucket "produtos-fotos" (mesmo bucket das fotos de produto)', await page.evaluate(() => window.__storageMock.enviados.some(e => e.bucket==='produtos-fotos' && e.path.includes('comp-vkshoes/_logo/'))));
+  check('Depois do upload, o Store fica com a URL pública da logo', await page.evaluate(() => !!Store.get().meta.catalogoLogoUrl && Store.get().meta.catalogoLogoUrl.includes('produtos-fotos')));
+  check('A tela passa a mostrar a <img> da logo (em vez do placeholder)', await page.evaluate(() => !!document.querySelector('.catalogo-logo-preview[src]')));
+  check('Aparece o botão "Remover logo" agora que existe uma', /remover logo/i.test(await page.locator('#viewRoot').innerText()));
+
+  await page.click('button:has-text("Remover logo")');
+  await page.waitForTimeout(150);
+  check('Remover a logo limpa a URL no Store', await page.evaluate(() => Store.get().meta.catalogoLogoUrl === null));
+  check('Remover a logo também apaga o arquivo antigo do Storage', await page.evaluate(() => window.__storageMock.removidos.length === 1 && window.__storageMock.removidos[0].includes('comp-vkshoes/_logo/')));
+  check('Sem logo de novo, o botão "Remover logo" some', !/remover logo/i.test(await page.locator('#viewRoot').innerText()));
+
+  /* ---------- Cores personalizadas ---------- */
+  await page.evaluate(() => { document.getElementById('cfg_corPrimaria').value = '#123456'; document.getElementById('cfg_corPrimaria').dispatchEvent(new Event('change')); });
+  await page.waitForTimeout(150);
+  check('Escolher a cor principal grava o hex no Store', await page.evaluate(() => Store.get().meta.catalogoCorPrimaria === '#123456'));
+  check('A tela mostra o hex escolhido (não mais "padrão FLYNOW") e o botão de restaurar aparece', await page.evaluate(() => {
+    const txt = document.querySelector('#viewRoot').innerText;
+    return txt.includes('#123456') && !!document.querySelector('button[title="Usar cor padrão"]');
+  }));
+
+  await page.evaluate(() => { document.getElementById('cfg_corSecundaria').value = '#abcdef'; document.getElementById('cfg_corSecundaria').dispatchEvent(new Event('change')); });
+  await page.waitForTimeout(150);
+  check('Escolher a cor de destaque grava o hex no Store', await page.evaluate(() => Store.get().meta.catalogoCorSecundaria === '#abcdef'));
+
+  await page.evaluate(() => {
+    const botoes = [...document.querySelectorAll('button[title="Usar cor padrão"]')];
+    botoes[0].click();
+  });
+  await page.waitForTimeout(150);
+  check('Restaurar a cor principal para o padrão grava null no Store (nunca perde a config, só volta ao visual da FLYNOW)', await page.evaluate(() => Store.get().meta.catalogoCorPrimaria === null));
+  check('A cor de destaque continua com o hex escolhido (restaurar uma cor não afeta a outra)', await page.evaluate(() => Store.get().meta.catalogoCorSecundaria === '#abcdef'));
 
   check('Nenhum erro de JS durante todo o teste', pageErrors.length === 0);
 

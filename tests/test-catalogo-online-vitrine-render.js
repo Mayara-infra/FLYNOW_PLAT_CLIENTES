@@ -102,7 +102,11 @@ const MOCK_DATA = [
 
   check('Mostra o nome da empresa no cabeçalho', (await page.locator('#catEmpresaNome').innerText()) === 'VK Shoes');
   check('Mostra os 3 produtos visíveis', await page.evaluate(() => document.querySelectorAll('.cat-card').length === 3));
-  check('Mostra os filtros de categoria (Todos + Acessórios + Calçados)', await page.evaluate(() => document.querySelectorAll('.cat-filtro-pill').length === 3));
+  check('Mostra os filtros de categoria (Todos + Acessórios + Calçados)', await page.evaluate(() => document.querySelectorAll('#catFiltrosCategoria .cat-filtro-pill').length === 3));
+  // Fase 4, parte 37: além do filtro por categoria, agora também tem um filtro
+  // por tamanho (só entram tamanhos com pelo menos 1 produto disponível — no
+  // mock, 38 e 39; o 40 está esgotado e por isso não teria utilidade no filtro).
+  check('Mostra os filtros de tamanho (Todos os tamanhos + 38 + 39, sem o 40 esgotado)', await page.evaluate(() => document.querySelectorAll('#catFiltrosTamanho .cat-filtro-pill').length === 3 && !!document.getElementById('cat-filtro-tam-38') && !!document.getElementById('cat-filtro-tam-39') && !document.getElementById('cat-filtro-tam-40')));
 
   const textoBolsa = await page.locator('#cat-produto-prod-bolsa').innerText();
   check('Produto sem variação disponível mostra o preço formatado', /R\$\s*89,90/.test(textoBolsa));
@@ -163,12 +167,62 @@ const MOCK_DATA = [
   /* ============ Filtro por categoria ============ */
   await page.click('#catCarrinhoOverlay .cat-fechar');
   await page.waitForTimeout(100);
-  await page.click('.cat-filtro-pill:has-text("Calçados")');
+  await page.click('#catFiltrosCategoria .cat-filtro-pill:has-text("Calçados")');
   await page.waitForTimeout(100);
   check('Filtrar por "Calçados" mostra só o tênis', await page.evaluate(() => document.querySelectorAll('.cat-card').length === 1 && !!document.getElementById('cat-produto-prod-tenis')));
-  await page.click('.cat-filtro-pill:has-text("Todos")');
+  await page.click('#catFiltrosCategoria .cat-filtro-pill:has-text("Todos")');
   await page.waitForTimeout(100);
   check('Voltar pra "Todos" mostra os 3 produtos de novo', await page.evaluate(() => document.querySelectorAll('.cat-card').length === 3));
+
+  /* ============ Filtro por tamanho (Fase 4, parte 37) ============ */
+  await page.click('#cat-filtro-tam-38');
+  await page.waitForTimeout(100);
+  check('Filtrar por tamanho 38 mostra só o tênis (único produto com esse tamanho)', await page.evaluate(() => document.querySelectorAll('.cat-card').length === 1 && !!document.getElementById('cat-produto-prod-tenis')));
+  await page.click('#catFiltrosTamanho .cat-filtro-pill:has-text("Todos os tamanhos")');
+  await page.waitForTimeout(100);
+  check('Voltar pra "Todos os tamanhos" mostra os 3 produtos de novo', await page.evaluate(() => document.querySelectorAll('.cat-card').length === 3));
+  check('Categoria e tamanho se combinam (AND): "Calçados" + tamanho 38 ainda mostra o tênis', await page.evaluate(async () => {
+    _catFiltrarCategoria('Calçados');
+    _catFiltrarTamanho(38);
+    return document.querySelectorAll('.cat-card').length === 1 && !!document.getElementById('cat-produto-prod-tenis');
+  }));
+  check('Categoria "Acessórios" + tamanho 38 não mostra nenhum produto (a bolsa não tem tamanho)', await page.evaluate(() => {
+    _catFiltrarCategoria('Acessórios');
+    return document.querySelectorAll('.cat-card').length === 0;
+  }));
+  // Limpa os filtros pra não interferir nas checagens seguintes (logo/cores, modal de detalhes).
+  await page.evaluate(() => { _catFiltrarCategoria(null); _catFiltrarTamanho(null); });
+  await page.waitForTimeout(100);
+
+  /* ============ Logo e cores personalizadas da vitrine (Fase 4, parte 37) ============ */
+  check('Sem logo/cores configuradas, o #catLogo continua escondido', await page.evaluate(() => document.getElementById('catLogo').style.display === 'none'));
+  const corPadraoAntes = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--cat-azul-900').trim());
+  check('Sem cor configurada, usa a cor padrão da FLYNOW no cabeçalho', corPadraoAntes.toLowerCase() === '#211f33');
+
+  await carregarCatalogo('file://' + path.resolve(__dirname, '..', 'catalogo.html') + '?empresa=vk-shoes', MOCK_DATA.map(p => ({
+    ...p, logo_url: 'https://exemplo.com/logo-vkshoes.png', cor_primaria: '#123456', cor_secundaria: '#abcdef'
+  })));
+  check('Com logo configurada, o #catLogo aparece com a URL certa', await page.evaluate(() => {
+    const logo = document.getElementById('catLogo');
+    return logo.style.display !== 'none' && logo.src.includes('logo-vkshoes.png');
+  }));
+  check('Com cor primária configurada, o cabeçalho usa essa cor', (await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--cat-azul-900').trim())).toLowerCase() === '#123456');
+  check('Com cor secundária configurada, os acentos (preço/botões) usam essa cor', (await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--cat-acento-600').trim())).toLowerCase() === '#abcdef');
+
+  /* ============ Modal de detalhes ao clicar no card (Fase 4, parte 37) ============ */
+  check('O modal de detalhes começa escondido', await page.evaluate(() => document.getElementById('catDetalheOverlay').style.display === 'none'));
+  await page.click('#cat-produto-prod-tenis .cat-card-foto');
+  await page.waitForTimeout(100);
+  check('Clicar no card do tênis abre o modal de detalhes', await page.evaluate(() => document.getElementById('catDetalheOverlay').style.display !== 'none'));
+  const textoModal = await page.locator('#catDetalheConteudo').innerText();
+  check('O modal mostra o nome e a descrição completa do produto', /tênis casual/i.test(textoModal) && /confortável/i.test(textoModal));
+  check('O modal também mostra os chips de tamanho, com id de prefixo próprio (não colide com o card)', await page.evaluate(() => !!document.getElementById('cat-modal-tamanho-prod-tenis-38')));
+  await page.click('#cat-modal-tamanho-prod-tenis-39');
+  await page.waitForTimeout(100);
+  check('Escolher um tamanho dentro do modal também marca o chip do card (ficam sincronizados)', await page.evaluate(() => document.getElementById('cat-tamanho-prod-tenis-39').classList.contains('selecionado')));
+  await page.click('#catDetalheOverlay .cat-fechar');
+  await page.waitForTimeout(100);
+  check('Fechar o modal pelo "✕" esconde ele de novo', await page.evaluate(() => document.getElementById('catDetalheOverlay').style.display === 'none'));
 
   check('Nenhum erro de JS durante todo o teste', pageErrors.length === 0);
 

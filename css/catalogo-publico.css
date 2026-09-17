@@ -33,8 +33,20 @@ body{
 h1,h2{font-family:'Poppins',system-ui,sans-serif;font-weight:700;color:var(--cat-azul-900);margin:0;}
 button{font-family:inherit;cursor:pointer;}
 
-.cat-header{background:linear-gradient(120deg,var(--cat-azul-900),var(--cat-acento-600));padding:26px 18px 30px;}
-.cat-header-inner{max-width:1080px;margin:0 auto;}
+.cat-header{position:relative;background:linear-gradient(120deg,var(--cat-azul-900),var(--cat-acento-600));padding:30px 18px 46px;overflow:hidden;}
+/* Camada decorativa "fundo bonito" — círculos suaves atrás do conteúdo do
+   cabeçalho, só visual, não interfere em nada funcional (pedido da usuária:
+   "um fundo bonito"). Some completamente se a empresa não configurar nada —
+   continua sendo a mesma cor de fundo do header. */
+.cat-header-bg{position:absolute;inset:0;pointer-events:none;
+  background:
+    radial-gradient(circle at 85% -10%, rgba(255,255,255,.16) 0%, rgba(255,255,255,0) 45%),
+    radial-gradient(circle at 8% 115%, rgba(255,255,255,.12) 0%, rgba(255,255,255,0) 40%),
+    radial-gradient(circle at 100% 100%, rgba(255,255,255,.08) 0%, rgba(255,255,255,0) 35%);
+}
+.cat-header-inner{position:relative;max-width:1080px;margin:0 auto;display:flex;align-items:center;gap:14px;}
+.cat-logo{width:56px;height:56px;border-radius:14px;object-fit:cover;background:rgba(255,255,255,.9);box-shadow:0 4px 14px rgba(0,0,0,.18);flex:none;}
+.cat-header-txt{min-width:0;}
 .cat-marca{color:rgba(255,255,255,.75);font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;margin-bottom:4px;}
 .cat-header h1{color:#fff;font-size:22px;}
 
@@ -43,12 +55,14 @@ button{font-family:inherit;cursor:pointer;}
 .cat-msg-erro{background:#fff;border-radius:var(--cat-raio);box-shadow:var(--cat-sombra);margin-top:10px;}
 
 .cat-filtros{display:flex;gap:8px;overflow-x:auto;padding:14px 2px;-webkit-overflow-scrolling:touch;}
+.cat-filtros.cat-filtros-tamanho{padding-top:0;}
 .cat-filtro-pill{flex:none;background:#fff;border:1.5px solid var(--cat-borda);border-radius:20px;padding:7px 15px;font-size:13px;font-weight:600;color:var(--cat-texto-suave);white-space:nowrap;transition:.15s;}
 .cat-filtro-pill.ativo{background:var(--cat-azul-900);border-color:var(--cat-azul-900);color:#fff;}
 
 .cat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px;padding:6px 2px 30px;}
 
-.cat-card{background:#fff;border-radius:var(--cat-raio);box-shadow:var(--cat-sombra);overflow:hidden;display:flex;flex-direction:column;}
+.cat-card{background:#fff;border-radius:var(--cat-raio);box-shadow:var(--cat-sombra);overflow:hidden;display:flex;flex-direction:column;cursor:pointer;transition:transform .15s,box-shadow .15s;}
+.cat-card:hover{transform:translateY(-2px);box-shadow:0 10px 26px rgba(33,31,51,0.16);}
 .cat-card-foto{width:100%;aspect-ratio:1/1;object-fit:cover;display:block;background:var(--cat-acento-100);}
 .cat-card-foto-vazia{display:flex;align-items:center;justify-content:center;font-size:38px;color:var(--cat-acento-500);}
 .cat-card-corpo{padding:13px 14px 15px;display:flex;flex-direction:column;gap:6px;flex:1;}
@@ -94,7 +108,22 @@ button{font-family:inherit;cursor:pointer;}
 .cat-toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);background:var(--cat-azul-900);color:#fff;padding:10px 18px;border-radius:24px;font-size:13.5px;font-weight:600;opacity:0;pointer-events:none;transition:.2s;z-index:60;}
 .cat-toast.mostrar{opacity:1;transform:translate(-50%,0);}
 
+/* ---------------- Modal de detalhes do produto (Fase 4, parte 37) ---------------- */
+.cat-detalhe-overlay{position:fixed;inset:0;background:rgba(33,31,51,.5);z-index:55;display:flex;align-items:center;justify-content:center;padding:18px;}
+.cat-detalhe-painel{position:relative;background:#fff;border-radius:18px;max-width:640px;width:100%;max-height:90vh;overflow-y:auto;box-shadow:0 20px 50px rgba(0,0,0,.25);}
+.cat-detalhe-fechar{position:absolute;top:12px;right:12px;z-index:2;background:#fff;border-radius:50%;width:32px;height:32px;box-shadow:0 2px 8px rgba(0,0,0,.18);}
+.cat-detalhe-foto-principal{width:100%;aspect-ratio:1/1;object-fit:cover;display:block;background:var(--cat-acento-100);border-radius:18px 18px 0 0;}
+.cat-detalhe-foto-principal.cat-card-foto-vazia{font-size:52px;border-radius:18px 18px 0 0;}
+.cat-detalhe-miniaturas{display:flex;gap:8px;padding:12px 18px 0;overflow-x:auto;}
+.cat-detalhe-miniatura{width:52px;height:52px;object-fit:cover;border-radius:8px;border:2px solid transparent;opacity:.7;flex:none;}
+.cat-detalhe-miniatura.ativa{border-color:var(--cat-acento-600);opacity:1;}
+.cat-detalhe-info{padding:16px 20px 22px;display:flex;flex-direction:column;gap:8px;}
+.cat-detalhe-nome{font-family:'Poppins',system-ui,sans-serif;font-weight:700;font-size:18px;color:var(--cat-azul-900);}
+.cat-detalhe-desc{font-size:13.5px;color:var(--cat-texto-suave);margin:0;}
+
 @media (max-width:600px){
   .cat-carrinho-overlay{align-items:flex-end;}
   .cat-carrinho-painel{width:100%;height:auto;max-height:85vh;border-radius:18px 18px 0 0;}
+  .cat-detalhe-overlay{padding:0;align-items:flex-end;}
+  .cat-detalhe-painel{max-height:92vh;border-radius:18px 18px 0 0;}
 }

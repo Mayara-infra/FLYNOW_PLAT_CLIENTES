@@ -28,7 +28,9 @@ function estadoPadrao(){
   return {
     meta: { empresa: '', faturamentoMedioMensal: null, segmentoNegocio: null, saldoInicialCaixa: null, saldoInicialData: null, atualizadoEm: null,
       // Catálogo Online (piloto VK Shoes) — ver sql/025.
-      catalogoAtivo: false, catalogoSlug: null, whatsappCatalogo: '' },
+      catalogoAtivo: false, catalogoSlug: null, whatsappCatalogo: '',
+      // Catálogo Online — logo e cores personalizadas da vitrine (Fase 4, parte 37, ver sql/029).
+      catalogoLogoUrl: null, catalogoLogoStoragePath: null, catalogoCorPrimaria: null, catalogoCorSecundaria: null },
     insumos: [],
     fichas: [],
     custosFixos: [],
@@ -145,7 +147,7 @@ const Store = {
     const estado = estadoPadrao();
 
     const [empresaRes, insumosRes, histRes, itensPreparoRes, fichasRes, itensRes, custosRes, taxasRes, notifRes, categoriasRes, categoriasProdutoRes, entradasRes, saidasRes, planejadoRes, clientesRes, vendasRes, vendasItensRes, servicosRes, servicosItensRes, metasRes, reservasRes, contratosRes, contratosParcelasRes, caixinhasRes, caixinhasLancamentosRes, usuariosEmpresaRes, lojasRes, movimentosEstoqueRes, combosRes, combosItensRes, cartoesRes, comprasCartaoRes, fichasVariacoesRes, fichasFotosRes] = await Promise.all([
-      sb.from('companies').select('nome, faturamento_medio_mensal, segmento_negocio, saldo_inicial_caixa, saldo_inicial_data, catalogo_ativo, catalogo_slug, whatsapp_catalogo').eq('id', companyId).single(),
+      sb.from('companies').select('nome, faturamento_medio_mensal, segmento_negocio, saldo_inicial_caixa, saldo_inicial_data, catalogo_ativo, catalogo_slug, whatsapp_catalogo, catalogo_logo_url, catalogo_logo_storage_path, catalogo_cor_primaria, catalogo_cor_secundaria').eq('id', companyId).single(),
       sb.from('insumos').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
       sb.from('insumos_historico_precos').select('*').eq('company_id', companyId).order('data', {ascending:true}),
       sb.from('insumos_itens_preparo').select('*').eq('company_id', companyId),
@@ -192,6 +194,11 @@ const Store = {
       estado.meta.catalogoAtivo = !!empresaRes.data.catalogo_ativo;
       estado.meta.catalogoSlug = empresaRes.data.catalogo_slug || null;
       estado.meta.whatsappCatalogo = empresaRes.data.whatsapp_catalogo || '';
+      // Catálogo Online — logo e cores personalizadas (Fase 4, parte 37, ver sql/029).
+      estado.meta.catalogoLogoUrl = empresaRes.data.catalogo_logo_url || null;
+      estado.meta.catalogoLogoStoragePath = empresaRes.data.catalogo_logo_storage_path || null;
+      estado.meta.catalogoCorPrimaria = empresaRes.data.catalogo_cor_primaria || null;
+      estado.meta.catalogoCorSecundaria = empresaRes.data.catalogo_cor_secundaria || null;
     }
 
     const historicoPorInsumo = {};
@@ -541,6 +548,11 @@ const Store = {
     if('catalogoAtivo' in dados) patch.catalogo_ativo = dados.catalogoAtivo;
     if('catalogoSlug' in dados) patch.catalogo_slug = dados.catalogoSlug;
     if('whatsappCatalogo' in dados) patch.whatsapp_catalogo = dados.whatsappCatalogo;
+    // Catálogo Online — logo e cores personalizadas (Fase 4, parte 37, ver sql/029).
+    if('catalogoLogoUrl' in dados) patch.catalogo_logo_url = dados.catalogoLogoUrl;
+    if('catalogoLogoStoragePath' in dados) patch.catalogo_logo_storage_path = dados.catalogoLogoStoragePath;
+    if('catalogoCorPrimaria' in dados) patch.catalogo_cor_primaria = dados.catalogoCorPrimaria;
+    if('catalogoCorSecundaria' in dados) patch.catalogo_cor_secundaria = dados.catalogoCorSecundaria;
     if(Object.keys(patch).length){
       _persistir(_sb().from('companies').update(patch).eq('id', this._companyId), 'dados da empresa');
     }
@@ -1121,6 +1133,39 @@ const Store = {
       if(r.error) return r;
       return _sb().from('fichas_tecnicas_fotos').update({ capa:true }).eq('id', fotoId);
     }), 'capa do produto');
+    return {ok:true};
+  },
+
+  /* ---------------- Catálogo Online (piloto VK Shoes) — logo da vitrine (Fase 4, parte 37) ---------------- */
+  /**
+   * Envia a logo da loja pro Storage do Supabase — reaproveita o mesmo
+   * bucket "produtos-fotos" (ver sql/025), num "subcaminho" próprio
+   * (`<companyId>/_logo/...`) que não pertence a nenhum produto, então
+   * não precisa criar bucket nem política nova nenhuma. Assíncrono pelo
+   * mesmo motivo de uploadFotoProduto (depende de rede).
+   */
+  async uploadLogoEmpresa(file){
+    const sb = _sb();
+    if(!sb || !sb.storage) return {erro:'Conexão com o banco não configurada — não foi possível enviar a logo.'};
+    const ext = (file.name.split('.').pop() || 'png').toLowerCase();
+    const path = `${this._companyId}/_logo/${Date.now()}.${ext}`;
+    const { error: erroUpload } = await sb.storage.from('produtos-fotos').upload(path, file, { upsert:false });
+    if(erroUpload){
+      return {erro: `Não foi possível enviar a logo (${erroUpload.message||'erro desconhecido'}). Verifique se o bucket "produtos-fotos" existe e está público (ver sql/025).`};
+    }
+    const { data: urlData } = sb.storage.from('produtos-fotos').getPublicUrl(path);
+    const logoAnterior = this._state.meta.catalogoLogoStoragePath;
+    this.updateMeta({ catalogoLogoUrl: urlData.publicUrl, catalogoLogoStoragePath: path });
+    // Apaga a logo antiga do Storage (se havia uma) — sem isso, o bucket
+    // acumularia logos velhas que ninguém mais referencia.
+    if(logoAnterior) sb.storage.from('produtos-fotos').remove([logoAnterior]);
+    return {ok:true, url: urlData.publicUrl};
+  },
+  /** Remove a logo atual (do cadastro e do arquivo em si no Storage). */
+  removerLogoEmpresa(){
+    const path = this._state.meta.catalogoLogoStoragePath;
+    this.updateMeta({ catalogoLogoUrl: null, catalogoLogoStoragePath: null });
+    if(path && _sb().storage) _sb().storage.from('produtos-fotos').remove([path]);
     return {ok:true};
   },
 

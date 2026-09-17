@@ -77,16 +77,19 @@ const path = require('path');
   const checks = [];
   function check(name, cond){ checks.push({name, ok: !!cond}); }
 
-  /* ============ (1) "Fichas Técnicas" de volta em Precificação ============ */
+  /* ============ (1) "Fichas Técnicas" de volta em Precificação ============
+     Fase 4, parte 37 — cada grupo ganhou uma setinha pra recolher/expandir,
+     então ".nav-group-label" agora tem 2 <span> (nome + seta) e os itens do
+     grupo ficam dentro de um ".nav-group-items" (ver
+     tests/test-sidebar-grupos-colapsaveis.js). */
   const nav = await page.evaluate(() => {
-    const grupos = [...document.querySelectorAll('.nav-group-label')].map(g=>g.textContent);
-    const estoqueLabel = [...document.querySelectorAll('.nav-group-label')].find(g=>g.textContent==='Estoque');
-    const precifLabel = [...document.querySelectorAll('.nav-group-label')].find(g=>g.textContent==='Precificação');
+    const grupos = [...document.querySelectorAll('.nav-group-label')].map(g=>g.querySelector('span').textContent);
+    const estoqueLabel = [...document.querySelectorAll('.nav-group-label')].find(g=>g.querySelector('span').textContent==='Estoque');
+    const precifLabel = [...document.querySelectorAll('.nav-group-label')].find(g=>g.querySelector('span').textContent==='Precificação');
     const rotasDoGrupo = (label)=>{
-      const rotas = [];
-      let el = label.nextElementSibling;
-      while(el && el.classList.contains('nav-item')){ rotas.push(el.dataset.rota); el = el.nextElementSibling; }
-      return rotas;
+      const itens = label && label.nextElementSibling;
+      if(!itens || !itens.classList.contains('nav-group-items')) return [];
+      return [...itens.querySelectorAll('.nav-item')].map(el=>el.dataset.rota);
     };
     return { grupos, estoque: rotasDoGrupo(estoqueLabel), precificacao: rotasDoGrupo(precifLabel) };
   });
@@ -94,10 +97,11 @@ const path = require('path');
   check('Grupo "Precificação" agora também tem "fichas" (Fichas Técnicas) de volta', nav.precificacao.includes('fichas'));
   check('Só existe UM elemento com id badgeNav_fichas (sem id duplicado)', await page.evaluate(() => document.querySelectorAll('[id="badgeNav_fichas"]').length === 1));
   const labelFichasEmPrecificacao = await page.evaluate(() => {
-    const precifLabel = [...document.querySelectorAll('.nav-group-label')].find(g=>g.textContent==='Precificação');
-    let el = precifLabel.nextElementSibling;
-    while(el){ if(el.dataset.rota==='fichas') return el.textContent; el = el.nextElementSibling; }
-    return null;
+    const precifLabel = [...document.querySelectorAll('.nav-group-label')].find(g=>g.querySelector('span').textContent==='Precificação');
+    const itens = precifLabel && precifLabel.nextElementSibling;
+    if(!itens) return null;
+    const item = [...itens.querySelectorAll('.nav-item')].find(el=>el.dataset.rota==='fichas');
+    return item ? item.textContent : null;
   });
   check('O atalho em Precificação usa o rótulo "Fichas Técnicas"', (labelFichasEmPrecificacao||'').includes('Fichas Técnicas'));
 

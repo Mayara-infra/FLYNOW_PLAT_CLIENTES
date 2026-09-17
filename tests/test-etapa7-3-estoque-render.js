@@ -75,9 +75,14 @@ const path = require('path');
   const checks = [];
   function check(name, cond){ checks.push({name, ok: !!cond}); }
 
-  /* ============ Menu: grupo "Estoque" exclusivo ============ */
+  /* ============ Menu: grupo "Estoque" exclusivo ============
+     Fase 4, parte 37 — cada grupo ganhou uma setinha pra recolher/expandir,
+     então ".nav-group-label" agora tem 2 <span> (nome + seta) e os itens do
+     grupo ficam dentro de um ".nav-group-items" — por isso ler pelo primeiro
+     <span> e olhar dentro desse container, em vez do texto inteiro do
+     rótulo e dos "irmãos" diretos (ver tests/test-sidebar-grupos-colapsaveis.js). */
   const menuInfo = await page.evaluate(() => {
-    const labels = [...document.querySelectorAll('.nav-group-label')].map(l=>l.textContent);
+    const labels = [...document.querySelectorAll('.nav-group-label')].map(l=>l.querySelector('span').textContent);
     const rotasNoMenu = [...document.querySelectorAll('.nav-item')].map(n=>n.dataset.rota);
     return { labels, rotasNoMenu };
   });
@@ -87,12 +92,11 @@ const path = require('path');
   // Confere que "Estoque" é o grupo que contém "fichas"/"insumos" (não outro grupo qualquer com esse nome por coincidência).
   const estoqueGroupContent = await page.evaluate(() => {
     const groups = [...document.querySelectorAll('.nav-group-label')];
-    const estoqueLabel = groups.find(g=>g.textContent==='Estoque');
+    const estoqueLabel = groups.find(g=>g.querySelector('span').textContent==='Estoque');
     if(!estoqueLabel) return null;
-    const rotas = [];
-    let el = estoqueLabel.nextElementSibling;
-    while(el && el.classList.contains('nav-item')){ rotas.push(el.dataset.rota); el = el.nextElementSibling; }
-    return rotas;
+    const itens = estoqueLabel.nextElementSibling;
+    if(!itens || !itens.classList.contains('nav-group-items')) return null;
+    return [...itens.querySelectorAll('.nav-item')].map(el=>el.dataset.rota);
   });
   // Ajuste pós-7.2, parte 3 — o grupo "Estoque" ganhou 3 telas novas
   // (Movimentações, Controle de Estoque, Lista de Compras); ver

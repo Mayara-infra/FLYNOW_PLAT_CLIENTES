@@ -1,11 +1,15 @@
 /* =====================================================================
-   Smoke test das telas do Catálogo Online (piloto VK Shoes) — Etapa A da
-   análise técnica (só cadastro: variação de tamanho, fotos, campos de
-   catálogo), num navegador real. A lógica de Store já é coberta a fundo
-   em tests/test-store-mock.js; aqui o foco é a tela: o toggle "Tem
-   variação de tamanho" aparece e gera a grade de 33 a 44, editar um
-   tamanho atualiza o estoque total exibido, o checkbox/descrição do
-   catálogo funcionam, e a seção de fotos reflete o que está no Store.
+   Smoke test das telas do Catálogo Online (piloto VK Shoes) num navegador
+   real. A lógica de Store já é coberta a fundo em tests/test-store-mock.js;
+   aqui o foco é a tela.
+
+   Fase 4, parte 37: a usuária pediu pra tela de editar o catálogo de um
+   produto (fotos, tamanhos, visibilidade, descrição) deixar de morar
+   dentro de "Fichas Técnicas" e passar a ser uma opção própria dentro de
+   Cadastros ("Catálogo"), que já lista os produtos cadastrados. Este
+   teste foi reescrito para cobrir a tela nova (rota #/catalogo e
+   #/catalogo/<id>) e confirmar que a tela de Fichas Técnicas passou a só
+   mostrar um link pra lá, sem duplicar o bloco antigo.
    ===================================================================== */
 const { chromium } = require('playwright');
 const path = require('path');
@@ -43,7 +47,7 @@ const path = require('path');
     const tenis = { id:'ficha-tenis', nome:'Tênis Casual', categoria:'Calçados', unidadeVenda:'1 unidade', itens:[], custosAdicionais:{embalagem:0,frete:0,taxas:0,outros:0}, precoAtual:150, precoCompra:80, margemDesejadaPct:30, volumeVendidoMensal:null, avisoCustoAlterado:false, codigo:'', fornecedor:'', tipoProduto:'revenda', estoqueQtd:null, estoqueMinimo:null, estoqueMaximo:null, temVariacao:false, visivelCatalogo:false, descricaoCatalogo:'', variacoes:[], fotos:[], criadoEm:new Date().toISOString() };
 
     Store._state = {
-      meta:{ empresa:'VK Shoes', faturamentoMedioMensal:null, atualizadoEm:null, catalogoAtivo:false, catalogoSlug:null, whatsappCatalogo:'' },
+      meta:{ empresa:'VK Shoes', faturamentoMedioMensal:null, atualizadoEm:null, catalogoAtivo:false, catalogoSlug:null, whatsappCatalogo:'', catalogoLogoUrl:null, catalogoLogoStoragePath:null, catalogoCorPrimaria:null, catalogoCorSecundaria:null },
       insumos:[], fichas:[tenis], custosFixos:[], taxas:[], notificacoes:[],
       categorias:[], entradas:[], saidas:[], planejado:[],
       clientes:[], vendas:[], servicos:[], metas:[], reservas:[], contratos:[]
@@ -58,15 +62,40 @@ const path = require('path');
   const checks = [];
   function check(name, cond){ checks.push({name, ok: !!cond}); }
 
+  // ---------- Fichas Técnicas: não mostra mais o bloco de catálogo, só o link ----------
   await page.evaluate(() => { App.navigate('fichas', 'ficha-tenis'); });
   await page.waitForTimeout(150);
 
   let detalheTexto = await page.locator('#viewRoot').innerText();
-  check('Produto sem variação NÃO mostra a seção "Estoque por tamanho"', !detalheTexto.includes('Estoque por tamanho'));
-  check('Seção "Fotos do produto" aparece mesmo sem nenhuma foto ainda', detalheTexto.includes('Fotos do produto') && detalheTexto.includes('Nenhuma foto adicionada ainda'));
-  check('Seção "Catálogo Online" aparece no detalhe do produto', /catálogo online/i.test(detalheTexto));
+  check('Produto sem variação NÃO mostra a seção "Estoque por tamanho" em Fichas Técnicas', !detalheTexto.includes('Estoque por tamanho'));
+  check('Fichas Técnicas NÃO mostra mais a seção "Fotos do produto" (isso mudou pra Catálogo)', !detalheTexto.includes('Fotos do produto'));
+  check('Fichas Técnicas mostra o aviso "abrir no Catálogo" em vez do bloco antigo', /abrir no cat[aá]logo/i.test(detalheTexto));
+  const linkAbrirCatalogo = await page.evaluate(() => !!document.querySelector('#viewRoot a[onclick*="App.navigate(\'catalogo\'"]'));
+  check('O link do aviso navega para a nova rota #/catalogo/<id>', linkAbrirCatalogo);
 
-  // ---------- Ligar "Tem variação de tamanho" pelo formulário de edição ----------
+  // ---------- Cadastros → Catálogo: lista os produtos cadastrados ----------
+  await page.evaluate(() => { App.navigate('catalogo'); });
+  await page.waitForTimeout(150);
+  let listaTexto = await page.locator('#viewRoot').innerText();
+  check('A tela de lista do Catálogo mostra o produto cadastrado', listaTexto.includes('Tênis Casual'));
+  check('A tela de lista mostra o contador de produtos visíveis', listaTexto.includes('0 de 1 produto'));
+  const linhaClicavel = await page.evaluate(() => !!document.querySelector('.catalogo-lista-linha[onclick*="ficha-tenis"]'));
+  check('Existe uma linha clicável para o produto, levando ao catálogo dele', linhaClicavel);
+
+  await page.evaluate(() => { document.querySelector('.catalogo-lista-linha').click(); });
+  await page.waitForTimeout(150);
+  check('Clicar na linha navega para #/catalogo/ficha-tenis', await page.evaluate(() => location.hash === '#/catalogo/ficha-tenis'));
+
+  // ---------- Cadastros → Catálogo → produto: mesmo conteúdo de antes, na tela nova ----------
+  detalheTexto = await page.locator('#viewRoot').innerText();
+  check('A tela do produto no Catálogo mostra o nome do produto', detalheTexto.includes('Tênis Casual'));
+  check('Seção "Fotos do produto" aparece na tela do Catálogo (mesmo sem nenhuma foto ainda)', detalheTexto.includes('Fotos do produto') && detalheTexto.includes('Nenhuma foto adicionada ainda'));
+  const linkVoltarCatalogo = await page.evaluate(() => !!document.querySelector('.link-back[onclick*="App.navigate(\'catalogo\')"]'));
+  check('Existe o link "Voltar para o Catálogo"', linkVoltarCatalogo);
+
+  // ---------- Ligar "Tem variação de tamanho" pelo formulário de edição (ainda em Fichas Técnicas) ----------
+  await page.evaluate(() => { App.navigate('fichas', 'ficha-tenis'); });
+  await page.waitForTimeout(100);
   await page.evaluate(() => { abrirEditarFicha('ficha-tenis'); });
   await page.waitForTimeout(100);
   const temCampoVariacao = await page.evaluate(() => !!document.getElementById('ef_temVariacao'));
@@ -75,9 +104,12 @@ const path = require('path');
   await page.evaluate(() => { salvarEdicaoFicha('ficha-tenis'); });
   await page.waitForTimeout(150);
 
+  // Depois de ligar a variação, volta pra tela do Catálogo pra ver a grade de tamanhos.
+  await page.evaluate(() => { App.navigate('catalogo', 'ficha-tenis'); });
+  await page.waitForTimeout(150);
   detalheTexto = await page.locator('#viewRoot').innerText();
-  check('Depois de ligar, a tela mostra "Estoque por tamanho"', detalheTexto.includes('Estoque por tamanho'));
-  const qtdInputsTamanho = await page.evaluate(() => document.querySelectorAll('#viewRoot input[onchange*="salvarEstoqueVariacao"]').length);
+  check('Depois de ligar, a tela do Catálogo mostra "Estoque por tamanho"', detalheTexto.includes('Estoque por tamanho'));
+  const qtdInputsTamanho = await page.evaluate(() => document.querySelectorAll('#viewRoot input[onchange*="salvarEstoqueVariacaoCatalogo"]').length);
   check('A grade de tamanho tem exatamente 12 campos (33 a 44)', qtdInputsTamanho === 12);
   check('Store já tem as 12 variações criadas (33 a 44)', await page.evaluate(() => {
     const vs = Store.getFicha('ficha-tenis').variacoes.map(v=>v.tamanho).sort((a,b)=>a-b);
@@ -85,11 +117,11 @@ const path = require('path');
   }));
 
   // ---------- Editar um tamanho pela tela ----------
-  await page.evaluate(() => { salvarEstoqueVariacao('ficha-tenis', 38, '7'); });
+  await page.evaluate(() => { salvarEstoqueVariacaoCatalogo('ficha-tenis', 38, '7'); });
   await page.waitForTimeout(150);
   check('Store reflete o estoque do tamanho 38 (7) depois de editar pela tela', await page.evaluate(() => Store.getFicha('ficha-tenis').variacoes.find(v=>v.tamanho===38).estoqueQtd === 7));
   detalheTexto = await page.locator('#viewRoot').innerText();
-  check('A tela mostra o estoque atual recalculado (7, soma dos tamanhos)', /Estoque atual[\s\S]{0,20}7/.test(detalheTexto) || detalheTexto.includes('7'));
+  check('A tela mostra o estoque atual recalculado (7, soma dos tamanhos)', detalheTexto.includes('7'));
 
   // ---------- Catálogo online: checkbox + descrição ----------
   const checkboxCatalogoAntes = await page.evaluate(() => Store.getFicha('ficha-tenis').visivelCatalogo);
@@ -131,8 +163,6 @@ const path = require('path');
 
   // Trocar a capa pela estrela da 2ª foto.
   await page.evaluate(() => {
-    const fotos = Store.getFicha('ficha-tenis').fotos;
-    const naoCapa = fotos.find(f=>!f.capa);
     const btn = [...document.querySelectorAll('#viewRoot button[title="Definir como capa"]')][0];
     if(btn) btn.click();
   });

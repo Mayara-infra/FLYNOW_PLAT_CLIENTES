@@ -77,14 +77,17 @@ const path = require('path');
   const checks = [];
   function check(name, cond){ checks.push({name, ok: !!cond}); }
 
-  /* ============ (1) Menu "Estoque" com as 5 telas ============ */
+  /* ============ (1) Menu "Estoque" com as 5 telas ============
+     Fase 4, parte 37 — cada grupo ganhou uma setinha pra recolher/expandir,
+     então ".nav-group-label" agora tem 2 <span> (nome + seta) e os itens do
+     grupo ficam dentro de um ".nav-group-items" (ver
+     tests/test-sidebar-grupos-colapsaveis.js). */
   const rotasEstoque = await page.evaluate(() => {
     const groups = [...document.querySelectorAll('.nav-group-label')];
-    const estoqueLabel = groups.find(g=>g.textContent==='Estoque');
-    const rotas = [];
-    let el = estoqueLabel.nextElementSibling;
-    while(el && el.classList.contains('nav-item')){ rotas.push(el.dataset.rota); el = el.nextElementSibling; }
-    return rotas;
+    const estoqueLabel = groups.find(g=>g.querySelector('span').textContent==='Estoque');
+    const itens = estoqueLabel && estoqueLabel.nextElementSibling;
+    if(!itens || !itens.classList.contains('nav-group-items')) return null;
+    return [...itens.querySelectorAll('.nav-item')].map(el=>el.dataset.rota);
   });
   check('Menu "Estoque" tem as 5 telas (Produtos, Insumos, Movimentações, Controle, Lista de Compras)', JSON.stringify(rotasEstoque)===JSON.stringify(['fichas','insumos','movimentacoes-estoque','controle-estoque','lista-compras']));
 

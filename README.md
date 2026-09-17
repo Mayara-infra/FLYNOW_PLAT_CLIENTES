@@ -1372,3 +1372,42 @@ Excluir uma venda de um produto com tamanho devolve o estoque certinho pro taman
 A Mayara testou o link gerado pelo campo "Link do catálogo" (em Configurações) e ele veio assim: `.../#/catalogo.html?empresa=vkshoes` — abrindo a própria tela do sistema (rota `#/...`), não a vitrine pública de verdade. A causa: a função que monta esse link (`_catalogo_urlPublica`, em `js/render-config.js`) usava `location.href` como base, e removia só o último "pedaço" da URL — pensada pra funcionar mesmo com a URL contendo "index.html" (como no ambiente de teste, que roda direto de um arquivo local). No sistema publicado de verdade (Vercel), a URL não tem "index.html" visível e usa `#/config` pra navegar entre telas — a função removeu só o "config" depois da `#`, deixando o "#/" no meio do link.
 
 **Corrigido** trocando a base do link de `location.href` (que inclui a parte depois do `#`) para `location.pathname` (que, por definição, nunca inclui o que vem depois do `#`) — elimina esse problema de raiz, em vez de tentar prever todo formato de URL possível com um ajuste pontual. Foi acrescentado também um teste que confere que o link nunca contém `#`, pra pegar qualquer regressão parecida no futuro.
+
+## 48. Catálogo Online — logo, cores personalizadas, filtro por tamanho, modal de detalhes do produto e tela própria em Cadastros + menu lateral com grupos recolhíveis
+
+A Mayara mandou uma rodada de feedback visual/estrutural depois de ver a vitrine e o menu lateral em produção, com 6 pedidos numa mensagem só, todos entregues juntos nesta mesma entrega:
+
+1. Logo da loja estampada na vitrine + um "fundo bonito" no cabeçalho.
+2. Cores personalizadas da vitrine (em vez de só a cor padrão da FLYNOW).
+3. Cada card de produto poder ser clicado para abrir mais detalhes.
+4. Filtro por tamanho na vitrine, além do filtro por categoria que já existia.
+5. Cada grupo do menu lateral ganhar uma seta pra abrir/recolher, "pra ficar mais organizado".
+6. O cadastro do catálogo (fotos, tamanhos/estoque, visibilidade, descrição) deixar de morar dentro de "Fichas Técnicas" e virar uma tela própria em Cadastros, que já lista os produtos e continua ligada aos mesmos dados de sempre.
+
+**1 e 2 — Logo e cores personalizadas da vitrine.** Em Configurações → card "Catálogo Online", 3 campos novos: upload da logo (reaproveita o mesmo bucket "produtos-fotos" já usado nas fotos de produto, num subcaminho `<empresa>/_logo/...` — sem precisar configurar nenhum bucket ou política novos no Supabase) com botão de remover, e dois seletores de cor (`<input type="color">`) — "Cor principal da vitrine" (fundo do cabeçalho) e "Cor de destaque" (botões, preços, tamanho selecionado) — cada um com um botão "↺ Usar cor padrão" que aparece só quando a cor foi personalizada. Sem nada configurado, a vitrine continua exatamente com o visual padrão da FLYNOW de sempre. Na vitrine pública, a logo aparece no cabeçalho (que também ganhou uma camada decorativa de fundo — círculos suaves em degradê, só visual, "o fundo bonito" pedido) e as cores substituem as variáveis CSS `--cat-azul-900`/`--cat-acento-600`/`--cat-acento-500` em tempo real, via `document.documentElement.style.setProperty(...)`.
+
+**3 — Modal de detalhes do produto.** Clicar em qualquer parte do card (exceto nos controles de tamanho/adicionar, que têm `stopPropagation`) abre um modal com galeria de fotos (foto principal + miniaturas clicáveis, quando há mais de uma), nome, descrição completa, preço, os mesmos chips de tamanho e o mesmo botão de adicionar ao carrinho — escolher o tamanho no modal ou no card mantém os dois sincronizados (é o mesmo produto na mesma tela).
+
+**4 — Filtro por tamanho.** Uma segunda fileira de "pills" (igual ao filtro de categoria, que continua existindo) aparece quando há mais de um tamanho com pelo menos um produto disponível — tamanhos 100% esgotados não entram no filtro, já que filtrar por eles não ajudaria ninguém a encontrar nada. Os dois filtros (categoria e tamanho) se combinam com "E": escolher uma categoria e um tamanho mostra só produtos que atendem os dois ao mesmo tempo.
+
+**5 — Menu lateral com grupos recolhíveis.** Cada grupo com rótulo (Painel Gerencial, Fluxo de Caixa, Estoque, Precificação, Cadastros, Configurações) ganhou uma seta (▾ expandido / ▸ recolhido) ao lado do nome — clicar recolhe ou expande só aquele grupo, sem afetar os outros. O estado de cada grupo fica lembrado (`localStorage`, uma chave por grupo) entre remontagens do menu e entre visitas, sempre expandido por padrão na primeira vez — mesma ideia já usada no botão que esconde o menu lateral inteiro.
+
+**6 — Catálogo com tela própria em Cadastros.** A tela de "Fichas Técnicas" (produto) deixou de mostrar o bloco inteiro de catálogo (que antes vinha antes de "Excluir esta ficha técnica") — no lugar, um aviso curto com um link "abrir no Catálogo". A nova rota `#/catalogo` (item "Catálogo" dentro do grupo Cadastros do menu) lista todos os produtos cadastrados, com foto de capa, nome, categoria e um selo "Visível"/"Fora do catálogo"; clicar num produto abre `#/catalogo/<id>`, com exatamente o mesmo conteúdo que antes vivia dentro de Fichas Técnicas (estoque por tamanho quando o produto tem variação, fotos, checkbox de visibilidade e descrição para o catálogo) — os dados continuam sendo os mesmos de sempre (`fichas_tecnicas`/`fichas_tecnicas_variacoes`/`fichas_tecnicas_fotos`, via `Store`), só a tela que edita isso mudou de lugar. Um link de volta leva para a lista, e um link "Ver ficha técnica" leva de volta ao cadastro/preço/insumos do produto.
+
+### 48.1 O que rodar
+
+**`sql/029_catalogo_online_branding.sql`** no SQL Editor do Supabase — adiciona as 4 colunas de logo/cores em `companies` e atualiza a view pública `vw_catalogo_publico` (`sql/028`) para também expor `logo_url`/`cor_primaria`/`cor_secundaria` (dados de marca/visual, nunca informação sensível — não muda nada da segurança da view). Seguro rodar mais de uma vez. Precisa já ter rodado o `sql/025` e o `sql/028` antes.
+
+### 48.2 Arquivos novos
+
+- **`js/render-catalogo.js`** — a nova tela "Cadastros → Catálogo" (lista de produtos + edição do catálogo de cada um), com o conteúdo que antes vivia dentro de `js/render-fichas.js`.
+- **`tests/test-sidebar-grupos-colapsaveis.js`** — cobre os grupos recolhíveis do menu lateral.
+
+### 48.3 Testes realizados
+
+- **`tests/test-catalogo-online-render.js`** (reescrito): agora cobre a tela nova (`#/catalogo` e `#/catalogo/<id>`), confirma que Fichas Técnicas passou a só mostrar o aviso com o link, e repete todas as checagens de antes (variação de tamanho, fotos, descrição do catálogo) na tela nova, com as funções renomeadas (`salvarEstoqueVariacaoCatalogo` etc.).
+- **`tests/test-catalogo-online-vitrine-render.js`** (ampliado): novos blocos cobrindo o filtro por tamanho isolado e combinado com o de categoria, a logo/cores personalizadas aplicadas (e o padrão da FLYNOW quando nada foi configurado), e o modal de detalhes (abrir pelo clique no card, sincronização do tamanho escolhido entre modal e card, fechar pelo "✕").
+- **`tests/test-catalogo-online-config-render.js`** (ampliado): novos blocos cobrindo upload/remoção da logo (Storage mockado) e escolha/restauração das duas cores personalizadas.
+- **Novo `tests/test-sidebar-grupos-colapsaveis.js`**: confirma que os 6 grupos com rótulo aparecem com a seta, que recolher um grupo não afeta os outros, que o estado recolhido sobrevive a uma remontagem do menu (`App.montarMenu()` de novo) e que navegar continua funcionando depois de recolher/expandir.
+- Três testes já existentes que liam a estrutura do menu lateral direto do DOM (`tests/test-ajuste8-precificacao-caixinhas-render.js`, `tests/test-ajuste9-lista6-render.js`, `tests/test-etapa7-3-estoque-render.js`, `tests/test-etapa7-4-estoque-separado-render.js`) precisaram de um ajuste pontual: liam o texto inteiro de `.nav-group-label` e andavam pelos "irmãos" diretos pra achar os itens do grupo — os dois deixaram de funcionar assim que o rótulo passou a ter a seta ao lado (texto extra) e os itens passaram a morar dentro de um `.nav-group-items` (por causa do recolher/expandir). Ajustados pra ler só o nome do grupo (primeiro `<span>`) e olhar dentro do container certo — sem mudar o que cada teste de fato verifica.
+- Regressão completa: os 51 arquivos de teste do projeto, todos passando (checado também em cópia limpa do repositório).
