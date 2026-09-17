@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Catálogo Online</title>
+<meta name="description" content="Catálogo online — escolha os produtos e faça seu pedido pelo WhatsApp.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/catalogo-publico.css?v=1">
+<!-- Página pública, sem login — não carrega o app inteiro (index.html), só o
+     necessário: cliente Supabase (leitura pública via view, ver sql/028) e um
+     punhado de helpers de formatação já usados no resto do sistema. -->
+<script src="vendor/supabase.umd.js"></script>
+<script src="js/supabase-config.js?v=1"></script>
+<script src="js/utils.js?v=1"></script>
+</head>
+<body>
+
+<header class="cat-header" id="catHeader">
+  <div class="cat-header-inner">
+    <div class="cat-header-txt">
+      <div class="cat-marca">Catálogo Online</div>
+      <h1 id="catEmpresaNome">Carregando…</h1>
+    </div>
+  </div>
+</header>
+
+<main id="catRoot" class="cat-root">
+  <p class="cat-msg">Carregando catálogo…</p>
+</main>
+
+<!-- Botão flutuante do carrinho -->
+<button id="catCarrinhoBtn" class="cat-carrinho-btn" style="display:none;" onclick="Carrinho.abrir()">
+  🛒 <span id="catCarrinhoQtd" class="cat-carrinho-qtd">0</span>
+</button>
+
+<!-- Painel do carrinho -->
+<div id="catCarrinhoOverlay" class="cat-carrinho-overlay" style="display:none;" onclick="if(event.target===this) Carrinho.fechar();">
+  <div class="cat-carrinho-painel">
+    <div class="cat-carrinho-topo">
+      <h2>Seu carrinho</h2>
+      <button class="cat-fechar" onclick="Carrinho.fechar()" aria-label="Fechar">✕</button>
+    </div>
+    <div id="catCarrinhoItens" class="cat-carrinho-itens"></div>
+    <div class="cat-carrinho-rodape">
+      <div class="cat-carrinho-total">
+        <span>Total</span>
+        <strong id="catCarrinhoTotal">R$ 0,00</strong>
+      </div>
+      <button id="catBtnPedido" class="cat-btn-whatsapp" onclick="Carrinho.fazerPedido()" disabled>📱 Fazer pedido pelo WhatsApp</button>
+      <p id="catAvisoWhatsapp" class="cat-aviso-whatsapp" style="display:none;"></p>
+    </div>
+  </div>
+</div>
+
+<div id="catToast" class="cat-toast"></div>
+
+<script src="js/catalogo-publico.js?v=1"></script>
+</body>
+</html>

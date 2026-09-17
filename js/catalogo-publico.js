@@ -1,0 +1,286 @@
+/* =====================================================================
+   FLYNOW GESTÃO — Catálogo Online (piloto VK Shoes)
+   Etapa C (vitrine pública, só leitura) + Etapa D (carrinho + pedido via
+   WhatsApp), da análise técnica salva no projeto.
+
+   Página independente (catalogo.html), sem login — não usa Store nem
+   Auth. Lê os produtos direto da view pública "vw_catalogo_publico"
+   (ver sql/028), que já filtra sozinha por catalogo_ativo/visivel_catalogo
+   e nunca expõe estoque exato, custo ou dado interno.
+
+   O carrinho vive só na memória da própria aba (nenhum "localStorage",
+   nenhuma tabela nova no banco) — decisão já tomada com a Mayara: nesta
+   fase não existe pagamento/checkout online, só uma mensagem pronta pro
+   WhatsApp da loja.
+   ===================================================================== */
+
+let CATALOGO = { slug: null, empresaNome: '', whatsapp: '', produtos: [] };
+let _catFiltroCategoria = null;
+let _catSelecaoTamanho = {}; // { [fichaId]: tamanho escolhido no card, antes de adicionar ao carrinho }
+let carrinho = []; // [{ chave, fichaId, nome, preco, tamanho, qtd, fotoUrl }]
+
+function catToast(msg){
+  const el = document.getElementById('catToast');
+  if(!el) return;
+  el.textContent = msg;
+  el.classList.add('mostrar');
+  clearTimeout(el._catToastTimer);
+  el._catToastTimer = setTimeout(()=>el.classList.remove('mostrar'), 2400);
+}
+
+function _catQueryParam(nome){
+  return new URLSearchParams(location.search).get(nome);
+}
+
+/* _catSb/_catConfigurado existem só pra dar um ponto de indireção testável —
+   supabaseClient/SUPABASE_CONFIGURADO (js/supabase-config.js) são "const" no
+   escopo global, então não dá pra sobrescrever direto num teste; funções
+   (como esta) viram propriedade de "window" e podem ser trocadas por um
+   mock, mesmo padrão já usado em js/store.js com "_sb()". */
+function _catSb(){
+  return (typeof supabaseClient !== 'undefined') ? supabaseClient : null;
+}
+function _catConfigurado(){
+  return typeof SUPABASE_CONFIGURADO !== 'undefined' && !!SUPABASE_CONFIGURADO;
+}
+
+function _catFotoCapa(produto){
+  const fotos = produto.fotos || [];
+  const capa = fotos.find(f=>f.capa) || fotos[0];
+  return capa ? capa.url : null;
+}
+
+async function iniciarCatalogo(){
+  const root = document.getElementById('catRoot');
+  const slug = (_catQueryParam('empresa') || '').trim();
+
+  if(!_catConfigurado()){
+    root.innerHTML = `<p class="cat-msg cat-msg-erro">Catálogo indisponível no momento. Tente novamente mais tarde.</p>`;
+    return;
+  }
+  if(!slug){
+    root.innerHTML = `<p class="cat-msg cat-msg-erro">Link inválido — peça para a loja te enviar o link correto do catálogo.</p>`;
+    return;
+  }
+
+  const { data, error } = await _catSb().from('vw_catalogo_publico').select('*').eq('slug', slug);
+
+  if(error){
+    console.error('[Catálogo] erro ao carregar', error);
+    root.innerHTML = `<p class="cat-msg cat-msg-erro">Não foi possível carregar o catálogo agora. Tente novamente em instantes.</p>`;
+    return;
+  }
+  if(!data || data.length===0){
+    root.innerHTML = `<p class="cat-msg cat-msg-erro">Catálogo não encontrado ou não está ativo no momento.</p>`;
+    return;
+  }
+
+  CATALOGO.slug = slug;
+  CATALOGO.empresaNome = data[0].empresa_nome || '';
+  CATALOGO.whatsapp = (data[0].whatsapp || '').replace(/\D+/g,'');
+  CATALOGO.produtos = data.map(p=>({
+    id: p.produto_id,
+    nome: p.produto_nome,
+    categoria: p.categoria || 'Outros',
+    descricao: p.descricao || '',
+    preco: Number(p.preco)||0,
+    temVariacao: !!p.tem_variacao,
+    disponivel: p.disponivel,
+    tamanhos: p.tamanhos || [],
+    fotos: p.fotos || []
+  }));
+
+  document.title = `${CATALOGO.empresaNome} — Catálogo Online`;
+  document.getElementById('catEmpresaNome').textContent = CATALOGO.empresaNome;
+
+  renderCatalogoRaiz();
+}
+
+function renderCatalogoRaiz(){
+  const root = document.getElementById('catRoot');
+  const categorias = [...new Set(CATALOGO.produtos.map(p=>p.categoria))];
+
+  const filtrosHtml = categorias.length>1 ? `
+    <div class="cat-filtros" id="catFiltros">
+      <button class="cat-filtro-pill ${_catFiltroCategoria===null?'ativo':''}" onclick="_catFiltrar(null)">Todos</button>
+      ${categorias.map(c=>`<button class="cat-filtro-pill ${_catFiltroCategoria===c?'ativo':''}" onclick="_catFiltrar('${escapeHtml(c).replace(/'/g,"\\'")}')">${escapeHtml(c)}</button>`).join('')}
+    </div>` : '';
+
+  root.innerHTML = `
+    ${filtrosHtml}
+    <div class="cat-grid" id="catGrid"></div>
+  `;
+  renderGrid();
+}
+
+function _catFiltrar(categoria){
+  _catFiltroCategoria = categoria;
+  renderCatalogoRaiz();
+}
+
+function renderGrid(){
+  const grid = document.getElementById('catGrid');
+  const lista = _catFiltroCategoria ? CATALOGO.produtos.filter(p=>p.categoria===_catFiltroCategoria) : CATALOGO.produtos;
+
+  if(lista.length===0){
+    grid.innerHTML = `<p class="cat-msg">Nenhum produto nesta categoria no momento.</p>`;
+    return;
+  }
+
+  grid.innerHTML = lista.map(p=>_catCardHtml(p)).join('');
+}
+
+function _catCardHtml(p){
+  const foto = _catFotoCapa(p);
+  const fotoHtml = foto
+    ? `<img src="${escapeHtml(foto)}" alt="${escapeHtml(p.nome)}" class="cat-card-foto" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'cat-card-foto cat-card-foto-vazia',textContent:'📦'}))">`
+    : `<div class="cat-card-foto cat-card-foto-vazia">📦</div>`;
+
+  let disponibilidadeHtml, botaoHtml;
+
+  if(p.temVariacao){
+    const selecionado = _catSelecaoTamanho[p.id];
+    const temAlgumDisponivel = (p.tamanhos||[]).some(t=>t.disponivel);
+    disponibilidadeHtml = `
+      <div class="cat-tamanhos" data-ficha="${p.id}">
+        ${(p.tamanhos||[]).map(t=>`
+          <button type="button"
+            class="cat-tamanho-chip ${t.disponivel?'':'esgotado'} ${selecionado===t.tamanho?'selecionado':''}"
+            ${t.disponivel?'':'disabled'}
+            onclick="_catSelecionarTamanho('${p.id}', ${t.tamanho})"
+            id="cat-tamanho-${p.id}-${t.tamanho}">${t.tamanho}</button>
+        `).join('')}
+      </div>
+      ${!temAlgumDisponivel ? '<p class="cat-esgotado-msg">Esgotado em todos os tamanhos</p>' : ''}
+    `;
+    const podeAdicionar = selecionado!=null;
+    botaoHtml = `<button type="button" class="cat-btn-add" id="cat-add-${p.id}" ${podeAdicionar?'':'disabled'} onclick="adicionarAoCarrinho('${p.id}')">${temAlgumDisponivel ? 'Adicionar ao carrinho' : 'Esgotado'}</button>`;
+  }else{
+    disponibilidadeHtml = p.disponivel ? '' : `<p class="cat-esgotado-msg">Esgotado</p>`;
+    botaoHtml = `<button type="button" class="cat-btn-add" id="cat-add-${p.id}" ${p.disponivel?'':'disabled'} onclick="adicionarAoCarrinho('${p.id}')">${p.disponivel ? 'Adicionar ao carrinho' : 'Esgotado'}</button>`;
+  }
+
+  return `
+    <div class="cat-card" id="cat-produto-${p.id}">
+      ${fotoHtml}
+      <div class="cat-card-corpo">
+        <div class="cat-card-nome">${escapeHtml(p.nome)}</div>
+        ${p.descricao ? `<div class="cat-card-desc">${escapeHtml(p.descricao)}</div>` : ''}
+        <div class="cat-card-preco">R$ ${fmtNum(p.preco,2)}</div>
+        ${disponibilidadeHtml}
+        ${botaoHtml}
+      </div>
+    </div>
+  `;
+}
+
+function _catSelecionarTamanho(fichaId, tamanho){
+  _catSelecaoTamanho[fichaId] = tamanho;
+  renderGrid();
+}
+
+function adicionarAoCarrinho(fichaId){
+  const produto = CATALOGO.produtos.find(p=>p.id===fichaId);
+  if(!produto) return;
+
+  let tamanho = null;
+  if(produto.temVariacao){
+    tamanho = _catSelecaoTamanho[fichaId];
+    if(tamanho==null){ catToast('Escolha o tamanho antes de adicionar.'); return; }
+    const infoTamanho = (produto.tamanhos||[]).find(t=>t.tamanho===tamanho);
+    if(!infoTamanho || !infoTamanho.disponivel){ catToast('Esse tamanho está esgotado.'); return; }
+  }else if(!produto.disponivel){
+    catToast('Este produto está esgotado.'); return;
+  }
+
+  const chave = fichaId + '|' + (tamanho!=null ? tamanho : '');
+  const existente = carrinho.find(it=>it.chave===chave);
+  if(existente){
+    existente.qtd += 1;
+  }else{
+    carrinho.push({ chave, fichaId, nome: produto.nome, preco: produto.preco, tamanho, qtd: 1, fotoUrl: _catFotoCapa(produto) });
+  }
+
+  catToast('Adicionado ao carrinho.');
+  Carrinho.atualizarBadge();
+  if(document.getElementById('catCarrinhoOverlay').style.display !== 'none'){
+    Carrinho.renderItens();
+  }
+}
+
+const Carrinho = {
+  abrir(){
+    document.getElementById('catCarrinhoOverlay').style.display = 'flex';
+    this.renderItens();
+  },
+  fechar(){
+    document.getElementById('catCarrinhoOverlay').style.display = 'none';
+  },
+  atualizarBadge(){
+    const total = carrinho.reduce((s,it)=>s+it.qtd, 0);
+    const btn = document.getElementById('catCarrinhoBtn');
+    const qtdEl = document.getElementById('catCarrinhoQtd');
+    qtdEl.textContent = total;
+    btn.style.display = total>0 ? 'flex' : 'none';
+  },
+  alterarQtd(chave, delta){
+    const item = carrinho.find(it=>it.chave===chave);
+    if(!item) return;
+    item.qtd += delta;
+    if(item.qtd<=0) carrinho = carrinho.filter(it=>it.chave!==chave);
+    this.atualizarBadge();
+    this.renderItens();
+  },
+  remover(chave){
+    carrinho = carrinho.filter(it=>it.chave!==chave);
+    this.atualizarBadge();
+    this.renderItens();
+  },
+  renderItens(){
+    const wrap = document.getElementById('catCarrinhoItens');
+    if(carrinho.length===0){
+      wrap.innerHTML = `<p class="cat-msg">Seu carrinho está vazio.</p>`;
+    }else{
+      wrap.innerHTML = carrinho.map(it=>`
+        <div class="cat-carrinho-item" id="cat-carrinho-item-${it.chave}">
+          <div class="cat-carrinho-item-info">
+            <div class="cat-carrinho-item-nome">${escapeHtml(it.nome)}${it.tamanho!=null?` <span class="cat-carrinho-item-tam">tam. ${it.tamanho}</span>`:''}</div>
+            <div class="cat-carrinho-item-preco">R$ ${fmtNum(it.preco*it.qtd,2)}</div>
+          </div>
+          <div class="cat-carrinho-item-qtd">
+            <button type="button" onclick="Carrinho.alterarQtd('${it.chave}', -1)" aria-label="Diminuir">−</button>
+            <span>${it.qtd}</span>
+            <button type="button" onclick="Carrinho.alterarQtd('${it.chave}', 1)" aria-label="Aumentar">+</button>
+          </div>
+          <button type="button" class="cat-carrinho-item-remover" onclick="Carrinho.remover('${it.chave}')" aria-label="Remover">🗑️</button>
+        </div>
+      `).join('');
+    }
+    const total = carrinho.reduce((s,it)=>s+it.preco*it.qtd, 0);
+    document.getElementById('catCarrinhoTotal').textContent = `R$ ${fmtNum(total,2)}`;
+    document.getElementById('catBtnPedido').disabled = carrinho.length===0;
+  },
+  montarMensagem(){
+    const linhas = carrinho.map(it=>{
+      const tam = it.tamanho!=null ? ` (tam. ${it.tamanho})` : '';
+      return `• ${it.qtd}x ${it.nome}${tam} — R$ ${fmtNum(it.preco*it.qtd,2)}`;
+    });
+    const total = carrinho.reduce((s,it)=>s+it.preco*it.qtd, 0);
+    return `Olá! Vim pelo catálogo online${CATALOGO.empresaNome?` da ${CATALOGO.empresaNome}`:''} e gostaria de fazer este pedido:\n\n${linhas.join('\n')}\n\nTotal: R$ ${fmtNum(total,2)}`;
+  },
+  fazerPedido(){
+    if(carrinho.length===0) return;
+    const aviso = document.getElementById('catAvisoWhatsapp');
+    if(!CATALOGO.whatsapp){
+      aviso.textContent = 'Este catálogo ainda não tem um WhatsApp configurado para receber pedidos.';
+      aviso.style.display = 'block';
+      return;
+    }
+    aviso.style.display = 'none';
+    const texto = this.montarMensagem();
+    const url = `https://wa.me/${CATALOGO.whatsapp}?text=${encodeURIComponent(texto)}`;
+    window.open(url, '_blank');
+  }
+};
+
+document.addEventListener('DOMContentLoaded', iniciarCatalogo);

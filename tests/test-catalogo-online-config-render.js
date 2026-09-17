@@ -1,0 +1,114 @@
+/* =====================================================================
+   Smoke test do card "Catálogo Online" na tela de Configurações — parte
+   da Etapa C/D do Catálogo Online (piloto VK Shoes): é aqui que a
+   empresa ativa o catálogo, define o identificador (slug) usado no link
+   público e o WhatsApp que recebe os pedidos.
+   ===================================================================== */
+const { chromium } = require('playwright');
+const path = require('path');
+
+(async () => {
+  const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
+  const page = await browser.newPage();
+  const pageErrors = [];
+  page.on('pageerror', e => pageErrors.push(e.message));
+  page.on('dialog', dialog => dialog.accept());
+  page.on('console', msg => {
+    if(msg.type()==='error' && !msg.text().includes('ERR_TUNNEL_CONNECTION_FAILED') && !msg.text().includes('Failed to load resource')){
+      pageErrors.push('[console.error] ' + msg.text());
+    }
+  });
+
+  await page.goto('file://' + path.resolve(__dirname, '..', 'index.html'));
+  await page.waitForTimeout(300);
+
+  await page.evaluate(() => {
+    window._sb = () => ({
+      from(){
+        const self = {
+          select(){ return self; }, eq(){ return self; }, order(){ return self; }, limit(){ return self; }, single(){ return self; },
+          insert(row){ return Promise.resolve({ data: Array.isArray(row)?row:[row], error: null }); },
+          update(){ return { eq(){ return Promise.resolve({ data:[], error:null }); } }; },
+          delete(){ return { eq(){ return Promise.resolve({ data:[], error:null }); } }; },
+          upsert(row){ return Promise.resolve({ data:[row], error:null }); },
+          then(resolve){ return Promise.resolve(resolve({ data:[], error:null })); }
+        };
+        return self;
+      }
+    });
+
+    Store._state = {
+      meta:{ empresa:'VK Shoes', faturamentoMedioMensal:null, segmentoNegocio:null, saldoInicialCaixa:null, saldoInicialData:null, atualizadoEm:null, catalogoAtivo:false, catalogoSlug:null, whatsappCatalogo:'' },
+      insumos:[], fichas:[], custosFixos:[], taxas:[], notificacoes:[],
+      categorias:[], entradas:[], saidas:[], planejado:[],
+      clientes:[], vendas:[], servicos:[], metas:[], reservas:[], contratos:[],
+      caixinhas:[], caixinhasLancamentos:[],
+      usuariosEmpresa:[{ id:'user-1', nome:'Dona VK', email:'vk@vkshoes.com', papel:'company_admin', funcao:'', criadoEm:new Date().toISOString(), ultimoAcesso:null }]
+    };
+    Store._companyId = 'comp-vkshoes';
+    Auth.state = { session:{}, userId:'user-1', nome:'Dona VK', email:'vk@vkshoes.com', papel:'company_admin', companyId:'comp-vkshoes', empresaNome:'VK Shoes' };
+    document.getElementById('loginScreen').style.display = 'none';
+    document.getElementById('appShell').style.display = 'flex';
+    App.wireStaticUI();
+    App.montarMenu();
+    location.hash = '#/config';
+  });
+
+  const checks = [];
+  function check(name, cond){ checks.push({name, ok: !!cond}); }
+
+  await page.waitForTimeout(250);
+
+  const textoInicial = await page.locator('#viewRoot').innerText();
+  check('Tela de Configurações mostra o card "Catálogo Online"', textoInicial.includes('Catálogo Online'));
+  check('Card mostra o selo "Piloto VK Shoes"', /piloto vk shoes/i.test(textoInicial));
+  check('Checkbox de ativar catálogo começa desmarcado', await page.evaluate(() => !document.getElementById('cfg_catalogoAtivo').checked));
+  check('Campo de slug começa vazio', await page.inputValue('#cfg_catalogoSlug') === '');
+  check('Sem slug/ativo ainda, não mostra o link público', !await page.evaluate(() => !!document.getElementById('cfg_linkCatalogo')));
+
+  /* ---------- Ativar o catálogo ---------- */
+  await page.check('#cfg_catalogoAtivo');
+  await page.waitForTimeout(150);
+  check('Ativar o catálogo grava catalogoAtivo=true no Store', await page.evaluate(() => Store.get().meta.catalogoAtivo === true));
+  check('Só ativo, sem slug ainda, continua sem mostrar o link (pede pra definir o slug)', !await page.evaluate(() => !!document.getElementById('cfg_linkCatalogo')));
+
+  /* ---------- Definir o slug, com espaço/acento/maiúscula (deve normalizar) ---------- */
+  await page.fill('#cfg_catalogoSlug', 'VK Shoes!');
+  await page.locator('#cfg_catalogoSlug').dispatchEvent('change');
+  await page.waitForTimeout(150);
+  check('O slug digitado com espaço/maiúscula/símbolo é normalizado para "vk-shoes"', await page.evaluate(() => Store.get().meta.catalogoSlug === 'vk-shoes'));
+  check('O campo na tela também mostra o slug já normalizado', await page.inputValue('#cfg_catalogoSlug') === 'vk-shoes');
+
+  /* ---------- Com ativo=true e slug definido, o link público aparece ---------- */
+  await page.waitForTimeout(150);
+  check('Agora aparece o campo do link público do catálogo', await page.evaluate(() => !!document.getElementById('cfg_linkCatalogo')));
+  const link = await page.inputValue('#cfg_linkCatalogo');
+  check('O link público aponta pra catalogo.html com o slug certo', link.includes('catalogo.html?empresa=vk-shoes'));
+  check('Aparece um botão para copiar o link', /copiar link/i.test(await page.locator('#viewRoot').innerText()));
+  check('Aparece um link para abrir o catálogo em outra aba', await page.evaluate(() => { const a = [...document.querySelectorAll('#viewRoot a')].find(a=>/abrir catálogo/i.test(a.textContent)); return !!a && a.target === '_blank'; }));
+
+  /* ---------- WhatsApp: só dígitos são guardados ---------- */
+  await page.fill('#cfg_whatsappCatalogo', '(85) 99999-9999');
+  await page.locator('#cfg_whatsappCatalogo').dispatchEvent('change');
+  await page.waitForTimeout(150);
+  check('O WhatsApp digitado com formatação é guardado só com os dígitos', await page.evaluate(() => Store.get().meta.whatsappCatalogo === '85999999999'));
+  check('O campo na tela mostra só os dígitos', await page.inputValue('#cfg_whatsappCatalogo') === '85999999999');
+
+  /* ---------- Desativar o catálogo esconde o link de novo ---------- */
+  await page.uncheck('#cfg_catalogoAtivo');
+  await page.waitForTimeout(150);
+  check('Desativar o catálogo grava catalogoAtivo=false', await page.evaluate(() => Store.get().meta.catalogoAtivo === false));
+  check('Desativado, o link público some da tela (mas o slug continua salvo)', !await page.evaluate(() => !!document.getElementById('cfg_linkCatalogo')));
+  check('O slug continua salvo mesmo com o catálogo desativado', await page.evaluate(() => Store.get().meta.catalogoSlug === 'vk-shoes'));
+
+  check('Nenhum erro de JS durante todo o teste', pageErrors.length === 0);
+
+  console.log('=== RESULTADO (Catálogo Online — config do catálogo em Configurações) ===');
+  if(pageErrors.length) console.log('Erros JS:', pageErrors);
+  let allOk = true;
+  checks.forEach(c=>{ console.log((c.ok?'OK  ':'FAIL')+' - '+c.name); if(!c.ok) allOk=false; });
+  console.log(allOk ? '\nTODOS OS TESTES PASSARAM' : '\nALGUM TESTE FALHOU');
+
+  await browser.close();
+  process.exit(allOk?0:1);
+})();

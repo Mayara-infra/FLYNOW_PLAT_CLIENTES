@@ -1,0 +1,100 @@
+/* =====================================================================
+   FLYNOW GESTÃO — Catálogo Online (piloto VK Shoes): vitrine pública
+   Etapa C + D. Estilo próprio, independente de css/styles.css (a página
+   pública não carrega o app inteiro) — mesma paleta de marca da FLYNOW.
+   ===================================================================== */
+:root{
+  --cat-azul-900:#211F33;
+  --cat-acento-600:#6E74B0;
+  --cat-acento-500:#8890C8;
+  --cat-acento-100:#EEF0FA;
+  --cat-branco:#FFFFFF;
+  --cat-bg:#F5F5F8;
+  --cat-texto:#232238;
+  --cat-texto-suave:#605F72;
+  --cat-texto-fraco:#94939F;
+  --cat-borda:#E2E1E9;
+  --cat-alerta:#B9770E;
+  --cat-alerta-bg:#FDF3E3;
+  --cat-ok:#1E9E4F;
+  --cat-sombra:0 6px 20px rgba(33,31,51,0.12);
+  --cat-raio:14px;
+}
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;}
+body{
+  background:var(--cat-bg);
+  color:var(--cat-texto);
+  font-family:'Inter',system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  line-height:1.5;
+  -webkit-font-smoothing:antialiased;
+  padding-bottom:40px;
+}
+h1,h2{font-family:'Poppins',system-ui,sans-serif;font-weight:700;color:var(--cat-azul-900);margin:0;}
+button{font-family:inherit;cursor:pointer;}
+
+.cat-header{background:linear-gradient(120deg,var(--cat-azul-900),var(--cat-acento-600));padding:26px 18px 30px;}
+.cat-header-inner{max-width:1080px;margin:0 auto;}
+.cat-marca{color:rgba(255,255,255,.75);font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;margin-bottom:4px;}
+.cat-header h1{color:#fff;font-size:22px;}
+
+.cat-root{max-width:1080px;margin:-16px auto 0;padding:0 14px;}
+.cat-msg{text-align:center;color:var(--cat-texto-fraco);padding:40px 16px;font-size:14.5px;}
+.cat-msg-erro{background:#fff;border-radius:var(--cat-raio);box-shadow:var(--cat-sombra);margin-top:10px;}
+
+.cat-filtros{display:flex;gap:8px;overflow-x:auto;padding:14px 2px;-webkit-overflow-scrolling:touch;}
+.cat-filtro-pill{flex:none;background:#fff;border:1.5px solid var(--cat-borda);border-radius:20px;padding:7px 15px;font-size:13px;font-weight:600;color:var(--cat-texto-suave);white-space:nowrap;transition:.15s;}
+.cat-filtro-pill.ativo{background:var(--cat-azul-900);border-color:var(--cat-azul-900);color:#fff;}
+
+.cat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px;padding:6px 2px 30px;}
+
+.cat-card{background:#fff;border-radius:var(--cat-raio);box-shadow:var(--cat-sombra);overflow:hidden;display:flex;flex-direction:column;}
+.cat-card-foto{width:100%;aspect-ratio:1/1;object-fit:cover;display:block;background:var(--cat-acento-100);}
+.cat-card-foto-vazia{display:flex;align-items:center;justify-content:center;font-size:38px;color:var(--cat-acento-500);}
+.cat-card-corpo{padding:13px 14px 15px;display:flex;flex-direction:column;gap:6px;flex:1;}
+.cat-card-nome{font-weight:700;font-size:14.5px;color:var(--cat-azul-900);}
+.cat-card-desc{font-size:12.5px;color:var(--cat-texto-fraco);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+.cat-card-preco{font-size:16.5px;font-weight:700;color:var(--cat-acento-600);margin-top:2px;}
+
+.cat-tamanhos{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px;}
+.cat-tamanho-chip{min-width:34px;height:34px;padding:0 6px;border-radius:8px;border:1.5px solid var(--cat-borda);background:var(--cat-bg);font-size:12.5px;font-weight:700;color:var(--cat-texto);}
+.cat-tamanho-chip.selecionado{border-color:var(--cat-acento-600);background:var(--cat-acento-100);color:var(--cat-azul-900);}
+.cat-tamanho-chip.esgotado{color:var(--cat-texto-fraco);background:#F4F4F6;border-color:#EEEEF2;text-decoration:line-through;cursor:not-allowed;}
+.cat-esgotado-msg{font-size:12px;font-weight:700;color:var(--cat-alerta);background:var(--cat-alerta-bg);border-radius:8px;padding:5px 8px;margin:2px 0 0;}
+
+.cat-btn-add{margin-top:auto;padding-top:9px;border:none;background:var(--cat-azul-900);color:#fff;border-radius:9px;padding:10px 12px;font-size:13.5px;font-weight:700;transition:.15s;}
+.cat-btn-add:not(:disabled):hover{background:var(--cat-acento-600);}
+.cat-btn-add:disabled{background:#DEDCE8;color:var(--cat-texto-fraco);cursor:not-allowed;}
+
+/* ---------------- Carrinho flutuante ---------------- */
+.cat-carrinho-btn{position:fixed;right:18px;bottom:18px;z-index:40;background:var(--cat-azul-900);color:#fff;border:none;border-radius:30px;padding:14px 18px;font-size:16px;font-weight:700;box-shadow:var(--cat-sombra);display:flex;align-items:center;gap:8px;}
+.cat-carrinho-qtd{background:#fff;color:var(--cat-azul-900);border-radius:20px;padding:1px 8px;font-size:12.5px;}
+
+.cat-carrinho-overlay{position:fixed;inset:0;background:rgba(33,31,51,.45);z-index:50;display:flex;justify-content:flex-end;}
+.cat-carrinho-painel{width:min(400px,100%);background:#fff;height:100%;display:flex;flex-direction:column;box-shadow:-8px 0 24px rgba(0,0,0,.15);}
+.cat-carrinho-topo{display:flex;justify-content:space-between;align-items:center;padding:16px 18px;border-bottom:1px solid var(--cat-borda);}
+.cat-carrinho-topo h2{font-size:16px;}
+.cat-fechar{background:none;border:none;font-size:18px;color:var(--cat-texto-suave);}
+.cat-carrinho-itens{flex:1;overflow-y:auto;padding:10px 18px;}
+.cat-carrinho-item{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--cat-borda);}
+.cat-carrinho-item-info{flex:1;min-width:0;}
+.cat-carrinho-item-nome{font-size:13.5px;font-weight:600;color:var(--cat-azul-900);}
+.cat-carrinho-item-tam{font-weight:400;color:var(--cat-texto-fraco);}
+.cat-carrinho-item-preco{font-size:12.5px;color:var(--cat-texto-suave);margin-top:2px;}
+.cat-carrinho-item-qtd{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;}
+.cat-carrinho-item-qtd button{width:24px;height:24px;border-radius:6px;border:1px solid var(--cat-borda);background:var(--cat-bg);}
+.cat-carrinho-item-remover{background:none;border:none;font-size:14px;opacity:.7;}
+.cat-carrinho-rodape{padding:14px 18px 18px;border-top:1px solid var(--cat-borda);}
+.cat-carrinho-total{display:flex;justify-content:space-between;align-items:center;font-size:15px;margin-bottom:12px;}
+.cat-carrinho-total strong{font-size:19px;color:var(--cat-azul-900);}
+.cat-btn-whatsapp{width:100%;border:none;background:var(--cat-ok);color:#fff;padding:13px;border-radius:10px;font-size:14.5px;font-weight:700;}
+.cat-btn-whatsapp:disabled{background:#DEDCE8;color:var(--cat-texto-fraco);cursor:not-allowed;}
+.cat-aviso-whatsapp{color:var(--cat-alerta);font-size:12px;margin:8px 0 0;}
+
+.cat-toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);background:var(--cat-azul-900);color:#fff;padding:10px 18px;border-radius:24px;font-size:13.5px;font-weight:600;opacity:0;pointer-events:none;transition:.2s;z-index:60;}
+.cat-toast.mostrar{opacity:1;transform:translate(-50%,0);}
+
+@media (max-width:600px){
+  .cat-carrinho-overlay{align-items:flex-end;}
+  .cat-carrinho-painel{width:100%;height:auto;max-height:85vh;border-radius:18px 18px 0 0;}
+}

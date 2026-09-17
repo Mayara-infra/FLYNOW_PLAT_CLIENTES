@@ -36,6 +36,38 @@ function renderConfig(root){
       </div>
     </div>
 
+    <div class="card catalogo-config-card">
+      <div class="card-header"><h2>Catálogo Online <span class="badge-piloto" style="position:static;display:inline-block;vertical-align:middle;margin-left:6px;">Piloto VK Shoes</span></h2><p>Uma vitrine pública (sem login) com os produtos marcados como "Visível no catálogo" em Fichas Técnicas. O cliente escolhe os itens e o tamanho, e o pedido é enviado pronto pelo WhatsApp — não há pagamento nem checkout dentro do sistema.</p></div>
+      <div class="form-grid">
+        <div class="field" style="display:flex;align-items:center;gap:8px;">
+          <input type="checkbox" id="cfg_catalogoAtivo" style="width:18px;height:18px;" ${state.meta.catalogoAtivo?'checked':''} onchange="Store.updateMeta({catalogoAtivo:this.checked});showToast(this.checked?'Catálogo ativado.':'Catálogo desativado.');App.rerender();">
+          <label for="cfg_catalogoAtivo" style="margin:0;">Ativar catálogo online</label>
+        </div>
+        <div class="field">
+          <label>Identificador da loja (slug)</label>
+          <input type="text" id="cfg_catalogoSlug" value="${escapeHtml(state.meta.catalogoSlug||'')}" placeholder="Ex: vk-shoes" onchange="_catalogo_salvarSlug(this)">
+          <span class="help">Usado no link do catálogo. Só letras minúsculas, números e hífen — sem espaço ou acento.</span>
+        </div>
+        <div class="field">
+          <label>WhatsApp para receber os pedidos</label>
+          <input type="text" id="cfg_whatsappCatalogo" value="${escapeHtml(state.meta.whatsappCatalogo||'')}" placeholder="Ex: 5585999999999 (DDI + DDD + número)" onchange="_catalogo_salvarWhatsapp(this)">
+          <span class="help">Só números, com o 55 do Brasil na frente. É pra este número que o botão "Fazer pedido" da vitrine envia a mensagem.</span>
+        </div>
+        ${state.meta.catalogoAtivo && state.meta.catalogoSlug ? `
+        <div class="field" style="grid-column:1/-1;">
+          <label>Link do catálogo (compartilhe no Instagram, WhatsApp etc.)</label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input type="text" id="cfg_linkCatalogo" readonly value="${escapeHtml(_catalogo_urlPublica(state.meta.catalogoSlug))}" style="flex:1;min-width:220px;background:var(--acento-100);">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="_catalogo_copiarLink()">🔗 Copiar link</button>
+            <a class="btn btn-secondary btn-sm" href="${escapeHtml(_catalogo_urlPublica(state.meta.catalogoSlug))}" target="_blank" rel="noopener">Abrir catálogo</a>
+          </div>
+        </div>` : `
+        <div class="field" style="grid-column:1/-1;">
+          <span class="help">${!state.meta.catalogoAtivo ? 'Ative o catálogo acima' : 'Defina um identificador (slug) acima'} para gerar o link público.</span>
+        </div>`}
+      </div>
+    </div>
+
     <div class="card">
       <div class="card-header"><h2>Sobre o cálculo</h2></div>
       <p class="small-muted">A fórmula de precificação usada nesta versão é provisória. Veja os detalhes e onde ela está no código.</p>
@@ -61,6 +93,51 @@ function renderConfig(root){
       <p class="small-muted">FLYNOW GESTÃO — Etapa 1 (login + empresa + banco de dados). Seus dados agora ficam salvos com segurança em um banco de dados, vinculados à sua empresa, protegidos por login — e não se perdem ao fechar o navegador. O módulo de precificação usado aqui é o mesmo de antes; os próximos módulos (entradas, saídas, clientes, vendas, metas...) serão adicionados nas próximas etapas.</p>
     </div>
   `;
+}
+
+/* ---------------- Catálogo Online (piloto VK Shoes) — Etapa C/D ---------------- */
+
+/** Monta a URL pública da vitrine a partir do slug — usada só pra exibir/copiar (a página catalogo.html lê o slug direto da URL). */
+function _catalogo_urlPublica(slug){
+  const base = location.href.replace(/index\.html.*$/, '').replace(/\/[^/]*$/, '/');
+  return `${base}catalogo.html?empresa=${encodeURIComponent(slug)}`;
+}
+
+/** "VK Shoes 2" -> "vk-shoes-2": só letras minúsculas, números e hífen, sem espaço/acento. */
+function _catalogo_normalizarSlug(valor){
+  return (valor||'')
+    .normalize('NFD').replace(/[̀-ͯ]/g, '') // remove acentos
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function _catalogo_salvarSlug(input){
+  const slug = _catalogo_normalizarSlug(input.value);
+  input.value = slug;
+  Store.updateMeta({catalogoSlug: slug || null});
+  showToast(slug ? 'Salvo.' : 'Identificador removido.');
+  App.rerender();
+}
+
+/** Guarda só dígitos (com DDI) — é o formato que o link wa.me exige. */
+function _catalogo_salvarWhatsapp(input){
+  const numero = (input.value||'').replace(/\D+/g, '');
+  input.value = numero;
+  Store.updateMeta({whatsappCatalogo: numero});
+  showToast('Salvo.');
+}
+
+async function _catalogo_copiarLink(){
+  const input = document.getElementById('cfg_linkCatalogo');
+  if(!input) return;
+  try{
+    await navigator.clipboard.writeText(input.value);
+  }catch(e){
+    input.select();
+    document.execCommand('copy');
+  }
+  showToast('Link copiado.');
 }
 
 function baixarBackupJSON(){
