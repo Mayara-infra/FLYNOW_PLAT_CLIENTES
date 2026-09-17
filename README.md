@@ -1398,6 +1398,8 @@ A Mayara mandou uma rodada de feedback visual/estrutural depois de ver a vitrine
 
 **`sql/029_catalogo_online_branding.sql`** no SQL Editor do Supabase — adiciona as 4 colunas de logo/cores em `companies` e atualiza a view pública `vw_catalogo_publico` (`sql/028`) para também expor `logo_url`/`cor_primaria`/`cor_secundaria` (dados de marca/visual, nunca informação sensível — não muda nada da segurança da view). Seguro rodar mais de uma vez. Precisa já ter rodado o `sql/025` e o `sql/028` antes.
 
+**Correção pós-entrega:** a primeira versão deste arquivo dava o erro `cannot change name of view column "produto_id" to "logo_url"` ao rodar no Supabase. Causa: o Postgres só permite que um `create or replace view` ACRESCENTE coluna no final da lista do `select` — as 3 colunas novas (`logo_url`/`cor_primaria`/`cor_secundaria`) tinham sido colocadas logo depois de `whatsapp` e antes de `produto_id`, o que "empurra" a posição de todas as colunas seguintes (o Postgres exige que toda coluna já existente continue na mesma posição). Corrigido movendo as 3 colunas novas para o final do `select` (depois de `fotos`) — o comportamento da view não muda em nada, só a ordem das colunas no SQL; como o código lê cada campo pelo nome (`data[0].logo_url` etc., nunca por posição), nenhum outro arquivo precisou de ajuste.
+
 ### 48.2 Arquivos novos
 
 - **`js/render-catalogo.js`** — a nova tela "Cadastros → Catálogo" (lista de produtos + edição do catálogo de cada um), com o conteúdo que antes vivia dentro de `js/render-fichas.js`.

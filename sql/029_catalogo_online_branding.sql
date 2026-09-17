@@ -25,15 +25,20 @@ comment on column public.companies.catalogo_cor_secundaria is 'Cor de destaque (
 -- Atualiza a view pública (sql/028) para também expor esses 3 campos —
 -- continuam sendo dados "de marca" (visual), nunca informação sensível,
 -- então não muda nada da lógica de segurança da view, só adiciona colunas.
+-- Importante: o Postgres só deixa "CREATE OR REPLACE VIEW" ACRESCENTAR
+-- coluna no FINAL da lista do select — nunca inserir uma coluna no meio,
+-- porque isso "empurraria" a posição das colunas que já existiam (ex.:
+-- produto_id deixaria de ser a 5ª coluna) e o Postgres recusa essa troca
+-- com o erro "cannot change name of view column ... to ...". Por isso
+-- logo_url/cor_primaria/cor_secundaria entram no FINAL do select, depois
+-- de "fotos" — nunca antes de produto_id como numa primeira versão deste
+-- arquivo (corrigido depois que a usuária rodou e recebeu esse erro).
 create or replace view public.vw_catalogo_publico as
 select
   c.id                                  as company_id,
   c.catalogo_slug                       as slug,
   c.nome                                as empresa_nome,
   c.whatsapp_catalogo                   as whatsapp,
-  c.catalogo_logo_url                   as logo_url,
-  c.catalogo_cor_primaria               as cor_primaria,
-  c.catalogo_cor_secundaria             as cor_secundaria,
   f.id                                  as produto_id,
   f.nome                                as produto_nome,
   coalesce(f.categoria, 'Outros')       as categoria,
@@ -50,7 +55,10 @@ select
     select json_agg(json_build_object('url', ft.url, 'capa', ft.capa) order by ft.ordem)
     from public.fichas_tecnicas_fotos ft
     where ft.ficha_id = f.id
-  )                                      as fotos
+  )                                      as fotos,
+  c.catalogo_logo_url                   as logo_url,
+  c.catalogo_cor_primaria               as cor_primaria,
+  c.catalogo_cor_secundaria             as cor_secundaria
 from public.fichas_tecnicas f
 join public.companies c on c.id = f.company_id
 where c.catalogo_ativo = true
