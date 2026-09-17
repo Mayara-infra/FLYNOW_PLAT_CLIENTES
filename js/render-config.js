@@ -98,9 +98,16 @@ function renderConfig(root){
 /* ---------------- Catálogo Online (piloto VK Shoes) — Etapa C/D ---------------- */
 
 /** Monta a URL pública da vitrine a partir do slug — usada só pra exibir/copiar (a página catalogo.html lê o slug direto da URL). */
+/** Monta a URL pública da vitrine a partir do slug — usada só pra exibir/copiar
+ * (a página catalogo.html lê o slug direto da URL). Usa location.pathname (nunca
+ * location.hash) de propósito: o app usa rotas com "#/..." (ex: "#/config") pra
+ * navegar por dentro da tela de login — se essa função usasse location.href
+ * direto, o link ficaria ".../#/catalogo.html?empresa=..." (dentro do roteador
+ * da própria SPA, que não conhece essa rota) em vez de um link pra a página
+ * catalogo.html de verdade. */
 function _catalogo_urlPublica(slug){
-  const base = location.href.replace(/index\.html.*$/, '').replace(/\/[^/]*$/, '/');
-  return `${base}catalogo.html?empresa=${encodeURIComponent(slug)}`;
+  const dir = location.pathname.replace(/[^/]*$/, ''); // mantém só até a última "/", tira "index.html" (se houver) e qualquer rota
+  return `${location.origin}${dir}catalogo.html?empresa=${encodeURIComponent(slug)}`;
 }
 
 /** "VK Shoes 2" -> "vk-shoes-2": só letras minúsculas, números e hífen, sem espaço/acento. */

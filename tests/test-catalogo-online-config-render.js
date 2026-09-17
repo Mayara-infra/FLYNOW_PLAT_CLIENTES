@@ -84,6 +84,7 @@ const path = require('path');
   check('Agora aparece o campo do link público do catálogo', await page.evaluate(() => !!document.getElementById('cfg_linkCatalogo')));
   const link = await page.inputValue('#cfg_linkCatalogo');
   check('O link público aponta pra catalogo.html com o slug certo', link.includes('catalogo.html?empresa=vk-shoes'));
+  check('O link NUNCA fica dentro da rota "#/..." do app (senão o roteador interno da SPA tenta abrir "catalogo.html" como se fosse uma tela sua, em vez da página pública de verdade)', !link.includes('#'));
   check('Aparece um botão para copiar o link', /copiar link/i.test(await page.locator('#viewRoot').innerText()));
   check('Aparece um link para abrir o catálogo em outra aba', await page.evaluate(() => { const a = [...document.querySelectorAll('#viewRoot a')].find(a=>/abrir catálogo/i.test(a.textContent)); return !!a && a.target === '_blank'; }));
 
