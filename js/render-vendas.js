@@ -183,7 +183,7 @@ function _venda_mudarItem(idx, id){
     const f = state.fichas.find(x=>x.id===id);
     linha.fichaId = id;
     linha.precoUnitario = f ? _precoSugeridoOuAtual(f) : 0;
-    // Catálogo Online (piloto VK Shoes) — Etapa B: trocar de produto reseta
+    // Catálogo Online — Etapa B: trocar de produto reseta
     // o tamanho escolhido (os tamanhos disponíveis mudam de um produto pro
     // outro; nunca reaproveita um tamanho do produto anterior).
     linha.tamanho = null;
@@ -205,7 +205,7 @@ function _venda_rerenderRows(){
     let avisoEstoque = '';
     let seletorTamanho = '';
     if(fichaSelecionada && fichaSelecionada.temVariacao){
-      // Catálogo Online (piloto VK Shoes) — Etapa B: exige escolher o
+      // Catálogo Online — Etapa B: exige escolher o
       // tamanho vendido; o aviso de estoque passa a ser sobre esse tamanho.
       seletorTamanho = `
         <select onchange="_venda_setCampo(${idx},'tamanho',this.value)" style="grid-column:1/-1;max-width:220px;">
@@ -260,7 +260,7 @@ function salvarVenda(){
   if(!data){ showToast('Informe a data da venda.', 'erro'); return; }
   const itensValidos = window._vendaItens.filter(it=>(it.fichaId || it.servicoId) && it.quantidade>0 && it.precoUnitario>=0);
   if(itensValidos.length===0){ showToast('Adicione pelo menos um item válido (quantidade maior que zero).', 'erro'); return; }
-  // Catálogo Online (piloto VK Shoes) — Etapa B: todo item de produto com
+  // Catálogo Online — Etapa B: todo item de produto com
   // variação de tamanho precisa ter um tamanho escolhido antes de salvar.
   const faltaTamanho = itensValidos.some(it=>{
     if(it.tipo!=='produto' || !it.fichaId) return false;
@@ -422,7 +422,7 @@ function _lanc_atualizarSemana(){
   if(el) el.value = Calc.semanaDoAno(data) ?? '';
 }
 /**
- * Catálogo Online (piloto VK Shoes) — Etapa B: monta as <option> do seletor
+ * Catálogo Online — Etapa B: monta as <option> do seletor
  * de tamanho a partir das variações já cadastradas no produto (ver Etapa A),
  * mostrando o estoque de cada tamanho pra ajudar a escolher (e deixando claro
  * quando um tamanho está esgotado, sem impedir a venda — ver Store.addVenda).
@@ -443,7 +443,7 @@ function _lanc_mudarItem(){
   const selectTamanho = document.getElementById('lc_tamanho');
   if(wrapQtd) wrapQtd.style.display = itemId ? '' : 'none';
   if(wrapStatus) wrapStatus.style.display = itemId ? '' : 'none';
-  // Catálogo Online (piloto VK Shoes) — Etapa B: produto com variação de
+  // Catálogo Online — Etapa B: produto com variação de
   // tamanho passa a exigir escolher o tamanho vendido, pra descontar do
   // tamanho certo (nunca do "estoque atual" genérico, que aqui é só a soma
   // de todos os tamanhos — ver sql/025).
@@ -510,7 +510,7 @@ function _lanc_recalcularValor(){
   // Aviso de estoque só se aplica a produtos — serviços não têm estoque.
   if(avisoEl){
     if(ficha && ficha.temVariacao){
-      // Catálogo Online (piloto VK Shoes) — Etapa B: aviso é sobre o
+      // Catálogo Online — Etapa B: aviso é sobre o
       // TAMANHO escolhido, não sobre o "estoque atual" genérico da ficha
       // (que é só a soma de todos os tamanhos).
       const tamanhoSel = document.getElementById('lc_tamanho');
@@ -561,7 +561,7 @@ function salvarLancamento(){
     const nomeItem = ficha ? ficha.nome : (servico ? servico.nome : '');
     const quantidade = parseFloat(document.getElementById('lc_quantidade').value) || 0;
     if(quantidade<=0){ showToast('Informe uma quantidade maior que zero.', 'erro'); return; }
-    // Catálogo Online (piloto VK Shoes) — Etapa B: produto com variação de
+    // Catálogo Online — Etapa B: produto com variação de
     // tamanho passa a EXIGIR o tamanho vendido (sem ele não dá pra saber de
     // qual tamanho descontar o estoque). Estoque zerado não bloqueia a venda
     // — só avisa — decisão confirmada com a usuária.

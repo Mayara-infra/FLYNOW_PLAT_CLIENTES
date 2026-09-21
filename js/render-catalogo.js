@@ -1,5 +1,5 @@
 /* =====================================================================
-   FLYNOW GESTÃO — Catálogo Online (piloto VK Shoes): tela própria em
+   FLYNOW GESTÃO — Catálogo Online: tela própria em
    Cadastros → Catálogo (Fase 4, parte 37)
    ---------------------------------------------------------------------
    Até aqui, cadastrar o catálogo de um produto (fotos, tamanhos/estoque,
@@ -24,7 +24,7 @@ function renderCatalogo(root){
     <div class="card">
       <div class="card-header">
         <div>
-          <h2 style="display:flex;align-items:center;gap:8px;">Catálogo Online <span class="badge-piloto">Piloto VK Shoes</span></h2>
+          <h2>Catálogo Online</h2>
           <p>Escolha quais produtos aparecem na vitrine pública, com fotos, descrição e — para produtos com tamanho — o estoque de cada tamanho. Clique num produto para editar o catálogo dele. A vitrine em si (link, WhatsApp, logo, cores) é configurada em Configurações → Catálogo Online.</p>
         </div>
       </div>
@@ -80,7 +80,6 @@ function renderCatalogoProduto(root, id){
         <div class="catalogo-box-title">
           <span class="icon">🛍️</span>
           <h2>${escapeHtml(ficha.nome)}</h2>
-          <span class="badge-piloto">Piloto VK Shoes</span>
         </div>
         <label class="catalogo-toggle-visivel">
           <input type="checkbox" id="fi_visivelCatalogo_${ficha.id}" style="margin:0;" ${ficha.visivelCatalogo?'checked':''} onchange="Store.updateFicha('${ficha.id}',{visivelCatalogo:this.checked});App.rerender();showToast('Salvo.');">
@@ -141,7 +140,7 @@ function renderCatalogoProduto(root, id){
   `;
 }
 
-/** Catálogo Online (piloto VK Shoes) — salva o estoque de um tamanho específico (33 a 44) e atualiza a tela. */
+/** Catálogo Online — salva o estoque de um tamanho específico (33 a 44) e atualiza a tela. */
 function salvarEstoqueVariacaoCatalogo(fichaId, tamanho, valor){
   const qtd = valor==='' ? 0 : parseFloat(valor);
   const r = Store.updateEstoqueVariacao(fichaId, tamanho, qtd<0?0:qtd);
@@ -150,7 +149,7 @@ function salvarEstoqueVariacaoCatalogo(fichaId, tamanho, valor){
   App.navigate('catalogo', fichaId);
 }
 
-/** Catálogo Online (piloto VK Shoes) — envia a foto escolhida para o Storage (bucket "produtos-fotos") e registra no produto. */
+/** Catálogo Online — envia a foto escolhida para o Storage (bucket "produtos-fotos") e registra no produto. */
 async function subirFotoProdutoCatalogo(fichaId){
   const input = document.getElementById('fi_uploadFoto_'+fichaId);
   const file = input && input.files && input.files[0];
@@ -162,7 +161,7 @@ async function subirFotoProdutoCatalogo(fichaId){
   showToast('Foto adicionada.');
 }
 
-/** Catálogo Online (piloto VK Shoes) — remove uma foto do produto (do cadastro e do Storage). */
+/** Catálogo Online — remove uma foto do produto (do cadastro e do Storage). */
 function removerFotoProdutoCatalogo(fichaId, fotoId){
   if(!confirmar('Remover esta foto do produto?')) return;
   const r = Store.removeFotoProduto(fichaId, fotoId);

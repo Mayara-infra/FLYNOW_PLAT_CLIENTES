@@ -188,7 +188,7 @@ const TITULOS = {
   'analise':['Análise Gerencial de Produtos','Comparação entre produtos e alertas inteligentes'],
   'relatorios':['Relatórios','Relatório profissional pronto para exportar'],
   'config':['Configurações','Dados da empresa e opções do sistema'],
-  'catalogo':['Catálogo Online','Fotos, tamanhos, estoque e visibilidade dos produtos que aparecem na vitrine pública (piloto VK Shoes)'],
+  'catalogo':['Catálogo Online','Fotos, tamanhos, estoque e visibilidade dos produtos que aparecem na vitrine pública'],
   // Etapa 6.1 — Admin Flynow (área exclusiva da equipe FLYNOW)
   'admin':['Admin Flynow','Painel administrativo exclusivo da equipe FLYNOW'],
   'admin-empresas':['Empresas','Empresas clientes cadastradas no FLYNOW GESTÃO'],

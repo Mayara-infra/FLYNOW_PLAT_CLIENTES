@@ -273,17 +273,17 @@ hr.divider{border-top:1px solid var(--borda);}
 .sim-control input[type=range]{width:100%;accent-color:var(--acento-600);}
 .sim-control .sim-val{color:var(--acento-600);}
 
-/* ---------------- CATÁLOGO ONLINE (piloto VK Shoes) ---------------- */
+/* ---------------- CATÁLOGO ONLINE ---------------- */
 /* Bloco visual único e destacado (fundo lilás + cabeçalho escuro) pra separar
    claramente o cadastro do catálogo (tamanhos, fotos, visibilidade) do resto
-   dos campos da ficha técnica — ver sql/025 e js/render-fichas.js. */
+   dos campos da ficha técnica — ver sql/025 e js/render-fichas.js.
+   Recurso padrão do sistema, disponível pra qualquer empresa cliente (não é
+   mais um piloto restrito a um único ramo/cliente — Fase 4, parte 38). */
 .catalogo-box{margin-top:24px;border-radius:var(--raio);overflow:hidden;box-shadow:var(--sombra-sm);border:1px solid var(--acento-500);}
 .catalogo-box-header{background:linear-gradient(120deg,var(--azul-900),var(--acento-600));padding:14px 18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;}
 .catalogo-box-title{display:flex;align-items:center;gap:9px;}
 .catalogo-box-title .icon{font-size:19px;line-height:1;}
 .catalogo-box-title h2{color:#fff;font-size:14.5px;margin:0;}
-.badge-piloto{background:var(--acento-600);color:#fff;font-size:10px;font-weight:700;padding:3px 9px;border-radius:20px;text-transform:uppercase;letter-spacing:.3px;}
-.catalogo-box-title .badge-piloto{background:rgba(255,255,255,.2);}
 .catalogo-toggle-visivel{cursor:pointer;display:flex;align-items:center;gap:7px;background:rgba(255,255,255,.16);padding:6px 12px;border-radius:20px;transition:.15s;}
 .catalogo-toggle-visivel:hover{background:rgba(255,255,255,.26);}
 .catalogo-toggle-visivel span{color:#fff;font-size:12px;font-weight:700;white-space:nowrap;}

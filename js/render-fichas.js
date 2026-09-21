@@ -420,7 +420,7 @@ function renderFichaDetalhe(root, id){
   `;
 }
 
-// Catálogo Online (piloto VK Shoes) — salvarEstoqueVariacao/subirFotoProduto/
+// Catálogo Online — salvarEstoqueVariacao/subirFotoProduto/
 // removerFotoProduto foram movidas para js/render-catalogo.js (Fase 4, parte
 // 37, renomeadas com sufixo "Catalogo") junto com a tela que hoje edita isso
 // (Cadastros → Catálogo), que deixou de viver dentro de Fichas Técnicas.
@@ -568,7 +568,7 @@ function _efToggleCamposRevenda(){
   const box = document.getElementById('ef_camposRevenda');
   if(box) box.style.display = tipo==='revenda' ? '' : 'none';
 }
-/** Catálogo Online (piloto VK Shoes): alterna entre o campo manual de "Estoque atual" e o
+/** Catálogo Online: alterna entre o campo manual de "Estoque atual" e o
  * aviso de que o estoque passa a ser controlado por tamanho — ver sql/025. */
 function _efToggleCamposVariacao(){
   const temVariacao = document.getElementById('ef_temVariacao').checked;

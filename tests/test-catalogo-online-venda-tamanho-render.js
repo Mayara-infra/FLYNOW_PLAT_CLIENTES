@@ -1,5 +1,5 @@
 /* =====================================================================
-   Smoke test da Etapa B do Catálogo Online (piloto VK Shoes) — "Vendas
+   Smoke test da Etapa B do Catálogo Online — "Vendas
    exige tamanho" —, num navegador real.
 
    Cobre, no formulário único "Nova entrada" (js/render-vendas.js):
@@ -146,7 +146,7 @@ const path = require('path');
 
   check('Nenhum erro de JS disparado durante todo o teste', pageErrors.length === 0);
 
-  console.log('=== RESULTADO (Catálogo Online — piloto VK Shoes, Etapa B: Vendas exige tamanho) ===');
+  console.log('=== RESULTADO (Catálogo Online — Etapa B: Vendas exige tamanho) ===');
   let allOk = true;
   checks.forEach(c=>{
     console.log((c.ok?'OK  ':'FAIL')+' - '+c.name);

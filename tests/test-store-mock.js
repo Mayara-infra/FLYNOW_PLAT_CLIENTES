@@ -123,7 +123,7 @@ const sandbox = {
   supabaseClient: {
     from: (table)=>builder(table),
     // Mock simples do Storage do Supabase, só o suficiente para testar
-    // Store.uploadFotoProduto (Catálogo Online, piloto VK Shoes) sem
+    // Store.uploadFotoProduto (Catálogo Online) sem
     // precisar de rede/projeto real — não simula erro de upload aqui (isso
     // é testado à parte, forçando sb.storage ausente).
     storage: {
@@ -423,7 +423,7 @@ const testBody = `
   check('Store.getFicha reflete estoqueQtd/estoqueReporEm', Store.getFicha(bolo.id).estoqueQtd === 10 && Store.getFicha(bolo.id).estoqueReporEm === 3);
   check('produtosComEstoqueBaixo NÃO lista o bolo ainda (10 > 3)', Calc.produtosComEstoqueBaixo(Store.get().fichas).every(f=>f.id!==bolo.id));
 
-  // ---------------- Catálogo Online (piloto VK Shoes) — fotos, variação de tamanho, campos de catálogo ----------------
+  // ---------------- Catálogo Online — fotos, variação de tamanho, campos de catálogo ----------------
   const tenis = Store.addFicha({ nome:'Tênis Casual', tipoProduto:'revenda', precoCompra:80, precoAtual:150 });
   await flush();
   check('addFicha nasce sem variação de tamanho por padrão (temVariacao=false)', Store.getFicha(tenis.id).temVariacao === false);

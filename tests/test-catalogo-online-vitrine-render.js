@@ -1,5 +1,5 @@
 /* =====================================================================
-   Smoke test da vitrine pública do Catálogo Online (piloto VK Shoes) —
+   Smoke test da vitrine pública do Catálogo Online —
    Etapa C (vitrine, só leitura, sem login) + Etapa D (carrinho + pedido
    via WhatsApp), num navegador real, abrindo catalogo.html diretamente
    (a página não passa pelo app autenticado).

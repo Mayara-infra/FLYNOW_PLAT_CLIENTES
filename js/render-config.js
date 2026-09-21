@@ -37,7 +37,7 @@ function renderConfig(root){
     </div>
 
     <div class="card catalogo-config-card">
-      <div class="card-header"><h2>Catálogo Online <span class="badge-piloto" style="position:static;display:inline-block;vertical-align:middle;margin-left:6px;">Piloto VK Shoes</span></h2><p>Uma vitrine pública (sem login) com os produtos marcados como "Visível no catálogo" em Fichas Técnicas. O cliente escolhe os itens e o tamanho, e o pedido é enviado pronto pelo WhatsApp — não há pagamento nem checkout dentro do sistema.</p></div>
+      <div class="card-header"><h2>Catálogo Online</h2><p>Uma vitrine pública (sem login) com os produtos marcados como "Visível no catálogo" em Fichas Técnicas. O cliente escolhe os itens e o tamanho, e o pedido é enviado pronto pelo WhatsApp — não há pagamento nem checkout dentro do sistema.</p></div>
       <div class="form-grid">
         <div class="field" style="display:flex;align-items:center;gap:8px;">
           <input type="checkbox" id="cfg_catalogoAtivo" style="width:18px;height:18px;" ${state.meta.catalogoAtivo?'checked':''} onchange="Store.updateMeta({catalogoAtivo:this.checked});showToast(this.checked?'Catálogo ativado.':'Catálogo desativado.');App.rerender();">
@@ -45,7 +45,7 @@ function renderConfig(root){
         </div>
         <div class="field">
           <label>Identificador da loja (slug)</label>
-          <input type="text" id="cfg_catalogoSlug" value="${escapeHtml(state.meta.catalogoSlug||'')}" placeholder="Ex: vk-shoes" onchange="_catalogo_salvarSlug(this)">
+          <input type="text" id="cfg_catalogoSlug" value="${escapeHtml(state.meta.catalogoSlug||'')}" placeholder="Ex: minha-loja" onchange="_catalogo_salvarSlug(this)">
           <span class="help">Usado no link do catálogo. Só letras minúsculas, números e hífen — sem espaço ou acento.</span>
         </div>
         <div class="field">
@@ -127,7 +127,7 @@ function renderConfig(root){
   `;
 }
 
-/* ---------------- Catálogo Online (piloto VK Shoes) — Etapa C/D ---------------- */
+/* ---------------- Catálogo Online — Etapa C/D ---------------- */
 
 /** Monta a URL pública da vitrine a partir do slug — usada só pra exibir/copiar
  * (a página catalogo.html lê o slug direto da URL). Usa location.pathname (nunca
@@ -141,7 +141,7 @@ function _catalogo_urlPublica(slug){
   return `${location.origin}${dir}catalogo.html?empresa=${encodeURIComponent(slug)}`;
 }
 
-/** "VK Shoes 2" -> "vk-shoes-2": só letras minúsculas, números e hífen, sem espaço/acento. */
+/** "Doce & Cia 2" -> "doce-cia-2": só letras minúsculas, números e hífen, sem espaço/acento. */
 function _catalogo_normalizarSlug(valor){
   return (valor||'')
     .normalize('NFD').replace(/[̀-ͯ]/g, '') // remove acentos

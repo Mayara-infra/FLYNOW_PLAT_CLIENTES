@@ -1,6 +1,6 @@
 /* =====================================================================
    Smoke test do card "Catálogo Online" na tela de Configurações — parte
-   da Etapa C/D do Catálogo Online (piloto VK Shoes): é aqui que a
+   da Etapa C/D do Catálogo Online: é aqui que a
    empresa ativa o catálogo, define o identificador (slug) usado no link
    público e o WhatsApp que recebe os pedidos.
    ===================================================================== */
@@ -83,7 +83,10 @@ const path = require('path');
 
   const textoInicial = await page.locator('#viewRoot').innerText();
   check('Tela de Configurações mostra o card "Catálogo Online"', textoInicial.includes('Catálogo Online'));
-  check('Card mostra o selo "Piloto VK Shoes"', /piloto vk shoes/i.test(textoInicial));
+  // Ajuste pós-entrega (Fase 4, parte 38): o catálogo deixou de ser piloto
+  // restrito a um cliente — o selo "Piloto VK Shoes" foi removido do card,
+  // já que o recurso agora é padrão pra qualquer empresa.
+  check('Card não mostra mais nenhum selo de "piloto"', !/piloto/i.test(textoInicial));
   check('Checkbox de ativar catálogo começa desmarcado', await page.evaluate(() => !document.getElementById('cfg_catalogoAtivo').checked));
   check('Campo de slug começa vazio', await page.inputValue('#cfg_catalogoSlug') === '');
   check('Sem slug/ativo ainda, não mostra o link público', !await page.evaluate(() => !!document.getElementById('cfg_linkCatalogo')));

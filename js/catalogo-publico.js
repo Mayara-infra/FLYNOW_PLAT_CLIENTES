@@ -1,5 +1,5 @@
 /* =====================================================================
-   FLYNOW GESTÃO — Catálogo Online (piloto VK Shoes)
+   FLYNOW GESTÃO — Catálogo Online
    Etapa C (vitrine pública, só leitura) + Etapa D (carrinho + pedido via
    WhatsApp), da análise técnica salva no projeto.
 

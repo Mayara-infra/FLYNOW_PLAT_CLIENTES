@@ -1,5 +1,5 @@
 /* =====================================================================
-   Smoke test das telas do Catálogo Online (piloto VK Shoes) num navegador
+   Smoke test das telas do Catálogo Online num navegador
    real. A lógica de Store já é coberta a fundo em tests/test-store-mock.js;
    aqui o foco é a tela.
 
@@ -180,7 +180,7 @@ const path = require('path');
 
   check('Nenhum erro de JS durante todo o teste', pageErrors.length === 0);
 
-  console.log('=== RESULTADO (Catálogo Online — piloto VK Shoes, render/UI) ===');
+  console.log('=== RESULTADO (Catálogo Online — render/UI) ===');
   if(pageErrors.length) console.log('Erros JS:', pageErrors);
   let allOk = true;
   checks.forEach(c=>{ console.log((c.ok?'OK  ':'FAIL')+' - '+c.name); if(!c.ok) allOk=false; });

@@ -27,7 +27,7 @@
 function estadoPadrao(){
   return {
     meta: { empresa: '', faturamentoMedioMensal: null, segmentoNegocio: null, saldoInicialCaixa: null, saldoInicialData: null, atualizadoEm: null,
-      // Catálogo Online (piloto VK Shoes) — ver sql/025.
+      // Catálogo Online — ver sql/025.
       catalogoAtivo: false, catalogoSlug: null, whatsappCatalogo: '',
       // Catálogo Online — logo e cores personalizadas da vitrine (Fase 4, parte 37, ver sql/029).
       catalogoLogoUrl: null, catalogoLogoStoragePath: null, catalogoCorPrimaria: null, catalogoCorSecundaria: null },
@@ -179,7 +179,7 @@ const Store = {
       sb.from('combos_itens').select('*').eq('company_id', companyId),
       sb.from('cartoes').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
       sb.from('compras_cartao').select('*').eq('company_id', companyId).order('data_compra', {ascending:false}),
-      // Catálogo Online (piloto VK Shoes) — ver sql/025.
+      // Catálogo Online — ver sql/025.
       sb.from('fichas_tecnicas_variacoes').select('*').eq('company_id', companyId),
       sb.from('fichas_tecnicas_fotos').select('*').eq('company_id', companyId).order('ordem', {ascending:true})
     ]);
@@ -190,7 +190,7 @@ const Store = {
       estado.meta.segmentoNegocio = empresaRes.data.segmento_negocio || null;
       estado.meta.saldoInicialCaixa = empresaRes.data.saldo_inicial_caixa==null ? null : Number(empresaRes.data.saldo_inicial_caixa);
       estado.meta.saldoInicialData = empresaRes.data.saldo_inicial_data || null;
-      // Catálogo Online (piloto VK Shoes) — ver sql/025.
+      // Catálogo Online — ver sql/025.
       estado.meta.catalogoAtivo = !!empresaRes.data.catalogo_ativo;
       estado.meta.catalogoSlug = empresaRes.data.catalogo_slug || null;
       estado.meta.whatsappCatalogo = empresaRes.data.whatsapp_catalogo || '';
@@ -259,7 +259,7 @@ const Store = {
       });
     });
 
-    // Catálogo Online (piloto VK Shoes) — ver sql/025.
+    // Catálogo Online — ver sql/025.
     const variacoesPorFicha = {};
     (fichasVariacoesRes.data || []).forEach(v=>{
       (variacoesPorFicha[v.ficha_id] ||= []).push({
@@ -311,7 +311,7 @@ const Store = {
       dataVencimento: f.data_vencimento || null,
       criadoPor: f.criado_por || null,
       criadoEm: f.criado_em,
-      // Catálogo Online (piloto VK Shoes) — ver sql/025. temVariacao=true
+      // Catálogo Online — ver sql/025. temVariacao=true
       // significa que estoqueQtd (acima) é sempre a SOMA de "variacoes"
       // (uma linha por tamanho, 33 a 44) — ver Store.updateEstoqueVariacao.
       temVariacao: !!f.tem_variacao,
@@ -388,7 +388,7 @@ const Store = {
         fichaId: it.ficha_id || null,
         servicoId: it.servico_id || null,
         quantidade: Number(it.quantidade), precoUnitario: Number(it.preco_unitario),
-        // Catálogo Online (piloto VK Shoes) — Etapa B, ver sql/027.
+        // Catálogo Online — Etapa B, ver sql/027.
         tamanho: it.tamanho!=null ? Number(it.tamanho) : null
       });
     });
@@ -482,7 +482,7 @@ const Store = {
       quantidade: Number(m.quantidade),
       estoqueAntes: m.estoque_antes==null ? null : Number(m.estoque_antes),
       estoqueDepois: m.estoque_depois==null ? null : Number(m.estoque_depois),
-      // Catálogo Online (piloto VK Shoes) — Etapa B, ver sql/027.
+      // Catálogo Online — Etapa B, ver sql/027.
       tamanho: m.tamanho!=null ? Number(m.tamanho) : null,
       lojaId: m.loja_id || null, lojaDestinoId: m.loja_destino_id || null,
       motivo: m.motivo || '', observacao: m.observacao || '',
@@ -544,7 +544,7 @@ const Store = {
     if('segmentoNegocio' in dados) patch.segmento_negocio = dados.segmentoNegocio;
     if('saldoInicialCaixa' in dados) patch.saldo_inicial_caixa = dados.saldoInicialCaixa;
     if('saldoInicialData' in dados) patch.saldo_inicial_data = dados.saldoInicialData;
-    // Catálogo Online (piloto VK Shoes) — ver sql/025.
+    // Catálogo Online — ver sql/025.
     if('catalogoAtivo' in dados) patch.catalogo_ativo = dados.catalogoAtivo;
     if('catalogoSlug' in dados) patch.catalogo_slug = dados.catalogoSlug;
     if('whatsappCatalogo' in dados) patch.whatsapp_catalogo = dados.whatsappCatalogo;
@@ -930,7 +930,7 @@ const Store = {
       // lote): mesmo padrão de custos_fixos.data_vencimento (sql/016).
       dataVencimento: dados.dataVencimento ?? null,
       criadoEm: new Date().toISOString(),
-      // Catálogo Online (piloto VK Shoes) — ver sql/025.
+      // Catálogo Online — ver sql/025.
       temVariacao: !!dados.temVariacao,
       visivelCatalogo: !!dados.visivelCatalogo,
       descricaoCatalogo: dados.descricaoCatalogo || '',
@@ -1000,7 +1000,7 @@ const Store = {
     }
     if('estoqueMaximo' in dados) patch.estoque_maximo = ficha.estoqueMaximo;
     if('dataVencimento' in dados) patch.data_vencimento = ficha.dataVencimento;
-    // Catálogo Online (piloto VK Shoes) — ver sql/025.
+    // Catálogo Online — ver sql/025.
     if('visivelCatalogo' in dados) patch.visivel_catalogo = ficha.visivelCatalogo;
     if('descricaoCatalogo' in dados) patch.descricao_catalogo = ficha.descricaoCatalogo;
     let precisaCriarVariacoes = false;
@@ -1066,7 +1066,7 @@ const Store = {
     return {ok:true, ficha};
   },
 
-  /* ---------------- Catálogo Online (piloto VK Shoes) — fotos do produto ---------------- */
+  /* ---------------- Catálogo Online — fotos do produto ---------------- */
   /**
    * Envia uma foto (arquivo escolhido pela usuária) pro Storage do Supabase
    * (bucket "produtos-fotos", ver sql/025) e já registra no produto — a
@@ -1136,7 +1136,7 @@ const Store = {
     return {ok:true};
   },
 
-  /* ---------------- Catálogo Online (piloto VK Shoes) — logo da vitrine (Fase 4, parte 37) ---------------- */
+  /* ---------------- Catálogo Online — logo da vitrine (Fase 4, parte 37) ---------------- */
   /**
    * Envia a logo da loja pro Storage do Supabase — reaproveita o mesmo
    * bucket "produtos-fotos" (ver sql/025), num "subcaminho" próprio
@@ -1782,7 +1782,7 @@ const Store = {
       fichaId: it.tipo === 'servico' ? null : (it.fichaId || null),
       servicoId: it.tipo === 'servico' ? (it.servicoId || null) : null,
       quantidade: it.quantidade, precoUnitario: it.precoUnitario,
-      // Catálogo Online (piloto VK Shoes) — Etapa B: tamanho vendido, só
+      // Catálogo Online — Etapa B: tamanho vendido, só
       // relevante pra produtos com temVariacao — ver sql/027.
       tamanho: it.tipo === 'servico' ? null : (it.tamanho!=null && it.tamanho!=='' ? Number(it.tamanho) : null)
     }));
@@ -1815,7 +1815,7 @@ const Store = {
 
     // Desconta estoque dos produtos vendidos (soma por ficha+tamanho, caso
     // o mesmo produto/tamanho apareça em mais de uma linha da venda).
-    // Catálogo Online (piloto VK Shoes) — Etapa B: um produto com variação
+    // Catálogo Online — Etapa B: um produto com variação
     // de tamanho desconta do TAMANHO específico (nunca do "estoqueQtd"
     // genérico, que é sempre a soma dos tamanhos — ver sql/025).
     const decrementoPorChave = {};
@@ -2544,7 +2544,7 @@ const Store = {
     const item = ficha || insumo;
     if(!item) return null;
 
-    // Catálogo Online (piloto VK Shoes) — Etapa B: produto com variação de
+    // Catálogo Online — Etapa B: produto com variação de
     // tamanho tem um caminho próprio, porque a movimentação afeta o
     // estoque de UM tamanho específico (nunca o "estoqueQtd" da ficha
     // direto, que é sempre a soma dos tamanhos — ver sql/025).
@@ -2608,7 +2608,7 @@ const Store = {
   },
 
   /**
-   * Catálogo Online (piloto VK Shoes) — Etapa B: versão de
+   * Catálogo Online — Etapa B: versão de
    * addMovimentoEstoque() para produtos com variação de tamanho
    * (ficha.temVariacao=true). Desconta/soma no TAMANHO específico
    * (dados.tamanho) em vez do "estoqueQtd" da ficha, e recalcula
