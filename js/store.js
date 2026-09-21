@@ -259,11 +259,14 @@ const Store = {
       });
     });
 
-    // Catálogo Online — ver sql/025.
+    // Catálogo Online — ver sql/025. A partir da Fase 4/parte 39 (sql/031),
+    // "tamanho" é texto livre (rótulo, ex: "38"/"P"/"300g") — nunca mais
+    // convertido com Number(); "ordem" (numérica) é quem controla a ordem
+    // de exibição nas telas, independente do texto do rótulo.
     const variacoesPorFicha = {};
     (fichasVariacoesRes.data || []).forEach(v=>{
       (variacoesPorFicha[v.ficha_id] ||= []).push({
-        id: v.id, tamanho: Number(v.tamanho), estoqueQtd: Number(v.estoque_qtd)
+        id: v.id, tamanho: v.tamanho, ordem: v.ordem==null ? 0 : Number(v.ordem), estoqueQtd: Number(v.estoque_qtd)
       });
     });
     const fotosPorFicha = {};
@@ -279,7 +282,9 @@ const Store = {
       categoria: f.categoria || 'Outros',
       unidadeVenda: f.unidade_venda || '1 unidade',
       itens: itensPorFicha[f.id] || [],
-      custosAdicionais: { embalagem: Number(f.embalagem)||0, frete: Number(f.frete)||0, taxas: Number(f.taxas_extra)||0, outros: Number(f.outros_custos)||0 },
+      // Fase 4, parte 40: "taxas" pode ser R$ (padrão, sempre foi) ou %
+      // (taxaTipo==='pct') — ver sql/032 e js/calculos.js.
+      custosAdicionais: { embalagem: Number(f.embalagem)||0, frete: Number(f.frete)||0, taxas: Number(f.taxas_extra)||0, outros: Number(f.outros_custos)||0, taxaTipo: f.taxa_extra_tipo==='pct' ? 'pct' : 'rs' },
       precoAtual: f.preco_atual==null ? null : Number(f.preco_atual),
       // Etapa 7.3 — preço de compra, só relevante para tipo_produto=revenda
       // (lucro automático = precoAtual − precoCompra, ver Calc.lucroRevenda).
@@ -388,8 +393,9 @@ const Store = {
         fichaId: it.ficha_id || null,
         servicoId: it.servico_id || null,
         quantidade: Number(it.quantidade), precoUnitario: Number(it.preco_unitario),
-        // Catálogo Online — Etapa B, ver sql/027.
-        tamanho: it.tamanho!=null ? Number(it.tamanho) : null
+        // Catálogo Online — Etapa B, ver sql/027. A partir da parte 39
+        // (sql/031), tamanho é texto livre — nunca mais Number().
+        tamanho: it.tamanho!=null ? it.tamanho : null
       });
     });
     estado.vendas = (vendasRes.data || []).map(v=>({
@@ -482,8 +488,8 @@ const Store = {
       quantidade: Number(m.quantidade),
       estoqueAntes: m.estoque_antes==null ? null : Number(m.estoque_antes),
       estoqueDepois: m.estoque_depois==null ? null : Number(m.estoque_depois),
-      // Catálogo Online — Etapa B, ver sql/027.
-      tamanho: m.tamanho!=null ? Number(m.tamanho) : null,
+      // Catálogo Online — Etapa B, ver sql/027. Texto livre desde a parte 39 (sql/031).
+      tamanho: m.tamanho!=null ? m.tamanho : null,
       lojaId: m.loja_id || null, lojaDestinoId: m.loja_destino_id || null,
       motivo: m.motivo || '', observacao: m.observacao || '',
       criadoPor: m.criado_por || null, criadoEm: m.criado_em
@@ -878,7 +884,13 @@ const Store = {
     if(emUso) return { erro: 'Este produto já foi vendido (existe em uma ou mais vendas registradas) e não pode ser convertido, para não perder o histórico.' };
     if(!dados || !dados.qtdRendimento || dados.qtdRendimento<=0) return { erro: 'Informe o rendimento total da receita (quanto ela produz).' };
 
-    const custosAdicionaisSoma = Object.values(ficha.custosAdicionais||{}).reduce((s,v)=>s+(Number(v)||0),0);
+    // Soma só os campos que são de fato R$ — desde a Fase 4, parte 40,
+    // "taxas" pode guardar um percentual (taxaTipo==='pct'), que não pode
+    // ser somado aqui como se fosse R$ (e Object.values somaria os dois
+    // tipos misturados, além do próprio texto "rs"/"pct", sem sentido).
+    const caConv = ficha.custosAdicionais || {};
+    const taxasEmRS = caConv.taxaTipo==='pct' ? 0 : (Number(caConv.taxas)||0);
+    const custosAdicionaisSoma = (Number(caConv.embalagem)||0) + (Number(caConv.frete)||0) + taxasEmRS + (Number(caConv.outros)||0);
 
     const novoInsumo = this.addInsumo({
       nome: ficha.nome,
@@ -904,7 +916,7 @@ const Store = {
       categoria: dados.categoria || 'Outros',
       unidadeVenda: dados.unidadeVenda || '1 unidade',
       itens: [],
-      custosAdicionais: { embalagem:0, frete:0, taxas:0, outros:0 },
+      custosAdicionais: { embalagem:0, frete:0, taxas:0, outros:0, taxaTipo:'rs' },
       precoAtual: dados.precoAtual ?? null,
       // Etapa 7.3 — preço de compra (só usado quando tipoProduto=revenda).
       precoCompra: dados.precoCompra ?? null,
@@ -941,7 +953,7 @@ const Store = {
     _persistir(_sb().from('fichas_tecnicas').insert({
       id, company_id: this._companyId, nome: ficha.nome, categoria: ficha.categoria,
       unidade_venda: ficha.unidadeVenda, margem_desejada_pct: ficha.margemDesejadaPct,
-      embalagem: 0, frete: 0, taxas_extra: 0, outros_custos: 0, aviso_custo_alterado: false,
+      embalagem: 0, frete: 0, taxas_extra: 0, outros_custos: 0, taxa_extra_tipo: 'rs', aviso_custo_alterado: false,
       codigo: ficha.codigo, fornecedor: ficha.fornecedor,
       estoque_qtd: ficha.estoqueQtd, estoque_repor_em: ficha.estoqueReporEm,
       tipo_produto: ficha.tipoProduto, estoque_minimo: ficha.estoqueMinimo, estoque_maximo: ficha.estoqueMaximo,
@@ -951,11 +963,12 @@ const Store = {
       preco_mercado_min: ficha.precoMercadoMin, preco_mercado_max: ficha.precoMercadoMax,
       tem_variacao: ficha.temVariacao, visivel_catalogo: ficha.visivelCatalogo, descricao_catalogo: ficha.descricaoCatalogo
     }), `ficha técnica "${ficha.nome}"`);
-    // Se já nasce com variação de tamanho ligada, cria de cara as 12 linhas
-    // (33 a 44) com estoque 0 — mesmo caminho usado por updateFicha (ver
-    // _criarVariacoesTamanhoFicha abaixo), pra nunca ter duas lógicas
-    // diferentes pra essa mesma inicialização.
-    if(ficha.temVariacao) this._criarVariacoesTamanhoFicha(ficha);
+    // Catálogo Online — a partir da Fase 4/parte 39, ligar "tem variação"
+    // NÃO cria mais nenhuma linha sozinho: a grade (que tamanhos existem)
+    // é escolhida explicitamente pela empresa na tela Cadastros → Catálogo
+    // (preset "Calçados"/"Roupas" ou lista personalizada) — ver
+    // Store.criarVariacoesTamanho e js/render-catalogo.js. Antes disso,
+    // "temVariacao" pode ficar true com "variacoes" ainda vazio.
     return ficha;
   },
 
@@ -986,6 +999,8 @@ const Store = {
       patch.frete = ficha.custosAdicionais.frete;
       patch.taxas_extra = ficha.custosAdicionais.taxas;
       patch.outros_custos = ficha.custosAdicionais.outros;
+      // Fase 4, parte 40: 'rs' (padrão) ou 'pct' — ver sql/032.
+      patch.taxa_extra_tipo = ficha.custosAdicionais.taxaTipo==='pct' ? 'pct' : 'rs';
     }
     if('codigo' in dados) patch.codigo = ficha.codigo;
     if('fornecedor' in dados) patch.fornecedor = ficha.fornecedor;
@@ -1003,58 +1018,104 @@ const Store = {
     // Catálogo Online — ver sql/025.
     if('visivelCatalogo' in dados) patch.visivel_catalogo = ficha.visivelCatalogo;
     if('descricaoCatalogo' in dados) patch.descricao_catalogo = ficha.descricaoCatalogo;
-    let precisaCriarVariacoes = false;
-    if('temVariacao' in dados){
-      patch.tem_variacao = ficha.temVariacao;
-      // Liga variação de tamanho pela primeira vez: cria as 12 linhas
-      // (33 a 44, estoque 0) — a usuária preenche cada uma depois na tela.
-      // Se já existiam variações (foi desligado e ligado de novo), não
-      // duplica nem zera o que já tinha.
-      if(ficha.temVariacao && ficha.variacoes.length===0) precisaCriarVariacoes = true;
-    }
+    // Ligar/desligar "tem variação" só grava a flag — a grade em si
+    // (quais tamanhos existem) é escolhida à parte, em
+    // Store.criarVariacoesTamanho, chamada pela tela Cadastros → Catálogo
+    // (ver comentário em addFicha, acima).
+    if('temVariacao' in dados) patch.tem_variacao = ficha.temVariacao;
     if(Object.keys(patch).length){
       _persistir(_sb().from('fichas_tecnicas').update(patch).eq('id', id), `ficha técnica "${ficha.nome}"`);
     }
-    if(precisaCriarVariacoes) this._criarVariacoesTamanhoFicha(ficha);
     return ficha;
   },
 
   /**
-   * Cria as 12 linhas de variação de tamanho (33 a 44, estoque 0) para um
-   * produto que acabou de ligar "tem variação de tamanho" — faixa fixa
-   * decidida com a usuária (calçado adulto), não é uma numeração livre por
-   * produto. Depois de criadas, o estoque de cada tamanho é editado uma a
-   * uma pela tela (ver Store.updateEstoqueVariacao) — nunca recriamos essas
-   * linhas de novo depois desta primeira vez (ver chamadores).
+   * Cria a grade de variações (tamanho/cor/porção etc.) de um produto que
+   * acabou de ligar "tem variação" — a partir da Fase 4/parte 39, a lista
+   * de rótulos não é mais fixa (33 a 44): quem chama decide, escolhendo um
+   * dos presets prontos ("Calçados"/"Roupas", ver CATALOGO_PRESETS_TAMANHO
+   * em js/render-catalogo.js) ou digitando uma lista personalizada — os
+   * dois caminhos chegam aqui já resolvidos em `linhas`.
+   * `linhas`: array de {tamanho, ordem} — tamanho é o rótulo (texto livre,
+   * ex: "38"/"P"/"300g"), ordem é a posição de exibição (1, 2, 3...).
+   * Só cria a grade a primeira vez (variações vazias) — pra adicionar uma
+   * linha depois de já existir uma grade, usar adicionarVariacaoTamanho.
    */
-  _criarVariacoesTamanhoFicha(ficha){
-    const linhas = [];
-    for(let tamanho=33; tamanho<=44; tamanho++){
-      linhas.push({ id: uuidv4(), tamanho, estoqueQtd: 0 });
-    }
-    ficha.variacoes = linhas;
+  criarVariacoesTamanho(fichaId, linhas){
+    const ficha = this.getFicha(fichaId);
+    if(!ficha) return {erro:'Produto não encontrado.'};
+    if(!ficha.temVariacao) return {erro:'Este produto não tem variação ligada.'};
+    if(ficha.variacoes.length>0) return {erro:'Este produto já tem uma grade de tamanhos — use adicionar/remover linha em vez de recriar.'};
+    if(!Array.isArray(linhas) || linhas.length===0) return {erro:'Escolha pelo menos um tamanho.'};
+    const vistos = new Set();
+    const linhasProntas = linhas.map((l,i)=>{
+      const rotulo = String(l.tamanho||'').trim();
+      return { id: uuidv4(), tamanho: rotulo, ordem: l.ordem ?? (i+1), estoqueQtd: 0 };
+    }).filter(l=>{
+      if(!l.tamanho || vistos.has(l.tamanho)) return false; // ignora vazio/duplicado
+      vistos.add(l.tamanho);
+      return true;
+    });
+    if(linhasProntas.length===0) return {erro:'Escolha pelo menos um tamanho.'};
+    ficha.variacoes = linhasProntas;
     ficha.estoqueQtd = 0;
     const companyId = this._companyId;
     _persistir(_sb().from('fichas_tecnicas_variacoes').insert(
-      linhas.map(v=>({ id: v.id, company_id: companyId, ficha_id: ficha.id, tamanho: v.tamanho, estoque_qtd: v.estoqueQtd }))
+      linhasProntas.map(v=>({ id: v.id, company_id: companyId, ficha_id: ficha.id, tamanho: v.tamanho, ordem: v.ordem, estoque_qtd: v.estoqueQtd }))
     ).then(async r=>{
       if(r.error) return r;
       return _sb().from('fichas_tecnicas').update({ estoque_qtd: 0 }).eq('id', ficha.id);
     }), `tamanhos do produto "${ficha.nome}"`);
+    return {ok:true, ficha};
+  },
+
+  /** Adiciona UMA linha nova na grade já existente de um produto (ex: chegou um tamanho novo) — vai para o final da ordem de exibição, estoque 0. */
+  adicionarVariacaoTamanho(fichaId, rotulo){
+    const ficha = this.getFicha(fichaId);
+    if(!ficha) return {erro:'Produto não encontrado.'};
+    const tamanho = String(rotulo||'').trim();
+    if(!tamanho) return {erro:'Digite um tamanho.'};
+    if(ficha.variacoes.some(v=>v.tamanho===tamanho)) return {erro:'Este produto já tem um tamanho com esse mesmo rótulo.'};
+    const maiorOrdem = ficha.variacoes.reduce((m,v)=>Math.max(m, v.ordem||0), 0);
+    const variacao = { id: uuidv4(), tamanho, ordem: maiorOrdem+1, estoqueQtd: 0 };
+    ficha.variacoes.push(variacao);
+    const companyId = this._companyId;
+    _persistir(_sb().from('fichas_tecnicas_variacoes').insert({
+      id: variacao.id, company_id: companyId, ficha_id: ficha.id, tamanho: variacao.tamanho, ordem: variacao.ordem, estoque_qtd: 0
+    }), `novo tamanho "${tamanho}" de "${ficha.nome}"`);
+    return {ok:true, ficha};
+  },
+
+  /** Remove UMA linha da grade de um produto (ex: tamanho descontinuado) e recalcula o estoque total (soma dos tamanhos restantes). Não mexe no histórico de vendas/movimentações que já citam esse tamanho — só some da grade de cadastro daqui pra frente. */
+  removerVariacaoTamanho(fichaId, variacaoId){
+    const ficha = this.getFicha(fichaId);
+    if(!ficha) return {erro:'Produto não encontrado.'};
+    const variacao = ficha.variacoes.find(v=>v.id===variacaoId);
+    if(!variacao) return {erro:'Tamanho não encontrado para este produto.'};
+    ficha.variacoes = ficha.variacoes.filter(v=>v.id!==variacaoId);
+    ficha.estoqueQtd = ficha.variacoes.reduce((s,v)=>s+v.estoqueQtd, 0);
+    const escrita = _sb().from('fichas_tecnicas_variacoes').delete().eq('id', variacaoId).then(async r=>{
+      if(r.error) return r;
+      return _sb().from('fichas_tecnicas').update({ estoque_qtd: ficha.estoqueQtd }).eq('id', fichaId);
+    });
+    _persistir(escrita, `remoção do tamanho "${variacao.tamanho}" de "${ficha.nome}"`);
+    return {ok:true, ficha};
   },
 
   /**
-   * Atualiza o estoque de UM tamanho (33 a 44) de um produto com variação,
-   * e recalcula fichas_tecnicas.estoque_qtd como a soma de todos os
-   * tamanhos — assim o resto do sistema (alertas de estoque baixo, Lista
-   * de Compras, Controle de Estoque) continua lendo estoqueQtd exatamente
-   * como sempre, sem precisar saber que por trás existe uma grade de
-   * tamanhos.
+   * Atualiza o estoque de UMA variação (tamanho/cor/porção) de um produto,
+   * e recalcula fichas_tecnicas.estoque_qtd como a soma de todas — assim o
+   * resto do sistema (alertas de estoque baixo, Lista de Compras, Controle
+   * de Estoque) continua lendo estoqueQtd exatamente como sempre, sem
+   * precisar saber que por trás existe uma grade de variações. `tamanho`
+   * é sempre comparado como texto (rótulo livre desde a Fase 4/parte 39 —
+   * nunca mais convertido com Number()).
    */
   updateEstoqueVariacao(fichaId, tamanho, estoqueQtd){
     const ficha = this.getFicha(fichaId);
     if(!ficha) return {erro:'Produto não encontrado.'};
-    const variacao = ficha.variacoes.find(v=>v.tamanho===Number(tamanho));
+    const rotulo = String(tamanho);
+    const variacao = ficha.variacoes.find(v=>v.tamanho===rotulo);
     if(!variacao) return {erro:'Tamanho não encontrado para este produto.'};
     variacao.estoqueQtd = Number(estoqueQtd)||0;
     ficha.estoqueQtd = ficha.variacoes.reduce((s,v)=>s+v.estoqueQtd, 0);
@@ -1062,7 +1123,7 @@ const Store = {
       if(r.error) return r;
       return _sb().from('fichas_tecnicas').update({ estoque_qtd: ficha.estoqueQtd }).eq('id', fichaId);
     });
-    _persistir(escrita, `estoque do tamanho ${tamanho} de "${ficha.nome}"`);
+    _persistir(escrita, `estoque do tamanho ${rotulo} de "${ficha.nome}"`);
     return {ok:true, ficha};
   },
 
@@ -1783,8 +1844,9 @@ const Store = {
       servicoId: it.tipo === 'servico' ? (it.servicoId || null) : null,
       quantidade: it.quantidade, precoUnitario: it.precoUnitario,
       // Catálogo Online — Etapa B: tamanho vendido, só
-      // relevante pra produtos com temVariacao — ver sql/027.
-      tamanho: it.tipo === 'servico' ? null : (it.tamanho!=null && it.tamanho!=='' ? Number(it.tamanho) : null)
+      // relevante pra produtos com temVariacao — ver sql/027. Texto livre
+      // desde a parte 39 (sql/031) — nunca mais Number().
+      tamanho: it.tipo === 'servico' ? null : (it.tamanho!=null && it.tamanho!=='' ? String(it.tamanho) : null)
     }));
     const valorTotal = itens.reduce((s,it)=>s + (it.quantidade*it.precoUnitario), 0);
     const venda = {
@@ -2618,7 +2680,8 @@ const Store = {
    * nenhum movimento.
    */
   _addMovimentoEstoqueVariacao(ficha, dados){
-    const tamanho = dados.tamanho!=null ? Number(dados.tamanho) : null;
+    // Texto livre desde a parte 39 (sql/031) — nunca mais Number().
+    const tamanho = dados.tamanho!=null ? String(dados.tamanho) : null;
     const variacao = tamanho!=null ? (ficha.variacoes||[]).find(v=>v.tamanho===tamanho) : null;
     if(!variacao) return null;
 

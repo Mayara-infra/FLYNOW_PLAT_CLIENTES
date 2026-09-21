@@ -122,8 +122,19 @@ const Calc = {
       return { item, insumo, custo: r.custo, erro: r.erro, compativel: r.compativel };
     });
     const custoInsumos = itens.reduce((soma,i)=>soma + (i.custo||0), 0);
-    const ca = ficha.custosAdicionais || {embalagem:0,frete:0,taxas:0,outros:0};
-    const custoAdicionais = (Number(ca.embalagem)||0) + (Number(ca.frete)||0) + (Number(ca.taxas)||0) + (Number(ca.outros)||0);
+    const ca = ficha.custosAdicionais || {embalagem:0,frete:0,taxas:0,outros:0,taxaTipo:'rs'};
+    // Fase 4, parte 40: "Taxas específicas deste produto" pode ser R$
+    // (padrão, sempre foi — soma aqui como um CUSTO, igual embalagem/
+    // frete/outros) ou % (taxaTipo==='pct' — ex: comissão de marketplace,
+    // um percentual sobre o PREÇO DE VENDA, não sobre o custo). Quando é
+    // %, não entra na soma de custo nenhuma — em vez disso, é devolvida
+    // separada (taxaEspecificaPct) para calcularPrecificacaoFicha somar
+    // junto dos percentuais gerais (Configurações → Taxas e Despesas) e
+    // embutir no preço, do mesmo jeito que eles já fazem.
+    const taxaEhPercentual = ca.taxaTipo==='pct';
+    const taxaEspecificaRS = taxaEhPercentual ? 0 : (Number(ca.taxas)||0);
+    const taxaEspecificaPct = taxaEhPercentual ? (Number(ca.taxas)||0) : 0;
+    const custoAdicionais = (Number(ca.embalagem)||0) + (Number(ca.frete)||0) + taxaEspecificaRS + (Number(ca.outros)||0);
     // Produto de revenda não tem itens/insumos — o custo dele é o preço de
     // compra informado no cadastro. Sem isso, custoVariavelUnitario ficava
     // zerado para todo produto de revenda e o cálculo de preço/margem era
@@ -131,7 +142,7 @@ const Calc = {
     // escondendo até a margem real (comparacaoPrecoAtual) em várias telas.
     const custoCompra = ficha.tipoProduto==='revenda' ? (Number(ficha.precoCompra)||0) : 0;
     const custoVariavelUnitario = custoInsumos + custoAdicionais + custoCompra;
-    return { itens, custoInsumos, custoAdicionais, custoCompra, custoVariavelUnitario };
+    return { itens, custoInsumos, custoAdicionais, custoCompra, custoVariavelUnitario, taxaEspecificaPct };
   },
 
   /* ---------------------------------------------------------------
@@ -223,7 +234,10 @@ const Calc = {
    */
   calcularPrecificacaoFicha(ficha, insumosPorId, taxas, custosFixosMensaisTotal, todasFichas){
     const custoFicha = this.calcularCustoFicha(ficha, insumosPorId);
-    const percentuaisSoma = this.somaPercentuaisTaxas(taxas);
+    // Fase 4, parte 40: a % específica deste produto (se houver) se soma
+    // aos percentuais gerais e é embutida no preço do mesmo jeito — ver
+    // comentário em calcularCustoFicha.
+    const percentuaisSoma = this.somaPercentuaisTaxas(taxas) + (custoFicha.taxaEspecificaPct||0);
 
     const itensParaRateio = (todasFichas||[]).map(f=>({ volumeVendidoMensal: f.volumeVendidoMensal, precoReferencia: f.precoAtual }));
     const rateioAutomatico = this.custoFixoRateadoPorFaturamento(itensParaRateio, custosFixosMensaisTotal);

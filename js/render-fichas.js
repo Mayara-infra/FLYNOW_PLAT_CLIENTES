@@ -368,18 +368,42 @@ function renderFichaDetalhe(root, id){
       <div class="card-header" style="margin-top:20px;"><h2 style="font-size:15px;">Custos adicionais do produto</h2></div>
       ${ficha.tipoProduto==='revenda' ? `<p class="small-muted" style="margin-top:-4px;margin-bottom:10px;">Produto de revenda: só taxas específicas e outros custos eventuais (o custo de compra já está em "Compra e venda").</p>` : ''}
       <div class="form-grid cols-3">
-        ${(ficha.tipoProduto==='revenda' ? ['taxas','outros'] : ['embalagem','frete','taxas','outros']).map(campo=>`
+        ${(ficha.tipoProduto==='revenda' ? ['taxas','outros'] : ['embalagem','frete','taxas','outros']).map(campo=>{
+          if(campo==='taxas'){
+            // Fase 4, parte 40: esta é a única linha de custo adicional que
+            // pode ser R$ (padrão, sempre foi) OU % (novo — ex: comissão de
+            // marketplace, sobre o preço de venda, embutida no preço em vez
+            // de somar como custo — ver js/calculos.js).
+            const taxaTipo = ficha.custosAdicionais.taxaTipo==='pct' ? 'pct' : 'rs';
+            const valor = ficha.custosAdicionais.taxas||0;
+            return `
+              <div class="field">
+                <label>Taxas específicas deste produto</label>
+                <div style="display:flex;gap:6px;align-items:stretch;">
+                  <div class="prefix-wrap" style="flex:1;"><span class="prefix">${taxaTipo==='pct'?'%':'R$'}</span><input type="number" min="0" step="0.01" value="${valor}" onchange="atualizarCustoAdicional('${ficha.id}','taxas',this.value)"></div>
+                  <select style="width:auto;" onchange="alternarTipoTaxaEspecificaFicha('${ficha.id}', this.value)">
+                    <option value="rs" ${taxaTipo==='rs'?'selected':''}>R$</option>
+                    <option value="pct" ${taxaTipo==='pct'?'selected':''}>%</option>
+                  </select>
+                </div>
+                <span class="help">${taxaTipo==='pct'
+                  ? 'Porcentagem sobre o preço de venda, só deste produto (ex: 12% de comissão de um marketplace) — embutida automaticamente no preço sugerido, junto com as taxas gerais de "Taxas e Despesas", mas valendo só para este produto.'
+                  : 'Valor fixo em R$ só deste produto (ex: uma taxa extra combinada à parte). Diferente das taxas em % aplicadas a todos os produtos, cadastradas em "Taxas e Despesas" — mude o seletor ao lado para "%" se esta taxa também for uma porcentagem do preço.'}</span>
+              </div>
+            `;
+          }
+          return `
           <div class="field">
-            <label>${{embalagem:'Embalagem',frete:'Frete',taxas:'Taxas específicas deste produto',outros:'Outros'}[campo]}</label>
+            <label>${{embalagem:'Embalagem',frete:'Frete',outros:'Outros'}[campo]}</label>
             <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" value="${ficha.custosAdicionais[campo]||0}" onchange="atualizarCustoAdicional('${ficha.id}','${campo}',this.value)"></div>
-            ${campo==='taxas' ? `<span class="help">Valor em R$ só deste produto (ex: uma taxa extra de um marketplace). Diferente das taxas em % aplicadas a todos os produtos, cadastradas em "Taxas e Despesas".</span>` : ''}
           </div>
-        `).join('')}
+        `;
+        }).join('')}
       </div>
 
       <div class="result-grid" style="margin-top:16px;">
         <div class="kpi-tile"><div class="lbl">Custo dos insumos</div><div class="val">${fmtBRL(custo.custoInsumos)}</div></div>
-        <div class="kpi-tile"><div class="lbl">Custos adicionais</div><div class="val">${fmtBRL(custo.custoAdicionais)}</div></div>
+        <div class="kpi-tile"><div class="lbl">Custos adicionais</div><div class="val">${fmtBRL(custo.custoAdicionais)}</div>${custo.taxaEspecificaPct>0?`<div class="sub">não inclui a taxa de ${fmtPct(custo.taxaEspecificaPct)} — veja em Precificação, embutida no preço</div>`:''}</div>
         <div class="kpi-tile highlight"><div class="lbl">Custo total (variável) por unidade</div><div class="val">${fmtBRL(custo.custoVariavelUnitario)}</div></div>
       </div>
 
@@ -514,9 +538,9 @@ function abrirEditarFicha(id){
       <div class="field">
         <label style="display:flex;align-items:center;gap:8px;font-weight:400;">
           <input type="checkbox" id="ef_temVariacao" ${ficha.temVariacao?'checked':''} onchange="_efToggleCamposVariacao()">
-          Tem variação de tamanho (calçado)?
+          Tem variação de tamanho?
         </label>
-        <span class="help">Marque para produtos como calçados, com estoque separado por tamanho (33 a 44). O estoque total passa a ser calculado automaticamente pela soma dos tamanhos, editada na tela do produto.</span>
+        <span class="help">Marque para produtos vendidos em mais de um tamanho/variação (calçados, roupas, porções etc.), com estoque separado por tamanho. Depois de salvar, escolha o modelo de tamanhos (Calçados, Roupas ou uma lista personalizada) na tela do produto, em Cadastros → Catálogo. O estoque total passa a ser calculado automaticamente pela soma dos tamanhos.</span>
       </div>
     </div>
     <div class="form-grid" id="ef_camposRevenda" style="${ficha.tipoProduto==='revenda'?'':'display:none;'}">
@@ -614,8 +638,30 @@ function atualizarCustoAdicional(fichaId, campo, valor){
   const ficha = Store.getFicha(fichaId);
   if(!ficha) return;
   const v = parseFloat(valor);
-  ficha.custosAdicionais[campo] = isNaN(v) ? 0 : Math.max(0,v);
-  Store.salvar();
+  // Correção (achada ao mexer nesta função para a Fase 4, parte 40): esta
+  // função mutava ficha.custosAdicionais direto e chamava Store.salvar() —
+  // mas Store.salvar() é só compatibilidade (não grava nada no Supabase;
+  // cada método de mutação grava a própria mudança). Ou seja, editar
+  // Embalagem/Frete/Taxas/Outros nesta tela NUNCA persistia de verdade —
+  // sumia ao recarregar a página. Corrigido chamando Store.updateFicha,
+  // que já sabe gravar custosAdicionais certinho (ver js/store.js).
+  const custosAdicionais = { ...ficha.custosAdicionais, [campo]: isNaN(v) ? 0 : Math.max(0,v) };
+  Store.updateFicha(fichaId, { custosAdicionais });
+  App.rerender();
+}
+
+/**
+ * Fase 4, parte 40: alterna se "Taxas específicas deste produto" é lido
+ * como R$ (padrão) ou como % (embutido no preço, junto das taxas gerais —
+ * ver Calc.calcularCustoFicha/calcularPrecificacaoFicha). O valor digitado
+ * não é apagado nem recalculado ao trocar o tipo — só muda como ele é
+ * interpretado dali em diante.
+ */
+function alternarTipoTaxaEspecificaFicha(fichaId, tipo){
+  const ficha = Store.getFicha(fichaId);
+  if(!ficha) return;
+  const custosAdicionais = { ...ficha.custosAdicionais, taxaTipo: tipo==='pct' ? 'pct' : 'rs' };
+  Store.updateFicha(fichaId, { custosAdicionais });
   App.rerender();
 }
 

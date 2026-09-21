@@ -109,7 +109,14 @@ function gerarExcelCompleto(){
       setF(wsPrecificacao,row,2, `SUMIF('Fichas Técnicas'!$A$2:$A$${ULTIMA_LINHA_FICHAS},A${row},'Fichas Técnicas'!$G$2:$G$${ULTIMA_LINHA_FICHAS})`, resultado.custoInsumos||0);
       setV(wsPrecificacao,row,3, resultado.custoAdicionais||0);
       setF(wsPrecificacao,row,4, `B${row}+C${row}`, resultado.custoVariavelUnitario||0);
-      setF(wsPrecificacao,row,5, CEL_SOMA_TAXAS, Calc.somaPercentuaisTaxas(state.taxas));
+      // Fase 4, parte 40: quando este produto tem uma "taxa específica" em %
+      // (ex: comissão de marketplace só dele), ela se soma à taxa geral —
+      // um número fixo somado à fórmula, não uma referência de célula
+      // (não existe uma coluna própria pra ela nesta planilha ainda), pra
+      // "Preço sugerido" (coluna H) continuar batendo com o valor calculado
+      // no sistema.
+      const taxaEspecificaPctExcel = Number(resultado.taxaEspecificaPct)||0;
+      setF(wsPrecificacao,row,5, taxaEspecificaPctExcel>0 ? `${CEL_SOMA_TAXAS}+${taxaEspecificaPctExcel}` : CEL_SOMA_TAXAS, resultado.percentuaisSoma||0);
       setV(wsPrecificacao,row,6, Number(f.margemDesejadaPct)||0);
       setV(wsPrecificacao,row,7, f.precoAtual || 0);
       setF(wsPrecificacao,row,8, `IF(E${row}>=100,"—",D${row}*(1+F${row}/100)/(1-E${row}/100))`, resultado.erro?0:resultado.preco);
@@ -134,7 +141,9 @@ function gerarExcelCompleto(){
       setV(wsSim,row,2, Math.round(precoBase*100)/100);
       setV(wsSim,row,3, qtdBase);
       setF(wsSim,row,4, `Precificação!D${idx+2}`, resultado.custoVariavelUnitario||0);
-      setF(wsSim,row,5, CEL_SOMA_TAXAS, Calc.somaPercentuaisTaxas(state.taxas));
+      // Mesmo ajuste da aba Precificação acima (Fase 4, parte 40).
+      const taxaEspecificaPctSim = Number(resultado.taxaEspecificaPct)||0;
+      setF(wsSim,row,5, taxaEspecificaPctSim>0 ? `${CEL_SOMA_TAXAS}+${taxaEspecificaPctSim}` : CEL_SOMA_TAXAS, resultado.percentuaisSoma||0);
       setF(wsSim,row,6, `B${row}*C${row}`, sim.faturamento);
       setF(wsSim,row,7, `B${row}-D${row}-B${row}*(E${row}/100)`, sim.lucroUnit);
       setF(wsSim,row,8, `G${row}*C${row}`, sim.lucroUnit*qtdBase);

@@ -423,7 +423,32 @@ const testBody = `
   check('Store.getFicha reflete estoqueQtd/estoqueReporEm', Store.getFicha(bolo.id).estoqueQtd === 10 && Store.getFicha(bolo.id).estoqueReporEm === 3);
   check('produtosComEstoqueBaixo NÃO lista o bolo ainda (10 > 3)', Calc.produtosComEstoqueBaixo(Store.get().fichas).every(f=>f.id!==bolo.id));
 
-  // ---------------- Catálogo Online — fotos, variação de tamanho, campos de catálogo ----------------
+  // ---------------- Fase 4, parte 40 — "Taxas específicas deste produto" pode ser R$ (padrão) ou % ----------------
+  const brigadeiro = Store.addFicha({ nome:'Brigadeiro gourmet' });
+  await flush();
+  check('addFicha nasce com taxaTipo "rs" por padrão (compatibilidade com todo produto já existente)', Store.getFicha(brigadeiro.id).custosAdicionais.taxaTipo === 'rs');
+  check('addFicha grava taxa_extra_tipo "rs" no banco falso desde o início', __db.fichas_tecnicas.find(f=>f.id===brigadeiro.id).taxa_extra_tipo === 'rs');
+
+  Store.updateFicha(brigadeiro.id, { custosAdicionais: { ...Store.getFicha(brigadeiro.id).custosAdicionais, taxas: 12, taxaTipo: 'pct' } });
+  await flush();
+  check('updateFicha grava taxas_extra (12) e taxa_extra_tipo ("pct") no banco falso', __db.fichas_tecnicas.find(f=>f.id===brigadeiro.id).taxas_extra === 12 && __db.fichas_tecnicas.find(f=>f.id===brigadeiro.id).taxa_extra_tipo === 'pct');
+  check('Store.getFicha reflete taxaTipo "pct" em memória', Store.getFicha(brigadeiro.id).custosAdicionais.taxaTipo === 'pct');
+
+  // Recarregar do banco falso (simula reabrir o sistema) deve trazer taxaTipo de volta certinho.
+  await Store.init();
+  await flush();
+  check('depois de recarregar do banco, taxaTipo "pct" e o valor (12) continuam certos', Store.getFicha(brigadeiro.id).custosAdicionais.taxaTipo === 'pct' && Store.getFicha(brigadeiro.id).custosAdicionais.taxas === 12);
+
+  // Calc.calcularCustoFicha não deve mais somar essa taxa como custo (R$) quando é %.
+  check('com taxaTipo "pct", a taxa NÃO soma em custoAdicionais (R$) — vira percentual embutido no preço, não custo', Calc.calcularCustoFicha(Store.getFicha(brigadeiro.id), {}).custoAdicionais === 0);
+
+  // Voltar pra "rs" (R$) deve voltar a somar como custo normalmente.
+  Store.updateFicha(brigadeiro.id, { custosAdicionais: { ...Store.getFicha(brigadeiro.id).custosAdicionais, taxaTipo: 'rs' } });
+  await flush();
+  check('voltando taxaTipo pra "rs", a mesma taxa (12) volta a somar como custoAdicionais (R$)', Calc.calcularCustoFicha(Store.getFicha(brigadeiro.id), {}).custoAdicionais === 12);
+  check('banco falso reflete a volta pra "rs"', __db.fichas_tecnicas.find(f=>f.id===brigadeiro.id).taxa_extra_tipo === 'rs');
+
+  // ---------------- Catálogo Online — fotos, variação de tamanho (flexível, Fase 4/parte 39), campos de catálogo ----------------
   const tenis = Store.addFicha({ nome:'Tênis Casual', tipoProduto:'revenda', precoCompra:80, precoAtual:150 });
   await flush();
   check('addFicha nasce sem variação de tamanho por padrão (temVariacao=false)', Store.getFicha(tenis.id).temVariacao === false);
@@ -431,23 +456,50 @@ const testBody = `
 
   Store.updateFicha(tenis.id, { temVariacao: true });
   await flush();
-  check('updateFicha({temVariacao:true}) cria as 12 linhas de tamanho (33 a 44)', Store.getFicha(tenis.id).variacoes.length === 12);
-  check('as 12 linhas cobrem exatamente 33 a 44, sem pular nenhum', JSON.stringify(Store.getFicha(tenis.id).variacoes.map(v=>v.tamanho).sort((a,b)=>a-b)) === JSON.stringify([33,34,35,36,37,38,39,40,41,42,43,44]));
+  check('updateFicha({temVariacao:true}) SÓ liga a flag — não cria nenhuma linha sozinho (grade é escolhida à parte)', Store.getFicha(tenis.id).temVariacao === true && Store.getFicha(tenis.id).variacoes.length === 0);
+
+  // A grade em si é criada por Store.criarVariacoesTamanho, com a lista já
+  // resolvida por quem chama (preset "Calçados"/"Roupas" ou personalizado —
+  // ver CATALOGO_PRESET_TAMANHOS em js/render-catalogo.js). Aqui simulamos
+  // o preset "Calçados" (33 a 44) — mesma faixa de sempre, só que agora como
+  // texto, não mais uma faixa fixa embutida no Store.
+  const presetCalcados = Array.from({length:12}, (_,i)=>({ tamanho:String(33+i), ordem:i+1 }));
+  const rCriar = Store.criarVariacoesTamanho(tenis.id, presetCalcados);
+  await flush();
+  check('criarVariacoesTamanho cria as 12 linhas do preset', !rCriar.erro && Store.getFicha(tenis.id).variacoes.length === 12);
+  check('os rótulos são texto ("38", não 38) — nunca mais número', Store.getFicha(tenis.id).variacoes.every(v=>typeof v.tamanho==='string'));
+  check('as 12 linhas cobrem exatamente 33 a 44, sem pular nenhum', JSON.stringify(Store.getFicha(tenis.id).variacoes.map(v=>v.tamanho).sort((a,b)=>Number(a)-Number(b))) === JSON.stringify(['33','34','35','36','37','38','39','40','41','42','43','44']));
+  check('cada linha nasce com sua "ordem" (1 a 12, na ordem do preset)', JSON.stringify(Store.getFicha(tenis.id).variacoes.slice().sort((a,b)=>a.ordem-b.ordem).map(v=>v.ordem)) === JSON.stringify([1,2,3,4,5,6,7,8,9,10,11,12]));
   check('cada tamanho nasce com estoque 0', Store.getFicha(tenis.id).variacoes.every(v=>v.estoqueQtd===0));
   check('estoqueQtd do produto vira 0 (soma dos 12 tamanhos, todos zerados)', Store.getFicha(tenis.id).estoqueQtd === 0);
-  check('as 12 linhas foram persistidas no banco falso (fichas_tecnicas_variacoes)', __db.fichas_tecnicas_variacoes.filter(v=>v.ficha_id===tenis.id).length === 12);
+  check('as 12 linhas foram persistidas no banco falso (fichas_tecnicas_variacoes), já com "ordem"', __db.fichas_tecnicas_variacoes.filter(v=>v.ficha_id===tenis.id).length === 12 && __db.fichas_tecnicas_variacoes.find(v=>v.ficha_id===tenis.id && v.tamanho==='38').ordem === 6);
   check('o estoque_qtd=0 também foi persistido na própria ficha', __db.fichas_tecnicas.find(f=>f.id===tenis.id).estoque_qtd === 0);
+  check('criarVariacoesTamanho NÃO deixa recriar a grade de um produto que já tem uma (usar adicionar/remover)', !!Store.criarVariacoesTamanho(tenis.id, presetCalcados).erro);
 
-  const r38 = Store.updateEstoqueVariacao(tenis.id, 38, 5);
-  const r39 = Store.updateEstoqueVariacao(tenis.id, 39, 3);
+  const r38 = Store.updateEstoqueVariacao(tenis.id, '38', 5);
+  const r39 = Store.updateEstoqueVariacao(tenis.id, '39', 3);
   await flush();
-  check('updateEstoqueVariacao atualiza o estoque do tamanho certo (38 -> 5)', Store.getFicha(tenis.id).variacoes.find(v=>v.tamanho===38).estoqueQtd === 5);
-  check('updateEstoqueVariacao não mexe nos outros tamanhos (39 -> 3, continua isolado)', Store.getFicha(tenis.id).variacoes.find(v=>v.tamanho===39).estoqueQtd === 3);
+  check('updateEstoqueVariacao atualiza o estoque do tamanho certo (38 -> 5)', Store.getFicha(tenis.id).variacoes.find(v=>v.tamanho==='38').estoqueQtd === 5);
+  check('updateEstoqueVariacao não mexe nos outros tamanhos (39 -> 3, continua isolado)', Store.getFicha(tenis.id).variacoes.find(v=>v.tamanho==='39').estoqueQtd === 3);
   check('estoqueQtd do produto é recalculado como a soma de todos os tamanhos (5+3=8)', Store.getFicha(tenis.id).estoqueQtd === 8);
-  check('updateEstoqueVariacao persiste o tamanho editado no banco falso', __db.fichas_tecnicas_variacoes.find(v=>v.ficha_id===tenis.id && v.tamanho===38).estoque_qtd === 5);
+  check('updateEstoqueVariacao persiste o tamanho editado no banco falso', __db.fichas_tecnicas_variacoes.find(v=>v.ficha_id===tenis.id && v.tamanho==='38').estoque_qtd === 5);
   check('updateEstoqueVariacao persiste a soma recalculada na própria ficha', __db.fichas_tecnicas.find(f=>f.id===tenis.id).estoque_qtd === 8);
-  check('updateEstoqueVariacao devolve erro para um tamanho fora da faixa (nunca inventa linha nova)', !!Store.updateEstoqueVariacao(tenis.id, 50, 1).erro);
-  check('ligar temVariacao de novo NÃO recria nem zera as linhas já existentes', (Store.updateFicha(tenis.id,{temVariacao:true}), Store.getFicha(tenis.id).estoqueQtd) === 8);
+  check('updateEstoqueVariacao devolve erro para um tamanho que não existe na grade (nunca inventa linha nova)', !!Store.updateEstoqueVariacao(tenis.id, '50', 1).erro);
+  check('ligar temVariacao de novo NÃO mexe nas linhas já existentes', (Store.updateFicha(tenis.id,{temVariacao:true}), Store.getFicha(tenis.id).estoqueQtd) === 8);
+
+  // Adicionar/remover uma linha avulsa (ex: chegou um tamanho novo) — Fase 4/parte 39.
+  const rAdd = Store.adicionarVariacaoTamanho(tenis.id, '38.5');
+  await flush();
+  check('adicionarVariacaoTamanho cria a linha nova', !rAdd.erro && Store.getFicha(tenis.id).variacoes.some(v=>v.tamanho==='38.5'));
+  check('a linha nova nasce com estoque 0 e vai pro final da ordem (13ª)', Store.getFicha(tenis.id).variacoes.find(v=>v.tamanho==='38.5').estoqueQtd === 0 && Store.getFicha(tenis.id).variacoes.find(v=>v.tamanho==='38.5').ordem === 13);
+  check('adicionarVariacaoTamanho persistiu a linha nova no banco falso', __db.fichas_tecnicas_variacoes.some(v=>v.ficha_id===tenis.id && v.tamanho==='38.5'));
+  check('adicionarVariacaoTamanho recusa um rótulo repetido (mesmo tamanho já existe)', !!Store.adicionarVariacaoTamanho(tenis.id, '38').erro);
+  const linha385 = Store.getFicha(tenis.id).variacoes.find(v=>v.tamanho==='38.5');
+  const rRemover = Store.removerVariacaoTamanho(tenis.id, linha385.id);
+  await flush();
+  check('removerVariacaoTamanho tira a linha da grade', !rRemover.erro && !Store.getFicha(tenis.id).variacoes.some(v=>v.tamanho==='38.5'));
+  check('removerVariacaoTamanho recalcula o estoque total (volta pra 8, sem a linha removida que estava zerada)', Store.getFicha(tenis.id).estoqueQtd === 8);
+  check('removerVariacaoTamanho também removeu do banco falso', !__db.fichas_tecnicas_variacoes.some(v=>v.ficha_id===tenis.id && v.tamanho==='38.5'));
 
   Store.updateFicha(tenis.id, { visivelCatalogo: true, descricaoCatalogo: 'Tênis casual super confortável, ótimo pro dia a dia.' });
   await flush();
@@ -494,33 +546,33 @@ const testBody = `
   check('updateMeta persiste os campos do catálogo no banco falso (companies)', __db.companies['company-teste'].catalogo_ativo === true && __db.companies['company-teste'].catalogo_slug === 'vk-shoes' && __db.companies['company-teste'].whatsapp_catalogo === '5585999998888');
 
   // ---------------- Catálogo Online — Etapa B: Vendas exige tamanho ----------------
-  // tenis, neste ponto: tem_variacao=true, tamanho 38 com estoque 5, tamanho 39
+  // tenis, neste ponto: tem_variacao=true, tamanho "38" com estoque 5, tamanho "39"
   // com estoque 3, todos os outros com 0 (soma = 8).
   const clientePedro = Store.addCliente({ nome:'Pedro', telefone:'11988887777' });
   await flush();
 
   const vendaTenis38 = Store.addVenda({
     data:'2026-09-01', clienteId: clientePedro.id, formaPagamento:'PIX', status:'pago',
-    itens:[{ tipo:'produto', fichaId: tenis.id, quantidade:2, precoUnitario:150, tamanho:38 }]
+    itens:[{ tipo:'produto', fichaId: tenis.id, quantidade:2, precoUnitario:150, tamanho:'38' }]
   });
   await flush();
-  check('addVenda com tamanho desconta só o tamanho vendido (38: 5-2=3)', Store.getFicha(tenis.id).variacoes.find(v=>v.tamanho===38).estoqueQtd === 3);
-  check('addVenda com tamanho NÃO mexe nos outros tamanhos (39 continua 3)', Store.getFicha(tenis.id).variacoes.find(v=>v.tamanho===39).estoqueQtd === 3);
+  check('addVenda com tamanho desconta só o tamanho vendido (38: 5-2=3)', Store.getFicha(tenis.id).variacoes.find(v=>v.tamanho==='38').estoqueQtd === 3);
+  check('addVenda com tamanho NÃO mexe nos outros tamanhos (39 continua 3)', Store.getFicha(tenis.id).variacoes.find(v=>v.tamanho==='39').estoqueQtd === 3);
   check('addVenda com tamanho recalcula o estoque total do produto (3+3=6)', Store.getFicha(tenis.id).estoqueQtd === 6);
-  check('addVenda grava o tamanho vendido no banco falso (vendas_itens)', __db.vendas_itens.some(it=>it.venda_id===vendaTenis38.id && it.tamanho===38));
-  check('addVenda persiste o novo estoque do tamanho no banco falso', __db.fichas_tecnicas_variacoes.find(v=>v.ficha_id===tenis.id && v.tamanho===38).estoque_qtd === 3);
+  check('addVenda grava o tamanho vendido no banco falso (vendas_itens), como texto', __db.vendas_itens.some(it=>it.venda_id===vendaTenis38.id && it.tamanho==='38'));
+  check('addVenda persiste o novo estoque do tamanho no banco falso', __db.fichas_tecnicas_variacoes.find(v=>v.ficha_id===tenis.id && v.tamanho==='38').estoque_qtd === 3);
   check('addVenda persiste o novo estoque total na própria ficha', __db.fichas_tecnicas.find(f=>f.id===tenis.id).estoque_qtd === 6);
-  check('a movimentação de estoque gravada guarda o tamanho', Store.get().movimentosEstoque.some(m=>m.origemVendaId===vendaTenis38.id && m.tamanho===38));
+  check('a movimentação de estoque gravada guarda o tamanho', Store.get().movimentosEstoque.some(m=>m.origemVendaId===vendaTenis38.id && m.tamanho==='38'));
 
   // Vender um tamanho que já está zerado (33) — decisão da usuária: avisa mas
   // deixa vender mesmo assim (fica negativo). Store não bloqueia; quem avisa
   // na tela é js/render-vendas.js.
   const vendaTenis33Esgotado = Store.addVenda({
     data:'2026-09-02', clienteId: null, formaPagamento:'Dinheiro', status:'pago',
-    itens:[{ tipo:'produto', fichaId: tenis.id, quantidade:1, precoUnitario:150, tamanho:33 }]
+    itens:[{ tipo:'produto', fichaId: tenis.id, quantidade:1, precoUnitario:150, tamanho:'33' }]
   });
   await flush();
-  check('vender um tamanho esgotado não é bloqueado pelo Store (fica negativo)', Store.getFicha(tenis.id).variacoes.find(v=>v.tamanho===33).estoqueQtd === -1);
+  check('vender um tamanho esgotado não é bloqueado pelo Store (fica negativo)', Store.getFicha(tenis.id).variacoes.find(v=>v.tamanho==='33').estoqueQtd === -1);
   check('estoque total do produto reflete o tamanho negativo (6-1=5)', Store.getFicha(tenis.id).estoqueQtd === 5);
 
   // Sem tamanho informado (ex: chamada direta, sem passar pelo formulário) —
@@ -539,7 +591,7 @@ const testBody = `
   // pro estoque genérico da ficha).
   Store.removeVenda(vendaTenis38.id);
   await flush();
-  check('removeVenda devolve o estoque pro tamanho certo (38: 3+2=5)', Store.getFicha(tenis.id).variacoes.find(v=>v.tamanho===38).estoqueQtd === 5);
+  check('removeVenda devolve o estoque pro tamanho certo (38: 3+2=5)', Store.getFicha(tenis.id).variacoes.find(v=>v.tamanho==='38').estoqueQtd === 5);
   check('removeVenda recalcula o estoque total do produto depois de devolver (38:5 + 39:3 + 33:-1 = 7)', Store.getFicha(tenis.id).estoqueQtd === 7);
 
   const entrega = Store.addServico({ nome:'Entrega', valor: 8 });
