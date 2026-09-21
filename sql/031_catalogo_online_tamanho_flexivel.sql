@@ -47,7 +47,7 @@ alter table public.fichas_tecnicas_variacoes alter column ordem set default 0;
 -- 3. Só agora "tamanho" vira texto — os valores existentes (33, 34...)
 --    são convertidos automaticamente para '33', '34'... sem perder nada.
 --
---    Correção pós-entrega: o Postgres recusa "alter column ... type"
+--    Correção pós-entrega nº1: o Postgres recusa "alter column ... type"
 --    enquanto existir qualquer view que dependa da coluna (mesmo que a
 --    dependência seja só dentro de uma subquery, como é o caso aqui —
 --    vw_catalogo_publico lê "tamanho" no select interno da coluna
@@ -58,12 +58,21 @@ alter table public.fichas_tecnicas_variacoes alter column ordem set default 0;
 --    quanto pra criar do zero).
 drop view if exists public.vw_catalogo_publico;
 
+-- Remove a trava antiga "entre 33 e 44" (sql/025) ANTES de trocar o tipo
+-- da coluna. Correção pós-entrega nº2: fazer isso depois (como a primeira
+-- versão deste arquivo fazia) dá erro — "operator does not exist: text >=
+-- integer" — porque, ao trocar o tipo da coluna, o Postgres revalida a
+-- constraint que ainda existe na coluna contra o tipo novo, e "tamanho
+-- between 33 and 44" (uma comparação numérica) não faz sentido pra uma
+-- coluna que já virou texto. Só depois de trocar o tipo é que a
+-- constraint nova (texto não-vazio) é criada.
+alter table public.fichas_tecnicas_variacoes drop constraint if exists fichas_tecnicas_variacoes_tamanho_check;
+
 alter table public.fichas_tecnicas_variacoes alter column tamanho type text using tamanho::text;
 
--- 4. Remove a trava "entre 33 e 44" — passa a aceitar qualquer texto não
---    vazio (a validação de "não pode ficar em branco" continua existindo,
---    só que agora é sobre texto, não sobre faixa numérica).
-alter table public.fichas_tecnicas_variacoes drop constraint if exists fichas_tecnicas_variacoes_tamanho_check;
+-- 4. Trava nova: aceita qualquer texto não vazio (a validação de "não
+--    pode ficar em branco" continua existindo, só que agora é sobre
+--    texto, não sobre faixa numérica).
 alter table public.fichas_tecnicas_variacoes add constraint fichas_tecnicas_variacoes_tamanho_check check (length(trim(tamanho)) > 0);
 
 comment on table public.fichas_tecnicas_variacoes is 'Estoque por variação (tamanho, cor, porção etc.) de um produto com fichas_tecnicas.tem_variacao=true. "tamanho" é texto livre (ex: "38", "P", "300g") — o rótulo digitado no cadastro. "ordem" controla a ordem de exibição nas telas (não dá pra ordenar texto como "PP, P, M, G, GG" nem alfabética nem numericamente). fichas_tecnicas.estoque_qtd é sempre recalculado como a soma destas linhas para o produto — ver Store.updateEstoqueVariacao em js/store.js.';
@@ -127,12 +136,15 @@ grant select on public.vw_catalogo_publico to anon;
 -- registro histórico (uma venda específica, uma movimentação específica),
 -- não uma "grade" que precise ser reordenada na tela.
 -- ---------------------------------------------------------------------
-alter table public.vendas_itens alter column tamanho type text using tamanho::text;
+-- (mesma ordem da correção pós-entrega nº2 acima: derruba a constraint
+-- antiga ANTES de trocar o tipo da coluna, senão o Postgres tenta
+-- revalidar "tamanho between 33 and 44" contra o tipo texto e dá erro.)
 alter table public.vendas_itens drop constraint if exists vendas_itens_tamanho_check;
+alter table public.vendas_itens alter column tamanho type text using tamanho::text;
 comment on column public.vendas_itens.tamanho is 'Tamanho/variação vendido (texto livre, ex: "38", "P"), só para produtos com fichas_tecnicas.tem_variacao=true — ver sql/025 e sql/031. Nulo para produtos sem variação e para serviços.';
 
-alter table public.movimentos_estoque alter column tamanho type text using tamanho::text;
 alter table public.movimentos_estoque drop constraint if exists movimentos_estoque_tamanho_check;
+alter table public.movimentos_estoque alter column tamanho type text using tamanho::text;
 comment on column public.movimentos_estoque.tamanho is 'Tamanho/variação (texto livre, ex: "38", "P") afetado por esta movimentação, só para produtos com fichas_tecnicas.tem_variacao=true — ver sql/025 e sql/031. Nulo para produtos sem variação de tamanho e para insumos.';
 
 -- =====================================================================
