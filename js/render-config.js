@@ -36,6 +36,21 @@ function renderConfig(root){
       </div>
     </div>
 
+    <div class="card">
+      <div class="card-header"><h2>Personalizar menu</h2><p>Oculte da barra lateral as abas que você não usa — pode reexibir qualquer uma a qualquer momento, aqui mesmo. Vale só para o seu menu completo; o menu do Atendente de caixa não muda.</p>${(state.meta.abasOcultas||[]).length>0 ? `<div class="actions"><button class="btn btn-secondary btn-sm" onclick="reexibirTodasAbasMenu()">Reexibir todas (${state.meta.abasOcultas.length})</button></div>` : ''}</div>
+      <div class="form-grid cols-3" style="row-gap:6px;">
+        ${_config_itensMenuHideable().map(item=>{
+          const oculta = (state.meta.abasOcultas||[]).includes(item.rota);
+          return `
+          <label style="display:flex;align-items:center;gap:8px;font-weight:400;">
+            <input type="checkbox" id="cfg_aba_${item.rota}" ${oculta?'':'checked'} onchange="alternarAbaMenu('${item.rota}', this.checked)">
+            <span>${item.ic} ${escapeHtml(item.label)}</span>
+          </label>
+        `;}).join('')}
+      </div>
+      <p class="small-muted" style="margin-top:10px;">"Dashboard" e "Configurações Gerais" sempre ficam visíveis — é por aqui que você reabre qualquer aba escondida.</p>
+    </div>
+
     <div class="card catalogo-config-card">
       <div class="card-header"><h2>Catálogo Online</h2><p>Uma vitrine pública (sem login) com os produtos marcados como "Visível no catálogo" em Fichas Técnicas. O cliente escolhe os itens e o tamanho, e o pedido é enviado pronto pelo WhatsApp — não há pagamento nem checkout dentro do sistema.</p></div>
       <div class="form-grid">
@@ -125,6 +140,46 @@ function renderConfig(root){
       <p class="small-muted">FLYNOW GESTÃO — Etapa 1 (login + empresa + banco de dados). Seus dados agora ficam salvos com segurança em um banco de dados, vinculados à sua empresa, protegidos por login — e não se perdem ao fechar o navegador. O módulo de precificação usado aqui é o mesmo de antes; os próximos módulos (entradas, saídas, clientes, vendas, metas...) serão adicionados nas próximas etapas.</p>
     </div>
   `;
+}
+
+/* ---------------- Personalizar menu (Fase 4, parte 48) ---------------- */
+
+/**
+ * Monta a lista de itens do menu que podem ser ocultados: um por ROTA
+ * única (não por item de menu) — "fichas", por exemplo, aparece duas
+ * vezes em NAV_GROUPS (como "Produtos" em Estoque e como "Fichas
+ * Técnicas" em Precificação, ver comentário em js/app.js), então ocultar
+ * essa rota aqui esconde os dois atalhos de uma vez, não só um. Usa o
+ * rótulo/ícone da PRIMEIRA vez que a rota aparece em NAV_GROUPS (a ordem
+ * do array já é a ordem "oficial" pedida pela usuária pro menu). Nunca
+ * inclui "dashboard" nem "config" — ver Store.alternarAbaOculta.
+ */
+function _config_itensMenuHideable(){
+  const vistos = new Set(['dashboard','config']);
+  const itens = [];
+  NAV_GROUPS.forEach(grupo=>{
+    grupo.items.forEach(item=>{
+      if(vistos.has(item.rota)) return;
+      vistos.add(item.rota);
+      itens.push(item);
+    });
+  });
+  return itens;
+}
+
+/** Checkbox marcado = aba visível; desmarcado = aba oculta. */
+function alternarAbaMenu(rota, visivel){
+  Store.alternarAbaOculta(rota, !visivel);
+  App.montarMenu();
+  App.rerender();
+  showToast(visivel ? 'Aba reexibida no menu.' : 'Aba ocultada do menu.');
+}
+
+function reexibirTodasAbasMenu(){
+  Store.reexibirTodasAbas();
+  App.montarMenu();
+  App.rerender();
+  showToast('Todas as abas foram reexibidas.');
 }
 
 /* ---------------- Catálogo Online — Etapa C/D ---------------- */

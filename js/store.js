@@ -30,7 +30,9 @@ function estadoPadrao(){
       // Catálogo Online — ver sql/025.
       catalogoAtivo: false, catalogoSlug: null, whatsappCatalogo: '',
       // Catálogo Online — logo e cores personalizadas da vitrine (Fase 4, parte 37, ver sql/029).
-      catalogoLogoUrl: null, catalogoLogoStoragePath: null, catalogoCorPrimaria: null, catalogoCorSecundaria: null },
+      catalogoLogoUrl: null, catalogoLogoStoragePath: null, catalogoCorPrimaria: null, catalogoCorSecundaria: null,
+      // Personalizar menu — rotas que a empresa escolheu ocultar da barra lateral (Fase 4, parte 48, ver sql/036).
+      abasOcultas: [] },
     insumos: [],
     fichas: [],
     custosFixos: [],
@@ -147,7 +149,7 @@ const Store = {
     const estado = estadoPadrao();
 
     const [empresaRes, insumosRes, histRes, itensPreparoRes, fichasRes, itensRes, custosRes, taxasRes, notifRes, categoriasRes, categoriasProdutoRes, entradasRes, saidasRes, planejadoRes, clientesRes, vendasRes, vendasItensRes, servicosRes, servicosItensRes, metasRes, reservasRes, contratosRes, contratosParcelasRes, caixinhasRes, caixinhasLancamentosRes, usuariosEmpresaRes, lojasRes, movimentosEstoqueRes, combosRes, combosItensRes, cartoesRes, comprasCartaoRes, fichasVariacoesRes, fichasFotosRes] = await Promise.all([
-      sb.from('companies').select('nome, faturamento_medio_mensal, segmento_negocio, saldo_inicial_caixa, saldo_inicial_data, catalogo_ativo, catalogo_slug, whatsapp_catalogo, catalogo_logo_url, catalogo_logo_storage_path, catalogo_cor_primaria, catalogo_cor_secundaria').eq('id', companyId).single(),
+      sb.from('companies').select('nome, faturamento_medio_mensal, segmento_negocio, saldo_inicial_caixa, saldo_inicial_data, catalogo_ativo, catalogo_slug, whatsapp_catalogo, catalogo_logo_url, catalogo_logo_storage_path, catalogo_cor_primaria, catalogo_cor_secundaria, abas_ocultas').eq('id', companyId).single(),
       sb.from('insumos').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
       sb.from('insumos_historico_precos').select('*').eq('company_id', companyId).order('data', {ascending:true}),
       sb.from('insumos_itens_preparo').select('*').eq('company_id', companyId),
@@ -199,6 +201,8 @@ const Store = {
       estado.meta.catalogoLogoStoragePath = empresaRes.data.catalogo_logo_storage_path || null;
       estado.meta.catalogoCorPrimaria = empresaRes.data.catalogo_cor_primaria || null;
       estado.meta.catalogoCorSecundaria = empresaRes.data.catalogo_cor_secundaria || null;
+      // Personalizar menu (Fase 4, parte 48, ver sql/036).
+      estado.meta.abasOcultas = Array.isArray(empresaRes.data.abas_ocultas) ? empresaRes.data.abas_ocultas : [];
     }
 
     const historicoPorInsumo = {};
@@ -578,9 +582,35 @@ const Store = {
     if('catalogoLogoStoragePath' in dados) patch.catalogo_logo_storage_path = dados.catalogoLogoStoragePath;
     if('catalogoCorPrimaria' in dados) patch.catalogo_cor_primaria = dados.catalogoCorPrimaria;
     if('catalogoCorSecundaria' in dados) patch.catalogo_cor_secundaria = dados.catalogoCorSecundaria;
+    // Personalizar menu (Fase 4, parte 48, ver sql/036).
+    if('abasOcultas' in dados) patch.abas_ocultas = dados.abasOcultas;
     if(Object.keys(patch).length){
       _persistir(_sb().from('companies').update(patch).eq('id', this._companyId), 'dados da empresa');
     }
+  },
+
+  /**
+   * Personalizar menu (Fase 4, parte 48). Pedido da usuária: "gostaria
+   * nas configurações gerais eu podesse ocutar algumas abas que não usa,
+   * ocultar e reexibir sempre que quiser". Guarda só a LISTA de rotas
+   * ocultas (ver comentário da coluna em sql/036) — quem decide o que
+   * mostrar na barra lateral com essa lista é App.montarMenu()
+   * (js/app.js). "dashboard" e "config" nunca podem entrar aqui: sem
+   * isso, a usuária poderia ocultar a própria tela de Configurações e
+   * ficar sem nenhum jeito de reabrir uma aba escondida.
+   */
+  alternarAbaOculta(rota, ocultar){
+    if(rota==='dashboard' || rota==='config') return; // nunca ocultáveis — ver comentário acima
+    const atuais = this._state.meta.abasOcultas || [];
+    const novaLista = ocultar
+      ? (atuais.includes(rota) ? atuais : [...atuais, rota])
+      : atuais.filter(r=>r!==rota);
+    this.updateMeta({ abasOcultas: novaLista });
+  },
+
+  /** Reexibe todas as abas ocultas de uma vez — link "Reexibir todas" da tela. */
+  reexibirTodasAbas(){
+    this.updateMeta({ abasOcultas: [] });
   },
 
   resetarTudo(){

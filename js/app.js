@@ -338,6 +338,24 @@ const App = {
     else if(papel==='company_admin') grupos = baseGroups;
     else if(papel==='company_user') grupos = ATENDENTE_NAV_GROUPS;
     else grupos = NAV_GROUPS;
+    // Personalizar menu (Fase 4, parte 48) — pedido da usuária: "gostaria
+    // nas configurações gerais eu podesse ocutar algumas abas que não
+    // usa". Só se aplica ao menu completo (Dono/Gerente, acima) — nunca
+    // ao menu do Atendente de caixa (ATENDENTE_NAV_GROUPS), que já é uma
+    // lista curta e fixa controlada por papel, não por preferência
+    // pessoal. "dashboard"/"config" são filtrados fora da lista aqui
+    // também (defesa extra — Store.alternarAbaOculta já impede os dois de
+    // entrarem na lista, mas um dado antigo/editado direto no banco não
+    // deveria conseguir esconder a única porta de volta às Configurações).
+    if(papel!=='company_user'){
+      const state = Store.get();
+      const ocultas = new Set((state.meta.abasOcultas||[]).filter(r=>r!=='dashboard' && r!=='config'));
+      if(ocultas.size>0){
+        grupos = grupos
+          .map(g=>({ ...g, items: g.items.filter(it=>!ocultas.has(it.rota)) }))
+          .filter(g=>g.items.length>0);
+      }
+    }
     const itemHtml = item => `
         <div class="nav-item" data-rota="${item.rota}" onclick="App.navigate('${item.rota}')">
           <span class="ic">${item.ic}</span>
