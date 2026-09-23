@@ -53,9 +53,31 @@ const Alertas = {
     // ALERTA DE CUSTO FIXO PRÓXIMO DO VENCIMENTO — Ajuste pós-7.3
     // ("adicione um campo de data ao cadastrar um custo fixo para ter um
     // lembrete quando estiver perto do pagamento"). Avisa a partir de 7
-    // dias antes do vencimento e continua avisando (como "atrasado") se
-    // já passou e ninguém atualizou a data.
+    // dias antes do vencimento.
+    //
+    // Fase 4/parte 43 — pedido da usuária: "PRECISO QUE ESSA DATA SEJA UM
+    // DIA FIXO NO MES E SEJA ALERTADO MENSALMENTE." Quem já migrou pro dia
+    // fixo (c.diaVencimento preenchido) usa Calc.proximoVencimentoDiaFixo —
+    // a PRÓXIMA ocorrência é sempre recalculada a partir de hoje, então
+    // nunca fica "atrasado" de verdade (já rola pro mês seguinte sozinha) e
+    // o alerta volta todo mês sem nenhuma manutenção manual. Quem ainda não
+    // migrou (só tem a antiga data única, dataVencimento) continua com o
+    // comportamento de sempre, incluindo poder ficar "atrasado" se a data
+    // passar e ninguém atualizar — mesmo texto/nível de antes.
     (state.custosFixos || []).forEach(c=>{
+      if(c.diaVencimento){
+        const diffDias = Calc.diasParaProximoVencimentoDiaFixo(c.diaVencimento);
+        if(diffDias!=null && diffDias<=7){
+          const quando = diffDias===0 ? 'vence hoje' : `vence em ${diffDias} dia(s)`;
+          alertas.push({
+            tipo: 'custo_fixo_vencimento', nivel: 'atencao',
+            titulo: 'Custo fixo perto do vencimento',
+            mensagem: `"${c.categoria}"${c.descricao?` (${c.descricao})`:''} — ${fmtBRL(c.valorMensal)} — ${quando} (todo dia ${c.diaVencimento}).`,
+            custoFixoId: c.id
+          });
+        }
+        return;
+      }
       if(!c.dataVencimento) return;
       const hoje = new Date(); hoje.setHours(0,0,0,0);
       const venc = new Date(c.dataVencimento+'T00:00:00');

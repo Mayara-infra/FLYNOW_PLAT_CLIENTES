@@ -784,6 +784,42 @@ const Calc = {
   },
 
   /**
+   * Fase 4/parte 43 — pedido da usuária: "PRECISO QUE ESSA DATA SEJA UM
+   * DIA FIXO NO MES E SEJA ALERTADO MENSALMENTE." Substitui, para quem
+   * migrar, a antiga data única de vencimento do Custo Fixo (que exigia
+   * atualizar manualmente pra próxima data depois de cada pagamento) por
+   * um DIA FIXO do mês (1 a 31) — a PRÓXIMA ocorrência é recalculada aqui,
+   * sempre a partir de "hoje": se o dia deste mês ainda não passou, é ele;
+   * senão, é o mesmo dia do mês seguinte. Assim o alerta "renasce" sozinho
+   * todo mês, sem nenhuma manutenção manual.
+   * Meses mais curtos que o dia escolhido (ex: dia 31 em fevereiro) usam o
+   * último dia daquele mês (nunca "dia 31 de fevereiro", que não existe).
+   * `hojeRef` é opcional — só pra teste conseguir fixar "hoje" (produção
+   * sempre usa a data real).
+   */
+  proximoVencimentoDiaFixo(diaVencimento, hojeRef){
+    if(!diaVencimento) return null;
+    const hoje = hojeRef ? new Date(hojeRef) : new Date();
+    hoje.setHours(0,0,0,0);
+    const diaClamp = (ano, mes)=>{
+      const ultimoDiaDoMes = new Date(ano, mes+1, 0).getDate();
+      return new Date(ano, mes, Math.min(diaVencimento, ultimoDiaDoMes));
+    };
+    let candidato = diaClamp(hoje.getFullYear(), hoje.getMonth());
+    if(candidato < hoje) candidato = diaClamp(hoje.getFullYear(), hoje.getMonth()+1);
+    return candidato;
+  },
+
+  /** Dias até a próxima ocorrência do dia fixo de vencimento de um Custo Fixo — ver proximoVencimentoDiaFixo (nunca negativo: já rola pro mês seguinte sozinho quando o dia deste mês passa). */
+  diasParaProximoVencimentoDiaFixo(diaVencimento, hojeRef){
+    const proximo = this.proximoVencimentoDiaFixo(diaVencimento, hojeRef);
+    if(!proximo) return null;
+    const hoje = hojeRef ? new Date(hojeRef) : new Date();
+    hoje.setHours(0,0,0,0);
+    return Math.round((proximo - hoje) / 86400000);
+  },
+
+  /**
    * Ajuste 19, ponto 3 — pedido da usuária: "Adicionar um campo de
    * vencimento dos produtos e insumos, e alerta quando tiver com 15 dias
    * próximo do vencimento." Mesmo princípio já usado no lembrete de

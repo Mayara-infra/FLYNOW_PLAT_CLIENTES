@@ -328,7 +328,10 @@ const Store = {
 
     estado.custosFixos = (custosRes.data || []).map(c=>({
       id: c.id, categoria: c.categoria, categoriaId: c.categoria_id || null, descricao: c.descricao || '', valorMensal: Number(c.valor_mensal),
-      dataVencimento: c.data_vencimento || null
+      dataVencimento: c.data_vencimento || null,
+      // Fase 4/parte 43 — dia fixo do mês (1-31); null = ainda usando a
+      // data única antiga (ver comentário em Store.addCustoFixo).
+      diaVencimento: c.dia_vencimento==null ? null : Number(c.dia_vencimento)
     }));
 
     estado.taxas = (taxasRes.data || []).map(t=>({
@@ -1287,10 +1290,16 @@ const Store = {
     // automaticamente no "Planejado" dela em Planejado x Realizado — sem
     // isso, custo fixo antigo (de antes desta entrega) continua funcionando
     // igual, só sem o auto-preenchimento.
-    const item = { id, categoria: dados.categoria, categoriaId: dados.categoriaId || null, descricao: dados.descricao||'', valorMensal: dados.valorMensal, dataVencimento: dados.dataVencimento || null };
+    // Fase 4/parte 43: diaVencimento (1-31) é o dia fixo do mês em que este
+    // custo fixo normalmente vence — quando preenchido, a PRÓXIMA ocorrência
+    // é sempre recalculada a partir de hoje (Calc.proximoVencimentoDiaFixo),
+    // nunca mais precisa atualizar a data manualmente depois de pagar.
+    // dataVencimento (data única, antiga) continua existindo por
+    // compatibilidade, pra quem ainda não migrou.
+    const item = { id, categoria: dados.categoria, categoriaId: dados.categoriaId || null, descricao: dados.descricao||'', valorMensal: dados.valorMensal, dataVencimento: dados.dataVencimento || null, diaVencimento: dados.diaVencimento || null };
     this._state.custosFixos.push(item);
     _persistir(_sb().from('custos_fixos').insert({
-      id, company_id: this._companyId, categoria: item.categoria, categoria_id: item.categoriaId, descricao: item.descricao, valor_mensal: item.valorMensal, data_vencimento: item.dataVencimento
+      id, company_id: this._companyId, categoria: item.categoria, categoria_id: item.categoriaId, descricao: item.descricao, valor_mensal: item.valorMensal, data_vencimento: item.dataVencimento, dia_vencimento: item.diaVencimento
     }), `custo fixo "${item.categoria}"`);
     return item;
   },
@@ -1299,7 +1308,7 @@ const Store = {
     if(!item) return null;
     Object.assign(item, dados);
     _persistir(_sb().from('custos_fixos').update({
-      categoria: item.categoria, categoria_id: item.categoriaId || null, descricao: item.descricao, valor_mensal: item.valorMensal, data_vencimento: item.dataVencimento || null
+      categoria: item.categoria, categoria_id: item.categoriaId || null, descricao: item.descricao, valor_mensal: item.valorMensal, data_vencimento: item.dataVencimento || null, dia_vencimento: item.diaVencimento || null
     }).eq('id', id), `custo fixo "${item.categoria}"`);
     return item;
   },

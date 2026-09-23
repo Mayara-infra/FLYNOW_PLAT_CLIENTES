@@ -202,7 +202,9 @@ const path = require('path');
   check('Custo fixo perto do vencimento (3 dias) mostra aviso na listagem', /em 3d|vence hoje|atrasado/i.test(textoCustosFixos));
   await page.evaluate(() => abrirFormCustoFixo());
   await page.waitForTimeout(100);
-  check('Formulário de novo custo fixo tem o campo de data de vencimento', await page.evaluate(() => !!document.getElementById('cf_dataVencimento')));
+  // Fase 4/parte 43 — o campo de data única virou "Dia do vencimento"
+  // (dia fixo do mês, recalculado sozinho todo mês — ver render-custosfixos.js).
+  check('Formulário de novo custo fixo tem o campo de dia do vencimento', await page.evaluate(() => !!document.getElementById('cf_diaVencimento')));
   await page.evaluate(() => Modal.closeCustom());
 
   // Alertas: Análise Gerencial deve listar o alerta de vencimento próximo.

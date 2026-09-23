@@ -49,7 +49,19 @@ function renderListaCustosFixos(){
     return;
   }
   const hoje = new Date(); hoje.setHours(0,0,0,0);
+  // Fase 4/parte 43 — pedido da usuária: "PRECISO QUE ESSA DATA SEJA UM DIA
+  // FIXO NO MES E SEJA ALERTADO MENSALMENTE." Quem já migrou (diaVencimento
+  // preenchido) mostra "Todo dia D" + o badge calculado a partir da PRÓXIMA
+  // ocorrência (Calc.diasParaProximoVencimentoDiaFixo — nunca "atrasado",
+  // já rola pro mês seguinte sozinho). Quem ainda não migrou continua vendo
+  // a data única antiga, no mesmo formato de sempre (incluindo "atrasado").
   const infoVencimento = (c)=>{
+    if(c.diaVencimento){
+      const diffDias = Calc.diasParaProximoVencimentoDiaFixo(c.diaVencimento);
+      const perto = diffDias!=null && diffDias<=7;
+      const texto = diffDias===0 ? 'vence hoje' : `em ${diffDias}d`;
+      return `Todo dia ${c.diaVencimento}${perto ? ` <span class="badge badge-alerta" title="Lembrete de pagamento">${texto}</span>` : ''}`;
+    }
     if(!c.dataVencimento) return '<span class="small-muted">—</span>';
     const venc = new Date(c.dataVencimento+'T00:00:00');
     const diffDias = Math.round((venc - hoje) / 86400000);
@@ -103,6 +115,16 @@ function abrirFormCustoFixo(id){
     const achada = categoriasSaida.find(c=>c.nome.trim().toLowerCase()===item.categoria.trim().toLowerCase());
     if(achada) categoriaIdAtual = achada.id;
   }
+  // Fase 4/parte 43 — mesma lógica de migração-ao-editar da categoria acima,
+  // agora pro vencimento: custo fixo cadastrado ANTES desta entrega só tem
+  // a data única antiga (dataVencimento). Ao abrir pra editar, extrai o dia
+  // do mês dessa data antiga e já pré-preenche o novo campo "Dia do
+  // vencimento" com ele — ao salvar (mesmo sem mexer em mais nada), o
+  // registro migra sozinho pro dia fixo, sem precisar digitar de novo.
+  let diaVencimentoAtual = item ? item.diaVencimento : null;
+  if(item && !diaVencimentoAtual && item.dataVencimento){
+    diaVencimentoAtual = new Date(item.dataVencimento+'T00:00:00').getDate();
+  }
   const html = `
     <button class="modal-close" onclick="Modal.closeCustom()">×</button>
     <h3>${item?'Editar':'Novo'} custo fixo</h3>
@@ -127,9 +149,10 @@ function abrirFormCustoFixo(id){
         <span class="error-msg">Informe um valor válido (maior ou igual a zero).</span>
       </div>
       <div class="field">
-        <label>Data de vencimento <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
-        <input type="date" id="cf_dataVencimento" value="${item&&item.dataVencimento?item.dataVencimento:''}">
-        <span class="help">Você recebe um lembrete quando faltar 7 dias ou menos para esta data (em Análise Gerencial e no Dashboard). Depois de pagar, atualize aqui para o próximo vencimento.</span>
+        <label>Dia do vencimento <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+        <input type="number" min="1" max="31" step="1" id="cf_diaVencimento" value="${diaVencimentoAtual!=null?diaVencimentoAtual:''}" placeholder="Ex: 10">
+        <span class="help">O dia do mês em que este custo fixo normalmente vence (1 a 31) — todo mês. Você recebe um lembrete quando faltar 7 dias ou menos para o próximo vencimento (em Análise Gerencial e no Dashboard). O sistema calcula sozinho a próxima data a cada mês; não precisa mais atualizar nada depois de pagar.</span>
+        <span class="error-msg">Informe um dia válido, de 1 a 31.</span>
       </div>
     </div>
     <div class="modal-actions">
@@ -158,8 +181,20 @@ function salvarCustoFixo(id){
     categoriaObj = Store.getCategoria(selecionado);
   }
   if(!categoriaObj){ showToast('Escolha ou crie uma categoria.', 'erro'); return; }
-  const dataVencimento = document.getElementById('cf_dataVencimento').value || null;
-  const dados = { categoria: categoriaObj.nome, categoriaId: categoriaObj.id, descricao: txtInput('cf_descricao'), valorMensal: valor, dataVencimento };
+  // Fase 4/parte 43 — "Dia do vencimento" (1-31) substitui a antiga data
+  // única no formulário. Não mexe no campo antigo (dataVencimento) do
+  // registro — se ainda existir, fica só como histórico, sem efeito, já
+  // que diaVencimento passa a valer em tudo (lista e alertas) assim que
+  // preenchido.
+  const diaVencimentoRaw = txtInput('cf_diaVencimento');
+  let diaVencimento = null;
+  if(diaVencimentoRaw !== ''){
+    diaVencimento = parseInt(diaVencimentoRaw, 10);
+    if(!Number.isInteger(diaVencimento) || diaVencimento<1 || diaVencimento>31){
+      setErro('cf_diaVencimento', true); showToast('Informe um dia válido, de 1 a 31.', 'erro'); return;
+    }
+  }
+  const dados = { categoria: categoriaObj.nome, categoriaId: categoriaObj.id, descricao: txtInput('cf_descricao'), valorMensal: valor, diaVencimento };
   if(id) Store.updateCustoFixo(id, dados); else Store.addCustoFixo(dados);
   Modal.closeCustom();
   App.rerender();
