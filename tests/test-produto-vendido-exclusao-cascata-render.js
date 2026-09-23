@@ -105,20 +105,32 @@ const path = require('path');
   /* ============ (2) Controle de Estoque por tamanho ============ */
   await page.evaluate(() => { location.hash = '#/controle-estoque'; });
   await page.waitForTimeout(150);
+  const textoControleFechado = await page.locator('#cardControleEstoqueTabela').innerText();
+  check('Controle de Estoque mostra o total do produto com variação (13)', /Sapato Casual/.test(textoControleFechado) && /13/.test(textoControleFechado));
+  // Fase 4, parte 51 — os tamanhos agora ficam atrás de uma "barra
+  // suspensa" (botão "Tamanhos ▸/▾"), fechada por padrão: precisa clicar
+  // pra ver as linhas por tamanho.
+  check('Fechado por padrão, "Tamanho 41" ainda NÃO aparece na tabela', !/Tamanho 41/.test(textoControleFechado));
+  check('O produto com variação mostra o botão "Tamanhos" pra abrir a lista', /Tamanhos/.test(textoControleFechado));
+  await page.evaluate(() => {
+    const btn = [...document.querySelectorAll('.ce-tamanhos-toggle')].find(b=>b.closest('tr').textContent.includes('Sapato Casual'));
+    btn.click();
+  });
+  await page.waitForTimeout(150);
   const textoControle = await page.locator('#cardControleEstoqueTabela').innerText();
-  check('Controle de Estoque mostra o total do produto com variação (13)', /Sapato Casual/.test(textoControle) && /13/.test(textoControle));
-  check('Controle de Estoque mostra uma linha "Tamanho 41" com 13 (único tamanho com estoque)', /Tamanho 41/.test(textoControle));
+  check('Depois de clicar em "Tamanhos", aparece a linha "Tamanho 41" com 13 (único tamanho com estoque)', /Tamanho 41/.test(textoControle));
   check('Controle de Estoque mostra "Tamanho 33" com aviso de esgotado (0)', await page.evaluate(() => {
     const linhas = [...document.querySelectorAll('#cardControleEstoqueTabela tbody tr')];
     const linha33 = linhas.find(tr=>tr.textContent.includes('Tamanho 33'));
     return !!linha33 && /esgotado/i.test(linha33.textContent);
   }));
-  check('Produto SEM variação (Camisa) não ganhou nenhuma linha de tamanho', await page.evaluate(() => {
+  check('Produto SEM variação (Camisa) não ganhou nenhum botão "Tamanhos" nem linha de tamanho', await page.evaluate(() => {
     const linhas = [...document.querySelectorAll('#cardControleEstoqueTabela tbody tr')];
     const idx = linhas.findIndex(tr=>tr.textContent.includes('Camisa lisa'));
+    const linhaCamisa = linhas[idx];
     // a linha seguinte (se existir) não deve ser uma sub-linha de tamanho da camisa
     const proxima = linhas[idx+1];
-    return idx>=0 && (!proxima || !proxima.className.includes('linha-tamanho-controle-estoque'));
+    return idx>=0 && !linhaCamisa.querySelector('.ce-tamanhos-toggle') && (!proxima || !proxima.className.includes('linha-tamanho-controle-estoque'));
   }));
 
   /* ============ (1) Excluir Entrada de venda avisa e faz a cascata ============ */

@@ -118,6 +118,9 @@ table{border-collapse:collapse;width:100%;}
 .card-header{margin-bottom:16px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;}
 .card-header h2{font-size:17px;}
 .card-header p{color:var(--texto-suave);font-size:13px;margin:0;}
+.card-header-colapsavel{cursor:pointer;user-select:none;}
+.card-header-colapsavel:hover h2{color:var(--acento-600);}
+.card-header-chevron{display:inline-block;font-size:13px;color:var(--acento-600);margin-left:4px;transition:.15s;}
 
 .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 16px;}
 .form-grid.cols-3{grid-template-columns:1fr 1fr 1fr;}
@@ -224,6 +227,10 @@ table{border-collapse:collapse;width:100%;}
 .data-table td{padding:11px 10px;border-bottom:1px solid var(--borda);vertical-align:middle;}
 .data-table tr:hover td{background:#FAFCFD;}
 .data-table .num{text-align:right;font-variant-numeric:tabular-nums;}
+/* Fase 4, parte 51 — "barra suspensa" de tamanhos no Controle de Estoque */
+.ce-tamanhos-toggle{margin-left:8px;border:1.5px solid var(--borda);background:var(--acento-100);color:var(--azul-900);font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:20px;cursor:pointer;white-space:nowrap;}
+.ce-tamanhos-toggle:hover{border-color:var(--acento-500);}
+.ce-tamanhos-chevron{font-size:10px;}
 @media(max-width:760px){
   .data-table thead{display:none;}
   .data-table, .data-table tbody, .data-table tr, .data-table td{display:block;width:100%;}

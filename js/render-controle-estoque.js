@@ -13,6 +13,15 @@
    duplicaria o valor.
    ===================================================================== */
 window._buscaControleEstoque = window._buscaControleEstoque || '';
+// Fase 4, parte 51 — pedido da usuária: os tamanhos de um produto (antes
+// sempre visíveis, uma linha por tamanho embaixo do produto) viram uma
+// "barra suspensa" — clicável, fechada por padrão, só abre quem quiser ver
+// o detalhe por tamanho. Estado em memória (não precisa sobreviver a um
+// F5 nem por empresa/aparelho — é só o "modo de leitura" da tabela nesta
+// visita à tela), reiniciado sempre que a tela é aberta de novo, mas
+// preservado durante a digitação na busca (a busca só filtra linhas, não
+// remonta a tela toda).
+window._controleEstoqueExpandido = {};
 
 function _linhasControleEstoque(){
   return _itensComEstoqueControlado().map(it=>{
@@ -26,6 +35,7 @@ function _linhasControleEstoque(){
 
 function renderControleEstoque(root){
   window._buscaControleEstoque = '';
+  window._controleEstoqueExpandido = {};
   const itens = _itensComEstoqueControlado();
 
   if(itens.length===0){
@@ -89,18 +99,30 @@ function renderTabelaControleEstoque(){
  * tem coluna de Status "precisa repor", só um aviso "Esgotado" quando a
  * quantidade daquele tamanho está zerada, que já é a informação mais
  * acionável (saber exatamente qual tamanho comprar).
+ *
+ * Fase 4, parte 51 — pedido da usuária: essas linhas de tamanho (podem ser
+ * bastante, ex: 33 a 44) viravam uma lista comprida sempre visível embaixo
+ * de CADA produto com variação, poluindo a tabela inteira. Agora ficam
+ * escondidas atrás de uma "barra suspensa" — um botão "Tamanhos ▸/▾" ao
+ * lado do nome do produto — fechada por padrão; só aparecem quando alguém
+ * clica pra abrir.
  */
 function _linhaControleEstoqueHtml(l){
+  const temTamanhos = l.tipo==='ficha' && l.temVariacao && l.variacoes && l.variacoes.length>0;
+  const expandido = temTamanhos && !!window._controleEstoqueExpandido[l.id];
   const linhaPrincipal = `
     <tr>
-      <td data-label="Nome"><b>${escapeHtml(l.nome)}</b>${l.temVariacao && l.variacoes && l.variacoes.length>0 ? ' <span class="small-muted">(por tamanho abaixo)</span>' : ''}</td>
+      <td data-label="Nome">
+        <b>${escapeHtml(l.nome)}</b>
+        ${temTamanhos ? `<button type="button" class="ce-tamanhos-toggle" onclick="toggleControleEstoqueTamanhos('${l.id}')">Tamanhos <span class="ce-tamanhos-chevron">${expandido?'▾':'▸'}</span></button>` : ''}
+      </td>
       <td data-label="Tipo">${l.tipo==='ficha'?'Produto':'Insumo'}</td>
       <td data-label="Categoria">${escapeHtml(l.categoria)||'—'}</td>
       <td data-label="Quantidade atual" class="num">${fmtNum(l.estoqueQtd, l.estoqueQtd%1?2:0)}</td>
       <td data-label="Status">${l.status==null?'<span class="small-muted">Não configurado</span>':(l.status==='repor'?'<span class="badge badge-alerta">⚠️ Precisa repor</span>':'<span class="badge badge-verde">✅ Estoque ok</span>')}</td>
       <td data-label="Custo do estoque" class="num">${l.custoEstoque!=null?fmtBRL(l.custoEstoque):'<span class="small-muted">—</span>'}</td>
     </tr>`;
-  if(l.tipo!=='ficha' || !l.temVariacao || !l.variacoes || l.variacoes.length===0) return linhaPrincipal;
+  if(!temTamanhos || !expandido) return linhaPrincipal;
   const linhasTamanho = l.variacoes.slice().sort((a,b)=>(a.ordem||0)-(b.ordem||0)).map(v=>{
     const custoTamanho = l.custoUnitario!=null ? v.estoqueQtd*l.custoUnitario : null;
     return `
@@ -114,4 +136,12 @@ function _linhaControleEstoqueHtml(l){
     </tr>`;
   }).join('');
   return linhaPrincipal + linhasTamanho;
+}
+
+/** Abre/fecha a "barra suspensa" de tamanhos de um produto (Fase 4, parte
+ * 51). Só re-renderiza a TABELA (não a tela toda), pra não perder o texto
+ * já digitado na busca nem reiniciar o estado de outros produtos abertos. */
+function toggleControleEstoqueTamanhos(fichaId){
+  window._controleEstoqueExpandido[fichaId] = !window._controleEstoqueExpandido[fichaId];
+  renderTabelaControleEstoque();
 }
