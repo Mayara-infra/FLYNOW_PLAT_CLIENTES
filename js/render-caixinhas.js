@@ -14,10 +14,17 @@
        próprio usuário, igual já acontece com Meta e Reserva.
      - Salvar os percentuais é bloqueado até que os 4 somem exatamente
        100% (regra escolhida explicitamente pela usuária).
-     - O "valor da semana" a dividir NUNCA é digitado — vem sempre,
-       automaticamente, da soma das Entradas reais já cadastradas na
-       semana selecionada (Calc.resumoSemana), para nunca divergir do
-       que já está registrado em Entradas.
+     - O "valor da semana" a dividir vem automaticamente da soma das
+       Entradas reais já cadastradas na semana selecionada
+       (Calc.resumoSemana) — esse continua sendo o valor sugerido/padrão,
+       pra nunca divergir do que está em Entradas sem o usuário perceber.
+       Desde a Fase 4/parte 41, esse valor é EDITÁVEL: a usuária pode
+       ajustar o número antes de dividir (ex: já sabe que uma entrada
+       ainda não foi lançada, ou quer dividir só uma parte). A edição é
+       só daquela sessão/tela (não é salva em lugar nenhum) — muda de
+       semana ou recarrega a página e volta a vir automático. Um aviso
+       na tela deixa claro quando o valor foi alterado manualmente, com
+       um link pra voltar ao automático a qualquer momento.
      - Os lançamentos de caixinha são um controle interno de ALOCAÇÃO do
        dinheiro que já entrou — eles NUNCA criam nem duplicam registros
        nas tabelas reais de Entradas/Saídas.
@@ -35,7 +42,13 @@ function renderCaixinhas(root){
   const semana = window._semanaCaixinhas;
   const intervalo = Calc.semanaISOParaIntervalo(semana);
   const resumoSemana = intervalo ? Calc.resumoSemana(state.entradas, state.saidas, intervalo.inicio, intervalo.fim) : null;
-  const valorSemana = resumoSemana ? resumoSemana.totalEntradas : 0;
+  const valorSemanaAuto = resumoSemana ? resumoSemana.totalEntradas : 0;
+  // Fase 4/parte 41: valor editável — se a usuária alterou o número pra
+  // esta mesma semana (sessão atual, nunca salvo), usa o valor dela;
+  // senão, usa o automático (soma das Entradas reais). Ver comentário no
+  // topo do arquivo.
+  const temOverride = window._cxValorSemanaOverride && window._cxValorSemanaOverride.semana === semana;
+  const valorSemana = temOverride ? window._cxValorSemanaOverride.valor : valorSemanaAuto;
 
   const percentuais = {};
   CAIXINHAS_DEF.forEach(c=>{
@@ -70,21 +83,25 @@ function renderCaixinhas(root){
     </div>
 
     <div class="card">
-      <div class="card-header"><h2>Dividir a semana entre as caixinhas</h2><p>O valor da semana vem automaticamente da soma das suas Entradas reais no período — nunca é digitado.</p></div>
+      <div class="card-header"><h2>Dividir a semana entre as caixinhas</h2><p>O valor da semana vem automaticamente da soma das suas Entradas reais no período, mas pode ser ajustado antes de dividir.</p></div>
       <div class="field" style="max-width:220px;">
         <label>Semana</label>
         <input type="week" id="cx_semana" value="${semana}" onchange="mudarSemanaCaixinhas()">
       </div>
       ${intervalo ? `<p class="small-muted" style="margin-top:6px;">Período: ${fmtData(intervalo.inicio+'T00:00:00')} a ${fmtData(intervalo.fim+'T00:00:00')}</p>` : ''}
-      <div class="kpi-grid" style="margin-top:10px;">
-        <div class="kpi-tile highlight"><div class="lbl">Entradas da semana (valor a dividir)</div><div class="val">${fmtBRL(valorSemana)}</div></div>
+      <div class="field" style="max-width:220px;margin-top:10px;">
+        <label>Entradas da semana (valor a dividir)</label>
+        <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="cx_valorSemana" value="${valorSemana.toFixed(2)}" onchange="alterarValorSemanaCaixinha(this.value)"></div>
       </div>
+      ${temOverride
+        ? `<p class="small-muted" style="margin-top:6px;">Valor alterado manualmente (o automático, pela soma das Entradas reais, é ${fmtBRL(valorSemanaAuto)}). <a href="#" onclick="restaurarValorSemanaAutomatico();return false;">Usar o valor automático</a></p>`
+        : `<p class="small-muted" style="margin-top:6px;">Sugerido automaticamente a partir das Entradas reais desta semana — edite se precisar.</p>`}
       ${jaDividida ? `<div class="note-box warn" style="margin-top:10px;"><span class="icon">⚠️</span><span>Esta semana já teve uma divisão registrada antes. Dividir de novo gera novos lançamentos somados aos anteriores (não substitui).</span></div>` : ''}
       <div class="actions" style="margin-top:10px;">
         <button class="btn btn-primary" onclick="dividirSemanaCaixinhas()" ${(!somaValida || valorSemana<=0)?'disabled':''}>Dividir esta semana entre as caixinhas</button>
       </div>
       ${!somaValida ? `<p class="small-muted" style="margin-top:6px;">Defina e salve os percentuais (somando 100%) antes de dividir.</p>` : ''}
-      ${somaValida && valorSemana<=0 ? `<p class="small-muted" style="margin-top:6px;">Nenhuma Entrada registrada nesta semana ainda.</p>` : ''}
+      ${somaValida && valorSemana<=0 ? `<p class="small-muted" style="margin-top:6px;">${temOverride ? 'Informe um valor maior que zero para dividir.' : 'Nenhuma Entrada registrada nesta semana ainda — pode digitar um valor acima se quiser dividir mesmo assim.'}</p>` : ''}
     </div>
 
     <div class="charts-grid">
@@ -158,7 +175,27 @@ function salvarPercentuaisCaixinhas(){
 function mudarSemanaCaixinhas(){
   const v = document.getElementById('cx_semana').value;
   if(v) window._semanaCaixinhas = v;
+  // Trocar de semana sempre volta a mostrar o valor automático — a edição
+  // manual vale só pra semana em que foi feita.
+  window._cxValorSemanaOverride = null;
   App.rerender();
+}
+
+/** Fase 4/parte 41: usuária pode digitar um valor diferente do automático
+ * pra semana atual (ex: sabe que falta lançar uma Entrada, ou quer dividir
+ * só parte do valor). Não é salvo em lugar nenhum — só nesta tela/sessão;
+ * mudar de semana ou recarregar a página volta ao automático. */
+function alterarValorSemanaCaixinha(valorStr){
+  const semana = window._semanaCaixinhas;
+  const v = parseFloat(String(valorStr).replace(',', '.'));
+  window._cxValorSemanaOverride = { semana, valor: isNaN(v) || v<0 ? 0 : v };
+  App.rerender();
+}
+
+function restaurarValorSemanaAutomatico(){
+  window._cxValorSemanaOverride = null;
+  App.rerender();
+  showToast('Valor voltou a vir automaticamente da soma das Entradas da semana.');
 }
 
 function dividirSemanaCaixinhas(){
@@ -167,8 +204,10 @@ function dividirSemanaCaixinhas(){
   const intervalo = Calc.semanaISOParaIntervalo(semana);
   if(!intervalo) return;
   const resumo = Calc.resumoSemana(state.entradas, state.saidas, intervalo.inicio, intervalo.fim);
-  const valorSemana = resumo.totalEntradas;
-  if(valorSemana<=0){ showToast('Não há Entradas registradas nesta semana para dividir.', 'erro'); return; }
+  const valorSemanaAuto = resumo.totalEntradas;
+  const temOverride = window._cxValorSemanaOverride && window._cxValorSemanaOverride.semana === semana;
+  const valorSemana = temOverride ? window._cxValorSemanaOverride.valor : valorSemanaAuto;
+  if(valorSemana<=0){ showToast('Informe um valor maior que zero para dividir.', 'erro'); return; }
 
   const completos = CAIXINHAS_DEF.every(c=>{ const it=Store.getCaixinha(c.tipo); return it && it.percentual!=null; });
   const somaPct = Calc.somaPercentuaisCaixinhas(state.caixinhas);
@@ -182,13 +221,18 @@ function dividirSemanaCaixinhas(){
   }
 
   const hoje = new Date().toISOString().substring(0,10);
+  // Fase 4/parte 41: se o valor foi ajustado manualmente (diferente do
+  // automático), fica registrado na descrição do lançamento, pra nunca
+  // ficar confuso depois porque o total das caixinhas não bate com a
+  // soma das Entradas da semana.
+  const notaAjuste = temOverride ? ` — valor ajustado manualmente para ${fmtBRL(valorSemana)} (automático seria ${fmtBRL(valorSemanaAuto)})` : '';
   CAIXINHAS_DEF.forEach(c=>{
     const item = Store.getCaixinha(c.tipo);
     const valorCaixinha = Calc.arredonda(valorSemana * (Number(item.percentual)/100));
     if(valorCaixinha<=0) return;
     Store.addLancamentoCaixinha({
       caixinhaTipo: c.tipo, tipo:'entrada', valor: valorCaixinha, data: hoje,
-      descricao: `Divisão da semana ${semana} (${intervalo.inicio} a ${intervalo.fim})`,
+      descricao: `Divisão da semana ${semana} (${intervalo.inicio} a ${intervalo.fim})${notaAjuste}`,
       semanaOrigem: semana
     });
   });

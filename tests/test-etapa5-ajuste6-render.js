@@ -1,10 +1,11 @@
 /* =====================================================================
    Smoke test do Ajuste 6 da Etapa 5, num navegador real:
    (1) tela "4 Caixinhas" — percentuais bloqueados até somar 100%, valor
-       da semana vindo automaticamente das Entradas reais (nunca
-       digitado), divisão gerando 1 lançamento por caixinha, aviso ao
-       tentar dividir a mesma semana de novo, e retirada manual (saída)
-       registrada e refletida no saldo;
+       da semana vindo automaticamente das Entradas reais e editável
+       (Fase 4/parte 41 — ver test-caixinhas-valor-semana-editavel-render.js
+       para a cobertura completa da edição), divisão gerando 1 lançamento
+       por caixinha, aviso ao tentar dividir a mesma semana de novo, e
+       retirada manual (saída) registrada e refletida no saldo;
    (2) card semanal do Dashboard (Entradas/Saídas/Sobra da semana) com
        filtro de semana do ano, separado do filtro de mês.
    ===================================================================== */
@@ -118,10 +119,12 @@ const path = require('path');
   await page.waitForTimeout(150);
   check('Percentuais foram salvos no Store', await page.evaluate(() => Store.getCaixinha('operacional').percentual === 40 && Store.getCaixinha('pro_labore').percentual === 20));
 
-  // Valor da semana deve vir automaticamente da soma das Entradas reais (1.000,00) — não é um campo digitável.
-  const caixinhasTexto = await page.locator('#viewRoot').innerText();
-  check('"Entradas da semana (valor a dividir)" mostra 1.000,00, calculado automaticamente', caixinhasTexto.includes('1.000,00'));
-  check('Não existe nenhum campo de texto/number para digitar o "valor da semana" (só o seletor de semana)', await page.evaluate(() => document.querySelectorAll('#viewRoot input[type="number"]').length === 4)); // só os 4 campos de percentual
+  // Valor da semana vem automaticamente da soma das Entradas reais (1.000,00),
+  // num campo que desde a Fase 4/parte 41 é editável (ver
+  // test-caixinhas-valor-semana-editavel-render.js para a cobertura completa
+  // da edição/override) — aqui só confere que nasce certo, sem mexer nele.
+  check('Campo "Entradas da semana (valor a dividir)" nasce com 1000.00, calculado automaticamente', await page.evaluate(() => document.getElementById('cx_valorSemana').value === '1000.00'));
+  check('Existem 5 campos number na tela (4 percentuais + o valor da semana, editável)', await page.evaluate(() => document.querySelectorAll('#viewRoot input[type="number"]').length === 5));
 
   await page.evaluate(() => { dividirSemanaCaixinhas(); });
   await page.waitForTimeout(150);
