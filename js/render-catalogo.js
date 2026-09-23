@@ -75,6 +75,7 @@ function _catalogoListaLinhaHtml(ficha){
         <div class="small-muted">${escapeHtml(ficha.categoria||'')}${ficha.temVariacao?(variacoesPendentes?' · tamanhos pendentes':' · com tamanhos'):''}</div>
       </div>
       ${variacoesPendentes ? `<span class="badge badge-alerta" title="Tem variação de tamanho ligada, mas a grade ainda não foi criada">⚠️ criar tamanhos</span>` : ''}
+      ${ficha.destaqueCatalogo ? `<span class="badge badge-info" title="Aparece na faixa de Destaques da vitrine pública">⭐ Destaque</span>` : ''}
       <span class="badge ${ficha.visivelCatalogo?'badge-verde':'badge-neutro'}">${ficha.visivelCatalogo?'Visível':'Fora do catálogo'}</span>
       <span class="catalogo-lista-seta">›</span>
     </div>
@@ -107,6 +108,15 @@ function renderCatalogoProduto(root, id){
         <label class="catalogo-toggle-visivel">
           <input type="checkbox" id="fi_visivelCatalogo_${ficha.id}" style="margin:0;" ${ficha.visivelCatalogo?'checked':''} onchange="Store.updateFicha('${ficha.id}',{visivelCatalogo:this.checked});App.rerender();showToast('Salvo.');">
           <span>${ficha.visivelCatalogo?'✅ Visível no catálogo':'🚫 Fora do catálogo'}</span>
+        </label>
+        <!-- Fase 4, parte 46: independente de "visível" — só decide se este
+             produto entra na faixa de "Destaques" no topo da vitrine. Um
+             produto fora do catálogo marcado aqui não aparece em lugar
+             nenhum, porque a vitrine pública já filtra por visivelCatalogo
+             antes de chegar na faixa de destaques (ver sql/035). -->
+        <label class="catalogo-toggle-visivel">
+          <input type="checkbox" id="fi_destaqueCatalogo_${ficha.id}" style="margin:0;" ${ficha.destaqueCatalogo?'checked':''} onchange="Store.updateFicha('${ficha.id}',{destaqueCatalogo:this.checked});App.rerender();showToast('Salvo.');">
+          <span>${ficha.destaqueCatalogo?'⭐ Em destaque':'☆ Mostrar em destaque'}</span>
         </label>
       </div>
       <div class="catalogo-box-body">

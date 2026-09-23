@@ -17,6 +17,13 @@
 let CATALOGO = { slug: null, empresaNome: '', whatsapp: '', logoUrl: null, corPrimaria: null, corSecundaria: null, produtos: [] };
 let _catFiltroCategoria = null;
 let _catFiltroTamanho = null;
+// Fase 4, parte 46 — redesenho da vitrine (busca, ordenação, sidebar de
+// categorias com menu hambúrguer no celular). _catFiltroBusca/_catOrdenacao
+// só afetam a grade principal (renderGrid) — a faixa de Destaques
+// (renderDestaques) sempre mostra todos os produtos marcados, sem filtro.
+let _catFiltroBusca = '';
+let _catOrdenacao = 'padrao'; // 'padrao' | 'menor-preco' | 'maior-preco' | 'nome-az'
+let _catSidebarAberta = false;
 let _catSelecaoTamanho = {}; // { [fichaId]: tamanho escolhido no card, antes de adicionar ao carrinho }
 let _catDetalheAberto = null; // fichaId do produto com o modal de detalhes aberto agora (ou null)
 let _catFotoAtivaIndex = 0; // índice da foto em destaque na galeria do modal de detalhes
@@ -88,16 +95,28 @@ function _catFotoCapa(produto){
   return capa ? capa.url : null;
 }
 
-async function iniciarCatalogo(){
+/** Mostra um aviso de erro em tela cheia (link inválido, catálogo não
+ * encontrado etc.) — junto esconde a sidebar de categorias e a barra de
+ * busca do cabeçalho, que não fazem sentido sem nenhum produto carregado
+ * (Fase 4, parte 46). */
+function _catMostrarErro(msg){
   const root = document.getElementById('catRoot');
+  if(root) root.innerHTML = `<p class="cat-msg cat-msg-erro">${msg}</p>`;
+  const sidebar = document.getElementById('catSidebar');
+  if(sidebar) sidebar.style.display = 'none';
+  const busca = document.querySelector('.cat-header-busca');
+  if(busca) busca.style.display = 'none';
+}
+
+async function iniciarCatalogo(){
   const slug = (_catQueryParam('empresa') || '').trim();
 
   if(!_catConfigurado()){
-    root.innerHTML = `<p class="cat-msg cat-msg-erro">Catálogo indisponível no momento. Tente novamente mais tarde.</p>`;
+    _catMostrarErro('Catálogo indisponível no momento. Tente novamente mais tarde.');
     return;
   }
   if(!slug){
-    root.innerHTML = `<p class="cat-msg cat-msg-erro">Link inválido — peça para a loja te enviar o link correto do catálogo.</p>`;
+    _catMostrarErro('Link inválido — peça para a loja te enviar o link correto do catálogo.');
     return;
   }
 
@@ -105,11 +124,11 @@ async function iniciarCatalogo(){
 
   if(error){
     console.error('[Catálogo] erro ao carregar', error);
-    root.innerHTML = `<p class="cat-msg cat-msg-erro">Não foi possível carregar o catálogo agora. Tente novamente em instantes.</p>`;
+    _catMostrarErro('Não foi possível carregar o catálogo agora. Tente novamente em instantes.');
     return;
   }
   if(!data || data.length===0){
-    root.innerHTML = `<p class="cat-msg cat-msg-erro">Catálogo não encontrado ou não está ativo no momento.</p>`;
+    _catMostrarErro('Catálogo não encontrado ou não está ativo no momento.');
     return;
   }
 
@@ -128,7 +147,9 @@ async function iniciarCatalogo(){
     temVariacao: !!p.tem_variacao,
     disponivel: p.disponivel,
     tamanhos: p.tamanhos || [],
-    fotos: p.fotos || []
+    fotos: p.fotos || [],
+    // Fase 4, parte 46 — ver sql/035. Controla só a faixa de "Destaques".
+    destaque: !!p.destaque
   }));
 
   document.title = `${CATALOGO.empresaNome} — Catálogo Online`;
@@ -155,8 +176,11 @@ function _catAplicarBranding(){
   }
 }
 
-function renderCatalogoRaiz(){
-  const root = document.getElementById('catRoot');
+/** Constrói os filtros de categoria/tamanho (usados na sidebar) — separado
+ * de renderCatalogoRaiz porque essa lista de categorias/tamanhos nunca
+ * muda depois de carregado o catálogo, só o estado "ativo"/"selecionado"
+ * de cada opção (Fase 4, parte 46). */
+function _catFiltrosHtml(){
   const categorias = [...new Set(CATALOGO.produtos.map(p=>p.categoria))];
   // Tamanhos com pelo menos um produto disponível naquele tamanho — só esses
   // entram no filtro (filtrar por um tamanho 100% esgotado não ajudaria
@@ -194,36 +218,141 @@ function renderCatalogoRaiz(){
       </select>
     </div>` : '';
 
+  return filtroCategoriaHtml + filtroTamanhoHtml;
+}
+
+/** Fase 4, parte 46 — layout novo: sidebar de categorias/tamanho (esquerda,
+ * vira menu hambúrguer no celular) + faixa de Destaques + barra "Ordenar
+ * por" + grade de produtos, no lugar da lista única de antes. Os ids/
+ * classes dos filtros (#catFiltrosCategoria, #catSelectTamanho etc.)
+ * continuam os mesmos de sempre — só mudaram de container (agora vivem na
+ * sidebar, não mais em cima da grade). */
+function renderCatalogoRaiz(){
+  const sidebarFiltros = document.getElementById('catFiltrosSidebar');
+  if(sidebarFiltros) sidebarFiltros.innerHTML = _catFiltrosHtml();
+
+  const root = document.getElementById('catRoot');
   root.innerHTML = `
-    ${filtroCategoriaHtml}
-    ${filtroTamanhoHtml}
+    <div id="catDestaques"></div>
+    <div class="cat-toolbar">
+      <div class="cat-toolbar-contagem" id="catContagem"></div>
+      <div class="cat-ordenar-wrap">
+        <label for="catOrdenar">Ordenar por</label>
+        <select id="catOrdenar" onchange="_catOrdenarPor(this.value)">
+          <option value="padrao" ${_catOrdenacao==='padrao'?'selected':''}>Relevância</option>
+          <option value="menor-preco" ${_catOrdenacao==='menor-preco'?'selected':''}>Menor preço</option>
+          <option value="maior-preco" ${_catOrdenacao==='maior-preco'?'selected':''}>Maior preço</option>
+          <option value="nome-az" ${_catOrdenacao==='nome-az'?'selected':''}>Nome A-Z</option>
+        </select>
+      </div>
+    </div>
     <div class="cat-grid" id="catGrid"></div>
   `;
+  renderDestaques();
   renderGrid();
 }
 
 function _catFiltrarCategoria(categoria){
   _catFiltroCategoria = categoria;
   renderCatalogoRaiz();
+  _catFecharSidebar();
 }
 
 function _catFiltrarTamanho(tamanho){
   _catFiltroTamanho = tamanho;
   renderCatalogoRaiz();
+  _catFecharSidebar();
+}
+
+/** Faixa de "Destaques" no topo — só os produtos marcados manualmente pela
+ * empresa (Store.updateFicha 'destaqueCatalogo', tela Cadastros → Catálogo
+ * → produto), sempre TODOS eles, sem respeitar categoria/tamanho/busca/
+ * ordenação (é uma vitrine fixa, não uma view filtrada da grade). Some
+ * completamente quando nenhum produto está marcado. Fase 4, parte 46. */
+function renderDestaques(){
+  const wrap = document.getElementById('catDestaques');
+  if(!wrap) return;
+  const destaques = CATALOGO.produtos.filter(p=>p.destaque);
+  if(destaques.length===0){ wrap.innerHTML = ''; return; }
+  wrap.innerHTML = `
+    <div class="cat-destaques-titulo"><span>✨</span> Destaques</div>
+    <div class="cat-destaques-scroll">
+      ${destaques.map(p=>_catCardHtml(p, 'destaque')).join('')}
+    </div>
+  `;
 }
 
 function renderGrid(){
   const grid = document.getElementById('catGrid');
+  const contagem = document.getElementById('catContagem');
   let lista = CATALOGO.produtos;
   if(_catFiltroCategoria) lista = lista.filter(p=>p.categoria===_catFiltroCategoria);
   if(_catFiltroTamanho!=null) lista = lista.filter(p=>p.temVariacao && (p.tamanhos||[]).some(t=>_catTamanhoEq(t.tamanho,_catFiltroTamanho) && t.disponivel));
+  // Fase 4, parte 46 — busca por nome/descrição (ignora acento/maiúscula,
+  // mesmo helper "semAcento" já usado no resto do sistema, ver js/utils.js).
+  if(_catFiltroBusca.trim()){
+    const alvo = semAcento(_catFiltroBusca);
+    lista = lista.filter(p => semAcento(p.nome).includes(alvo) || semAcento(p.descricao||'').includes(alvo));
+  }
+  lista = _catOrdenarLista(lista);
+
+  if(contagem) contagem.textContent = lista.length===1 ? '1 produto encontrado' : `${lista.length} produtos encontrados`;
 
   if(lista.length===0){
-    grid.innerHTML = `<p class="cat-msg">Nenhum produto encontrado com esse filtro.</p>`;
+    grid.innerHTML = `<p class="cat-msg">Nenhum produto encontrado${_catFiltroBusca.trim()?` para "${escapeHtml(_catFiltroBusca.trim())}"`:' com esse filtro'}.</p>`;
     return;
   }
 
   grid.innerHTML = lista.map(p=>_catCardHtml(p)).join('');
+}
+
+/** Fase 4, parte 46 — "Ordenar por": não muda quais produtos aparecem, só a
+ * ordem. 'padrao' mantém a ordem que já vinha da view (vw_catalogo_publico). */
+function _catOrdenarLista(lista){
+  const copia = lista.slice();
+  if(_catOrdenacao==='menor-preco') copia.sort((a,b)=>a.preco-b.preco);
+  else if(_catOrdenacao==='maior-preco') copia.sort((a,b)=>b.preco-a.preco);
+  else if(_catOrdenacao==='nome-az') copia.sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR',{sensitivity:'base'}));
+  return copia;
+}
+
+/** Fase 4, parte 46 — busca (barra no cabeçalho) e "Ordenar por" só
+ * precisam re-render a grade (não a sidebar nem os Destaques, que não
+ * dependem desses dois filtros) — mantém o campo de busca com o foco,
+ * já que ele nem faz parte do #catRoot que é reconstruído. */
+function _catBuscar(valor){
+  _catFiltroBusca = valor || '';
+  renderGrid();
+}
+
+function _catOrdenarPor(valor){
+  _catOrdenacao = valor;
+  renderGrid();
+}
+
+/** Fase 4, parte 46 — sidebar de categorias vira um menu que abre/fecha
+ * (hambúrguer) no celular; no computador ela já fica sempre visível
+ * (controlado só por CSS, media query em css/catalogo-publico.css) — por
+ * isso estas funções são seguras de chamar em qualquer tamanho de tela,
+ * mesmo quando não há nada de visível pra abrir/fechar. */
+function _catAlternarSidebar(){
+  if(_catSidebarAberta) _catFecharSidebar(); else _catAbrirSidebar();
+}
+
+function _catAbrirSidebar(){
+  _catSidebarAberta = true;
+  const sidebar = document.getElementById('catSidebar');
+  const overlay = document.getElementById('catSidebarOverlay');
+  if(sidebar) sidebar.classList.add('aberta');
+  if(overlay) overlay.classList.add('mostrar');
+}
+
+function _catFecharSidebar(){
+  _catSidebarAberta = false;
+  const sidebar = document.getElementById('catSidebar');
+  const overlay = document.getElementById('catSidebarOverlay');
+  if(sidebar) sidebar.classList.remove('aberta');
+  if(overlay) overlay.classList.remove('mostrar');
 }
 
 /** Chips de tamanho reaproveitados no card E no modal de detalhes — só muda o prefixo do id (pra não colidir quando os dois estão na tela ao mesmo tempo).
@@ -259,21 +388,33 @@ function _catBotaoAddHtml(p, idPrefixo){
   return `<button type="button" class="cat-btn-add" id="${idPrefixo}-${p.id}" ${p.disponivel?'':'disabled'} onclick="event.stopPropagation();adicionarAoCarrinho('${p.id}')">${p.disponivel ? 'Adicionar ao carrinho' : 'Esgotado'}</button>`;
 }
 
-function _catCardHtml(p){
+/** "variante" (Fase 4, parte 46): omitida/'grid' = card normal da grade
+ * principal (ids "cat-produto-…"/"cat-tamanho-…"/"cat-add-…", os mesmos de
+ * sempre — nenhum teste existente muda). 'destaque' = card da faixa de
+ * Destaques no topo, com um prefixo de id próprio ("cat-destaque-produto-…"
+ * etc.) — necessário porque o MESMO produto pode aparecer nos dois lugares
+ * ao mesmo tempo (destaque + grade), e ids duplicados no HTML quebrariam
+ * qualquer getElementById/locator que dependesse de um id único. */
+function _catCardHtml(p, variante){
+  const ehDestaque = variante==='destaque';
+  const prefixoCard = ehDestaque ? 'cat-destaque-produto' : 'cat-produto';
+  const prefixoTamanho = ehDestaque ? 'cat-destaque-tamanho' : 'cat-tamanho';
+  const prefixoAdd = ehDestaque ? 'cat-destaque-add' : 'cat-add';
+
   const foto = _catFotoCapa(p);
   const fotoHtml = foto
     ? `<img src="${escapeHtml(foto)}" alt="${escapeHtml(p.nome)}" class="cat-card-foto" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'cat-card-foto cat-card-foto-vazia',textContent:'📦'}))">`
     : `<div class="cat-card-foto cat-card-foto-vazia">📦</div>`;
 
-  const disponibilidadeHtml = p.temVariacao ? _catTamanhosHtml(p, 'cat-tamanho') : (p.disponivel ? '' : `<p class="cat-esgotado-msg">Esgotado</p>`);
-  const botaoHtml = _catBotaoAddHtml(p, 'cat-add');
+  const disponibilidadeHtml = p.temVariacao ? _catTamanhosHtml(p, prefixoTamanho) : (p.disponivel ? '' : `<p class="cat-esgotado-msg">Esgotado</p>`);
+  const botaoHtml = _catBotaoAddHtml(p, prefixoAdd);
 
   // O card inteiro abre o modal de detalhes (galeria de fotos + descrição
   // completa) — pedido da usuária ("cada card poder clicar e abrir mais
   // detalhes"). Os controles de tamanho/adicionar usam stopPropagation
   // (acima) pra não abrir o modal quando o clique é neles.
   return `
-    <div class="cat-card" id="cat-produto-${p.id}" onclick="_catAbrirDetalhe('${p.id}')">
+    <div class="cat-card ${ehDestaque?'cat-card-destaque':''}" id="${prefixoCard}-${p.id}" onclick="_catAbrirDetalhe('${p.id}')">
       ${fotoHtml}
       <div class="cat-card-corpo">
         <div class="cat-card-nome">${escapeHtml(p.nome)}</div>
@@ -289,6 +430,10 @@ function _catCardHtml(p){
 function _catSelecionarTamanho(fichaId, tamanho){
   _catSelecaoTamanho[fichaId] = tamanho;
   renderGrid();
+  // Fase 4, parte 46 — o mesmo produto pode estar mostrado ao mesmo tempo
+  // na grade E na faixa de Destaques; escolher o tamanho num dos dois tem
+  // que refletir no outro também (mesmo "_catSelecaoTamanho", compartilhado).
+  renderDestaques();
   if(_catDetalheAberto===fichaId) _catRenderDetalheConteudo(fichaId);
 }
 

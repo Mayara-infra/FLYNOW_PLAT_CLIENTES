@@ -44,7 +44,7 @@ const path = require('path');
       }
     });
 
-    const tenis = { id:'ficha-tenis', nome:'Tênis Casual', categoria:'Calçados', unidadeVenda:'1 unidade', itens:[], custosAdicionais:{embalagem:0,frete:0,taxas:0,outros:0}, precoAtual:150, precoCompra:80, margemDesejadaPct:30, volumeVendidoMensal:null, avisoCustoAlterado:false, codigo:'', fornecedor:'', tipoProduto:'revenda', estoqueQtd:null, estoqueMinimo:null, estoqueMaximo:null, temVariacao:false, visivelCatalogo:false, descricaoCatalogo:'', variacoes:[], fotos:[], criadoEm:new Date().toISOString() };
+    const tenis = { id:'ficha-tenis', nome:'Tênis Casual', categoria:'Calçados', unidadeVenda:'1 unidade', itens:[], custosAdicionais:{embalagem:0,frete:0,taxas:0,outros:0}, precoAtual:150, precoCompra:80, margemDesejadaPct:30, volumeVendidoMensal:null, avisoCustoAlterado:false, codigo:'', fornecedor:'', tipoProduto:'revenda', estoqueQtd:null, estoqueMinimo:null, estoqueMaximo:null, temVariacao:false, visivelCatalogo:false, descricaoCatalogo:'', destaqueCatalogo:false, variacoes:[], fotos:[], criadoEm:new Date().toISOString() };
 
     Store._state = {
       meta:{ empresa:'VK Shoes', faturamentoMedioMensal:null, atualizadoEm:null, catalogoAtivo:false, catalogoSlug:null, whatsappCatalogo:'', catalogoLogoUrl:null, catalogoLogoStoragePath:null, catalogoCorPrimaria:null, catalogoCorSecundaria:null },
@@ -194,6 +194,36 @@ const path = require('path');
   });
   await page.waitForTimeout(150);
   check('Marcar o checkbox liga visivelCatalogo no Store', await page.evaluate(() => Store.getFicha('ficha-tenis').visivelCatalogo === true));
+
+  // ---------- Fase 4, parte 46: toggle "Mostrar em destaque" ----------
+  const checkboxDestaqueAntes = await page.evaluate(() => Store.getFicha('ficha-tenis').destaqueCatalogo);
+  check('Produto nasce fora dos destaques (destaqueCatalogo=false)', checkboxDestaqueAntes === false);
+  check('O toggle de destaque existe ao lado do de "Visível no catálogo"', await page.evaluate(() => !!document.querySelector('#viewRoot input[id^="fi_destaqueCatalogo_"]')));
+  await page.evaluate(() => {
+    const checkbox = document.querySelector('#viewRoot input[id^="fi_destaqueCatalogo_"]');
+    checkbox.checked = true;
+    checkbox.dispatchEvent(new Event('change'));
+  });
+  await page.waitForTimeout(150);
+  check('Marcar o checkbox liga destaqueCatalogo no Store', await page.evaluate(() => Store.getFicha('ficha-tenis').destaqueCatalogo === true));
+  check('Marcar destaque não desliga visivelCatalogo (são independentes)', await page.evaluate(() => Store.getFicha('ficha-tenis').visivelCatalogo === true));
+  await page.evaluate(() => { App.navigate('catalogo'); });
+  await page.waitForTimeout(150);
+  check('Na listagem do Catálogo, o produto marcado mostra o selo "⭐ Destaque"', /destaque/i.test(await page.locator('#viewRoot').innerText()));
+  await page.evaluate(() => { App.navigate('catalogo', 'ficha-tenis'); });
+  await page.waitForTimeout(150);
+  await page.evaluate(() => {
+    const checkbox = document.querySelector('#viewRoot input[id^="fi_destaqueCatalogo_"]');
+    checkbox.checked = false;
+    checkbox.dispatchEvent(new Event('change'));
+  });
+  await page.waitForTimeout(150);
+  check('Desmarcar o checkbox desliga destaqueCatalogo no Store', await page.evaluate(() => Store.getFicha('ficha-tenis').destaqueCatalogo === false));
+  await page.evaluate(() => { App.navigate('catalogo'); });
+  await page.waitForTimeout(150);
+  check('Desmarcado, o selo "⭐ Destaque" some da listagem', !/⭐ destaque/i.test(await page.locator('#viewRoot').innerText()));
+  await page.evaluate(() => { App.navigate('catalogo', 'ficha-tenis'); });
+  await page.waitForTimeout(150);
 
   const idTextareaDesc = await page.evaluate(() => {
     const ta = document.querySelector('#viewRoot textarea[id^="fi_descCatalogo_"]');

@@ -2,6 +2,11 @@
    FLYNOW GESTÃO — Catálogo Online: vitrine pública
    Etapa C + D. Estilo próprio, independente de css/styles.css (a página
    pública não carrega o app inteiro) — mesma paleta de marca da FLYNOW.
+
+   Fase 4, parte 46 — redesenho do layout (pedido da usuária, com uma
+   referência visual de e-commerce comum): sidebar de categorias (menu
+   hambúrguer no celular), logo mais destacada, barra de busca e ícone de
+   carrinho no cabeçalho, faixa de "Destaques" no topo e "Ordenar por".
    ===================================================================== */
 :root{
   --cat-azul-900:#211F33;
@@ -33,7 +38,8 @@ body{
 h1,h2{font-family:'Poppins',system-ui,sans-serif;font-weight:700;color:var(--cat-azul-900);margin:0;}
 button{font-family:inherit;cursor:pointer;}
 
-.cat-header{position:relative;background:linear-gradient(120deg,var(--cat-azul-900),var(--cat-acento-600));padding:30px 18px 46px;overflow:hidden;}
+/* ---------------- Cabeçalho: logo destacada + busca + carrinho ---------------- */
+.cat-header{position:relative;background:linear-gradient(120deg,var(--cat-azul-900),var(--cat-acento-600));padding:22px 18px 26px;overflow:hidden;}
 /* Camada decorativa "fundo bonito" — círculos suaves atrás do conteúdo do
    cabeçalho, só visual, não interfere em nada funcional (pedido da usuária:
    "um fundo bonito"). Some completamente se a empresa não configurar nada —
@@ -44,37 +50,76 @@ button{font-family:inherit;cursor:pointer;}
     radial-gradient(circle at 8% 115%, rgba(255,255,255,.12) 0%, rgba(255,255,255,0) 40%),
     radial-gradient(circle at 100% 100%, rgba(255,255,255,.08) 0%, rgba(255,255,255,0) 35%);
 }
-.cat-header-inner{position:relative;max-width:1080px;margin:0 auto;display:flex;align-items:center;gap:14px;}
-.cat-logo{width:56px;height:56px;border-radius:14px;object-fit:cover;background:rgba(255,255,255,.9);box-shadow:0 4px 14px rgba(0,0,0,.18);flex:none;}
-.cat-header-txt{min-width:0;}
-.cat-marca{color:rgba(255,255,255,.75);font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;margin-bottom:4px;}
-.cat-header h1{color:#fff;font-size:22px;}
+.cat-header-topo{position:relative;max-width:1180px;margin:0 auto;display:flex;align-items:center;gap:14px;}
 
-/* margin-top era negativo (-16px) até a Fase 4/parte 37 — dava um efeito
-   sutil de "sobrepor" o cabeçalho, inofensivo enquanto .cat-header não
-   tinha position:relative. Depois que o cabeçalho ganhou a camada
-   decorativa de fundo (.cat-header-bg, position:absolute) e passou a ser
-   position:relative, ele virou um elemento "posicionado" — que o navegador
-   sempre desenha por CIMA de irmãos não-posicionados, mesmo vindo depois
-   no HTML. Com isso, aquele -16px passou a esconder de verdade o topo dos
-   filtros por baixo do cabeçalho (bug reportado pela usuária). Corrigido
-   trocando por um respiro positivo, sem nenhuma sobreposição. */
-.cat-root{max-width:1080px;margin:18px auto 0;padding:0 14px;}
+.cat-menu-btn{display:none;flex:none;width:40px;height:40px;border-radius:10px;border:none;background:rgba(255,255,255,.16);color:#fff;font-size:18px;align-items:center;justify-content:center;}
+.cat-menu-btn:hover{background:rgba(255,255,255,.26);}
+
+/* Logo "mais destacada" (pedido da usuária): maior, com anel branco e
+   sombra mais forte que o resto do cabeçalho — vira o primeiro elemento
+   que chama atenção, mesmo antes do nome da loja. */
+.cat-logo{width:72px;height:72px;border-radius:18px;object-fit:cover;background:#fff;border:3px solid rgba(255,255,255,.85);box-shadow:0 8px 22px rgba(0,0,0,.28);flex:none;}
+.cat-header-txt{min-width:0;flex:1;}
+.cat-marca{color:rgba(255,255,255,.75);font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;margin-bottom:4px;}
+.cat-header h1{color:#fff;font-size:23px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+
+/* Ícone de carrinho — antes um botão flutuante no canto da tela, agora
+   mora no cabeçalho (mesmo padrão de e-commerce comum, pedido da
+   usuária) — mesmos id/onclick/badge de sempre, só mudou de lugar e
+   aparência. */
+.cat-carrinho-btn{flex:none;background:rgba(255,255,255,.16);color:#fff;border:none;border-radius:12px;padding:10px 14px;font-size:16px;font-weight:700;display:flex;align-items:center;gap:8px;box-shadow:none;}
+.cat-carrinho-btn:hover{background:rgba(255,255,255,.26);}
+.cat-carrinho-qtd{background:#fff;color:var(--cat-azul-900);border-radius:20px;padding:1px 8px;font-size:12.5px;}
+
+.cat-header-busca{position:relative;max-width:1180px;margin:16px auto 0;}
+.cat-busca-icone{position:absolute;left:14px;top:50%;transform:translateY(-50%);font-size:14px;opacity:.55;pointer-events:none;}
+.cat-busca-input{width:100%;border:none;border-radius:12px;padding:12px 14px 12px 38px;font-size:14px;font-family:inherit;background:#fff;box-shadow:0 6px 18px rgba(0,0,0,.16);}
+.cat-busca-input::placeholder{color:var(--cat-texto-fraco);}
+.cat-busca-input:focus{outline:2px solid rgba(255,255,255,.75);outline-offset:1px;}
+
+/* ---------------- Layout: sidebar de categorias + conteúdo ---------------- */
+.cat-layout{max-width:1180px;margin:20px auto 0;padding:0 14px;display:flex;align-items:flex-start;gap:22px;}
+
+.cat-sidebar-overlay{display:none;}
+
+.cat-sidebar{width:230px;flex:none;background:#fff;border-radius:var(--cat-raio);box-shadow:var(--cat-sombra);padding:16px;position:sticky;top:14px;max-height:calc(100vh - 28px);overflow-y:auto;}
+.cat-sidebar-topo{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:2px;}
+.cat-sidebar-titulo{font-family:'Poppins',system-ui,sans-serif;font-weight:700;font-size:14.5px;color:var(--cat-azul-900);}
+.cat-sidebar-fechar{display:none;font-size:16px;}
+
+/* Filtro de categoria — virou uma lista vertical na sidebar (antes era uma
+   fileira de "pills" horizontal em cima da grade). */
+.cat-filtros{display:flex;flex-direction:column;gap:2px;padding:8px 0 4px;}
+.cat-filtro-pill{background:none;border:none;border-radius:8px;padding:9px 10px;font-size:13.5px;font-weight:600;color:var(--cat-texto-suave);text-align:left;white-space:normal;transition:.15s;}
+.cat-filtro-pill:hover{background:var(--cat-bg);}
+.cat-filtro-pill.ativo{background:var(--cat-acento-100);color:var(--cat-azul-900);}
+
+/* Filtro por tamanho, em lista suspensa (Fase 4, parte 37) — agora empilhado
+   embaixo das categorias, dentro da mesma sidebar. */
+.cat-filtro-select-wrap{display:flex;flex-direction:column;align-items:stretch;gap:6px;padding:14px 0 4px;margin-top:8px;border-top:1px solid var(--cat-borda);}
+.cat-filtro-select-wrap label{font-size:12.5px;font-weight:700;color:var(--cat-texto-suave);}
+.cat-filtro-select-wrap select{width:100%;background:#fff;border:1.5px solid var(--cat-borda);border-radius:10px;padding:8px 12px;font-size:13.5px;font-weight:600;color:var(--cat-texto);cursor:pointer;}
+.cat-filtro-select-wrap select:focus{outline:2px solid var(--cat-acento-500);outline-offset:1px;}
+
+.cat-main{flex:1;min-width:0;}
 .cat-msg{text-align:center;color:var(--cat-texto-fraco);padding:40px 16px;font-size:14.5px;}
 .cat-msg-erro{background:#fff;border-radius:var(--cat-raio);box-shadow:var(--cat-sombra);margin-top:10px;}
 
-.cat-filtros{display:flex;gap:8px;overflow-x:auto;padding:14px 2px;-webkit-overflow-scrolling:touch;}
-/* Filtro por tamanho em lista suspensa (pedido da usuária, ajuste pós-
-   entrega da Fase 4/parte 37 — a fileira de "pills" quebrava linha e
-   ficava apertada quando havia muitos tamanhos cadastrados). */
-.cat-filtro-select-wrap{display:flex;align-items:center;gap:10px;padding:10px 2px 4px;}
-.cat-filtro-select-wrap label{font-size:12.5px;font-weight:700;color:var(--cat-texto-suave);white-space:nowrap;}
-.cat-filtro-select-wrap select{flex:none;min-width:160px;background:#fff;border:1.5px solid var(--cat-borda);border-radius:10px;padding:8px 12px;font-size:13.5px;font-weight:600;color:var(--cat-texto);cursor:pointer;}
-.cat-filtro-select-wrap select:focus{outline:2px solid var(--cat-acento-500);outline-offset:1px;}
-.cat-filtro-pill{flex:none;background:#fff;border:1.5px solid var(--cat-borda);border-radius:20px;padding:7px 15px;font-size:13px;font-weight:600;color:var(--cat-texto-suave);white-space:nowrap;transition:.15s;}
-.cat-filtro-pill.ativo{background:var(--cat-azul-900);border-color:var(--cat-azul-900);color:#fff;}
+/* ---------------- Faixa de Destaques (Fase 4, parte 46) ---------------- */
+#catDestaques:empty{display:none;}
+.cat-destaques-titulo{display:flex;align-items:center;gap:7px;font-family:'Poppins',system-ui,sans-serif;font-weight:700;font-size:16.5px;color:var(--cat-azul-900);margin:2px 0 10px;}
+.cat-destaques-scroll{display:flex;gap:14px;overflow-x:auto;padding:2px 2px 16px;-webkit-overflow-scrolling:touch;}
+.cat-card-destaque{flex:none;width:168px;}
 
-.cat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px;padding:6px 2px 30px;}
+/* ---------------- Barra "Ordenar por" ---------------- */
+.cat-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:2px 2px 12px;flex-wrap:wrap;}
+.cat-toolbar-contagem{font-size:12.5px;color:var(--cat-texto-suave);font-weight:600;}
+.cat-ordenar-wrap{display:flex;align-items:center;gap:8px;margin-left:auto;}
+.cat-ordenar-wrap label{font-size:12.5px;font-weight:700;color:var(--cat-texto-suave);white-space:nowrap;}
+.cat-ordenar-wrap select{background:#fff;border:1.5px solid var(--cat-borda);border-radius:10px;padding:8px 12px;font-size:13px;font-weight:600;color:var(--cat-texto);cursor:pointer;}
+.cat-ordenar-wrap select:focus{outline:2px solid var(--cat-acento-500);outline-offset:1px;}
+
+.cat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px;padding:6px 2px 30px;}
 
 .cat-card{background:#fff;border-radius:var(--cat-raio);box-shadow:var(--cat-sombra);overflow:hidden;display:flex;flex-direction:column;cursor:pointer;transition:transform .15s,box-shadow .15s;}
 .cat-card:hover{transform:translateY(-2px);box-shadow:0 10px 26px rgba(33,31,51,0.16);}
@@ -95,10 +140,7 @@ button{font-family:inherit;cursor:pointer;}
 .cat-btn-add:not(:disabled):hover{background:var(--cat-acento-600);}
 .cat-btn-add:disabled{background:#DEDCE8;color:var(--cat-texto-fraco);cursor:not-allowed;}
 
-/* ---------------- Carrinho flutuante ---------------- */
-.cat-carrinho-btn{position:fixed;right:18px;bottom:18px;z-index:40;background:var(--cat-azul-900);color:#fff;border:none;border-radius:30px;padding:14px 18px;font-size:16px;font-weight:700;box-shadow:var(--cat-sombra);display:flex;align-items:center;gap:8px;}
-.cat-carrinho-qtd{background:#fff;color:var(--cat-azul-900);border-radius:20px;padding:1px 8px;font-size:12.5px;}
-
+/* ---------------- Carrinho (painel) ---------------- */
 .cat-carrinho-overlay{position:fixed;inset:0;background:rgba(33,31,51,.45);z-index:50;display:flex;justify-content:flex-end;}
 .cat-carrinho-painel{width:min(400px,100%);background:#fff;height:100%;display:flex;flex-direction:column;box-shadow:-8px 0 24px rgba(0,0,0,.15);}
 .cat-carrinho-topo{display:flex;justify-content:space-between;align-items:center;padding:16px 18px;border-bottom:1px solid var(--cat-borda);}
@@ -136,7 +178,24 @@ button{font-family:inherit;cursor:pointer;}
 .cat-detalhe-nome{font-family:'Poppins',system-ui,sans-serif;font-weight:700;font-size:18px;color:var(--cat-azul-900);}
 .cat-detalhe-desc{font-size:13.5px;color:var(--cat-texto-suave);margin:0;}
 
+/* ---------------- Sidebar vira gaveta (menu hambúrguer) no celular ---------------- */
+@media (max-width:880px){
+  .cat-menu-btn{display:flex;}
+  .cat-layout{padding:0 12px;}
+  .cat-sidebar{
+    position:fixed;top:0;left:0;bottom:0;width:82vw;max-width:300px;
+    border-radius:0 18px 18px 0;box-shadow:0 0 30px rgba(0,0,0,.22);
+    transform:translateX(-100%);transition:transform .25s ease;
+    z-index:80;max-height:100vh;
+  }
+  .cat-sidebar.aberta{transform:translateX(0);}
+  .cat-sidebar-fechar{display:inline-flex;align-items:center;justify-content:center;}
+  .cat-sidebar-overlay.mostrar{display:block;position:fixed;inset:0;background:rgba(33,31,51,.5);z-index:75;}
+}
+
 @media (max-width:600px){
+  .cat-logo{width:58px;height:58px;border-radius:14px;border-width:2px;}
+  .cat-header h1{font-size:19px;}
   .cat-carrinho-overlay{align-items:flex-end;}
   .cat-carrinho-painel{width:100%;height:auto;max-height:85vh;border-radius:18px 18px 0 0;}
   .cat-detalhe-overlay{padding:0;align-items:flex-end;}

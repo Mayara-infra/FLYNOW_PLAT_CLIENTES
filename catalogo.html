@@ -7,7 +7,7 @@
 <meta name="description" content="Catálogo online — escolha os produtos e faça seu pedido pelo WhatsApp.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/catalogo-publico.css?v=3">
+<link rel="stylesheet" href="css/catalogo-publico.css?v=4">
 <!-- Página pública, sem login — não carrega o app inteiro (index.html), só o
      necessário: cliente Supabase (leitura pública via view, ver sql/028) e um
      punhado de helpers de formatação já usados no resto do sistema. -->
@@ -17,25 +17,46 @@
 </head>
 <body>
 
+<!-- Fase 4, parte 46 — cabeçalho redesenhado: logo mais destacada, ícone de
+     carrinho ao lado do nome da loja (em vez de flutuante) e barra de busca
+     sempre visível. O botão de menu (☰) só some no computador via CSS — no
+     celular abre a sidebar de categorias como uma gaveta. -->
 <header class="cat-header" id="catHeader">
   <div class="cat-header-bg" aria-hidden="true"></div>
-  <div class="cat-header-inner">
+  <div class="cat-header-topo">
+    <button id="catMenuBtn" class="cat-menu-btn" aria-label="Abrir categorias" onclick="_catAlternarSidebar()">☰</button>
     <img id="catLogo" class="cat-logo" alt="" style="display:none;">
     <div class="cat-header-txt">
       <div class="cat-marca">Catálogo Online</div>
       <h1 id="catEmpresaNome">Carregando…</h1>
     </div>
+    <button id="catCarrinhoBtn" class="cat-carrinho-btn" style="display:none;" onclick="Carrinho.abrir()" aria-label="Ver carrinho">
+      🛒 <span id="catCarrinhoQtd" class="cat-carrinho-qtd">0</span>
+    </button>
+  </div>
+  <div class="cat-header-busca">
+    <span class="cat-busca-icone" aria-hidden="true">🔍</span>
+    <input type="search" id="catBusca" class="cat-busca-input" placeholder="O que você procura?" oninput="_catBuscar(this.value)">
   </div>
 </header>
 
-<main id="catRoot" class="cat-root">
-  <p class="cat-msg">Carregando catálogo…</p>
-</main>
+<div class="cat-layout">
+  <!-- Fundo escurecido atrás da sidebar quando ela abre como gaveta no
+       celular — clicar nele fecha, igual ao painel do carrinho. -->
+  <div class="cat-sidebar-overlay" id="catSidebarOverlay" onclick="_catFecharSidebar()"></div>
 
-<!-- Botão flutuante do carrinho -->
-<button id="catCarrinhoBtn" class="cat-carrinho-btn" style="display:none;" onclick="Carrinho.abrir()">
-  🛒 <span id="catCarrinhoQtd" class="cat-carrinho-qtd">0</span>
-</button>
+  <aside class="cat-sidebar" id="catSidebar">
+    <div class="cat-sidebar-topo">
+      <div class="cat-sidebar-titulo">Todas as Categorias</div>
+      <button class="cat-fechar cat-sidebar-fechar" onclick="_catFecharSidebar()" aria-label="Fechar menu">✕</button>
+    </div>
+    <div id="catFiltrosSidebar"></div>
+  </aside>
+
+  <main id="catRoot" class="cat-main">
+    <p class="cat-msg">Carregando catálogo…</p>
+  </main>
+</div>
 
 <!-- Painel do carrinho -->
 <div id="catCarrinhoOverlay" class="cat-carrinho-overlay" style="display:none;" onclick="if(event.target===this) Carrinho.fechar();">
@@ -66,6 +87,6 @@
 
 <div id="catToast" class="cat-toast"></div>
 
-<script src="js/catalogo-publico.js?v=5"></script>
+<script src="js/catalogo-publico.js?v=6"></script>
 </body>
 </html>

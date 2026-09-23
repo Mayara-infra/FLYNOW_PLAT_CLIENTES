@@ -335,6 +335,9 @@ const Store = {
       temVariacao: !!f.tem_variacao,
       visivelCatalogo: !!f.visivel_catalogo,
       descricaoCatalogo: f.descricao_catalogo || '',
+      // Fase 4, parte 46 — ver sql/035. Independente de visivelCatalogo:
+      // controla só a faixa de "Destaques" no topo da vitrine pública.
+      destaqueCatalogo: !!f.destaque_catalogo,
       variacoes: variacoesPorFicha[f.id] || [],
       fotos: fotosPorFicha[f.id] || []
     }));
@@ -966,6 +969,8 @@ const Store = {
       temVariacao: !!dados.temVariacao,
       visivelCatalogo: !!dados.visivelCatalogo,
       descricaoCatalogo: dados.descricaoCatalogo || '',
+      // Fase 4, parte 46 — ver sql/035.
+      destaqueCatalogo: !!dados.destaqueCatalogo,
       variacoes: [],
       fotos: []
     };
@@ -982,7 +987,8 @@ const Store = {
       preco_atual: ficha.precoAtual, preco_compra: ficha.precoCompra,
       custo_fixo_rateado: ficha.custoFixoRateado, posicionamento_pct: ficha.posicionamentoPct,
       preco_mercado_min: ficha.precoMercadoMin, preco_mercado_max: ficha.precoMercadoMax,
-      tem_variacao: ficha.temVariacao, visivel_catalogo: ficha.visivelCatalogo, descricao_catalogo: ficha.descricaoCatalogo
+      tem_variacao: ficha.temVariacao, visivel_catalogo: ficha.visivelCatalogo, descricao_catalogo: ficha.descricaoCatalogo,
+      destaque_catalogo: ficha.destaqueCatalogo
     }), `ficha técnica "${ficha.nome}"`);
     // Catálogo Online — a partir da Fase 4/parte 39, ligar "tem variação"
     // NÃO cria mais nenhuma linha sozinho: a grade (que tamanhos existem)
@@ -1039,6 +1045,8 @@ const Store = {
     // Catálogo Online — ver sql/025.
     if('visivelCatalogo' in dados) patch.visivel_catalogo = ficha.visivelCatalogo;
     if('descricaoCatalogo' in dados) patch.descricao_catalogo = ficha.descricaoCatalogo;
+    // Fase 4, parte 46 — ver sql/035.
+    if('destaqueCatalogo' in dados) patch.destaque_catalogo = ficha.destaqueCatalogo;
     // Ligar/desligar "tem variação" só grava a flag — a grade em si
     // (quais tamanhos existem) é escolhida à parte, em
     // Store.criarVariacoesTamanho, chamada pela tela Cadastros → Catálogo
