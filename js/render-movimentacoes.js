@@ -38,7 +38,12 @@ function _itensComEstoqueControlado(){
   const produtos = state.fichas.filter(f=>f.estoqueQtd!=null).map(f=>({
     tipo:'ficha', id:f.id, nome:f.nome, categoria:f.categoria, estoqueQtd:f.estoqueQtd,
     estoqueMinimo: f.estoqueMinimo ?? f.estoqueReporEm, estoqueMaximo:f.estoqueMaximo,
-    custoUnitario: f.tipoProduto==='revenda' ? (f.precoCompra ?? null) : null
+    custoUnitario: f.tipoProduto==='revenda' ? (f.precoCompra ?? null) : null,
+    // Pedido da usuária: "PRECISO QUE SE O PRODUTO TIVER VARIAÇÃO DE
+    // TAMANHO, O CONTROLE DE ESTOQUE FIQUE POR TAMANHO TAMBEM" — carrega
+    // a grade de tamanhos junto, pra js/render-controle-estoque.js poder
+    // mostrar uma linha por tamanho embaixo da linha (total) do produto.
+    temVariacao: !!f.temVariacao, variacoes: f.variacoes || []
   }));
   const insumos = state.insumos.filter(i=>i.estoqueQtd!=null).map(i=>({
     tipo:'insumo', id:i.id, nome:i.nome, categoria:i.categoria, estoqueQtd:i.estoqueQtd,

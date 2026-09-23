@@ -47,6 +47,41 @@ function _catConfigurado(){
   return typeof SUPABASE_CONFIGURADO !== 'undefined' && !!SUPABASE_CONFIGURADO;
 }
 
+/**
+ * Pedido da usuária: "MESMO COM O TAMANHO NO CATALAGO, ELE DIZ QUE ESTA
+ * ESGOTADO E NÇAO COLOCA NO CARRINHO." Investigando: um tamanho aparecia
+ * na vitrine como disponível (chip habilitado, sem risco) — dava pra
+ * escolher — mas ao clicar em "Adicionar ao carrinho" a checagem de
+ * disponibilidade não achava aquele tamanho na lista e mostrava "Esse
+ * tamanho está esgotado", sem adicionar nada.
+ *
+ * Causa: em `adicionarAoCarrinho`, `tamanho` vem do clique no chip —
+ * sempre uma STRING, porque o valor é escrito como literal de texto
+ * dentro do "onclick" gerado em `_catTamanhosHtml` (`'${...}'`) — mas
+ * `t.tamanho`, vindo direto do JSON da view `vw_catalogo_publico`
+ * (coluna `fichas_tecnicas_variacoes.tamanho`), pode chegar como NÚMERO
+ * se aquele produto foi cadastrado antes da migração que tornou o
+ * tamanho um texto livre (`sql/031_catalogo_online_tamanho_flexivel.sql`
+ * — "PP"/"P"/"M" etc., não só números de calçado). "41" (string) !== 41
+ * (number) numa comparação estrita (===) — o item nunca era encontrado,
+ * mesmo estando genuinamente disponível, e a mensagem de erro (pensada
+ * pra tamanho REALMENTE esgotado) confundia, porque o tamanho aparecia
+ * habilitado na tela. O mesmo tipo de comparação estrita também existia
+ * no filtro de tamanho do topo da vitrine (`renderGrid`/`renderCatalogoRaiz`)
+ * e na marcação visual do chip selecionado (`_catTamanhosHtml`) — os três
+ * pontos tinham o mesmo risco.
+ *
+ * Correção: todo lugar que compara um "tamanho" (rótulo de variação)
+ * passa a usar esta função — compara sempre como texto, nunca supondo
+ * que os dois lados já chegaram no mesmo tipo. `null`/`undefined` só são
+ * iguais a si mesmos (nunca viram a string "null"), pra "nenhum tamanho
+ * escolhido ainda" continuar se comportando exatamente como antes.
+ */
+function _catTamanhoEq(a, b){
+  if(a==null || b==null) return a===b;
+  return String(a)===String(b);
+}
+
 function _catFotoCapa(produto){
   const fotos = produto.fotos || [];
   const capa = fotos.find(f=>f.capa) || fotos[0];
@@ -124,8 +159,19 @@ function renderCatalogoRaiz(){
   const root = document.getElementById('catRoot');
   const categorias = [...new Set(CATALOGO.produtos.map(p=>p.categoria))];
   // Tamanhos com pelo menos um produto disponível naquele tamanho — só esses
-  // entram no filtro (filtrar por um tamanho 100% esgotado não ajudaria ninguém).
-  const tamanhos = [...new Set(CATALOGO.produtos.flatMap(p=>(p.tamanhos||[]).filter(t=>t.disponivel).map(t=>t.tamanho)))].sort((a,b)=>a-b);
+  // entram no filtro (filtrar por um tamanho 100% esgotado não ajudaria
+  // ninguém). Desde a Fase 4/parte 39, tamanho é texto livre — não dá mais
+  // pra ordenar com subtração numérica; usa a "ordem" que já vem da view
+  // (vw_catalogo_publico), guardando a primeira ordem vista pra cada rótulo.
+  const tamanhoOrdemMap = new Map();
+  CATALOGO.produtos.forEach(p=>(p.tamanhos||[]).forEach(t=>{
+    // Chave do Map sempre como texto (ver _catTamanhoEq) — pra "41" de um
+    // produto e "41" (número) de outro nunca virarem duas entradas
+    // diferentes no filtro por engano.
+    const chave = String(t.tamanho);
+    if(t.disponivel && !tamanhoOrdemMap.has(chave)) tamanhoOrdemMap.set(chave, t.ordem||0);
+  }));
+  const tamanhos = [...tamanhoOrdemMap.keys()].sort((a,b)=>tamanhoOrdemMap.get(a)-tamanhoOrdemMap.get(b));
 
   const filtroCategoriaHtml = categorias.length>1 ? `
     <div class="cat-filtros" id="catFiltrosCategoria">
@@ -142,9 +188,9 @@ function renderCatalogoRaiz(){
   const filtroTamanhoHtml = tamanhos.length>1 ? `
     <div class="cat-filtro-select-wrap" id="catFiltrosTamanho">
       <label for="catSelectTamanho">Tamanho</label>
-      <select id="catSelectTamanho" onchange="_catFiltrarTamanho(this.value===''?null:Number(this.value))">
+      <select id="catSelectTamanho" onchange="_catFiltrarTamanho(this.value===''?null:this.value)">
         <option value="" ${_catFiltroTamanho===null?'selected':''}>Todos os tamanhos</option>
-        ${tamanhos.map(t=>`<option value="${t}" ${_catFiltroTamanho===t?'selected':''}>Tam. ${t}</option>`).join('')}
+        ${tamanhos.map(t=>`<option value="${escapeHtml(t)}" ${_catTamanhoEq(_catFiltroTamanho,t)?'selected':''}>Tam. ${escapeHtml(t)}</option>`).join('')}
       </select>
     </div>` : '';
 
@@ -170,7 +216,7 @@ function renderGrid(){
   const grid = document.getElementById('catGrid');
   let lista = CATALOGO.produtos;
   if(_catFiltroCategoria) lista = lista.filter(p=>p.categoria===_catFiltroCategoria);
-  if(_catFiltroTamanho!=null) lista = lista.filter(p=>p.temVariacao && (p.tamanhos||[]).some(t=>t.tamanho===_catFiltroTamanho && t.disponivel));
+  if(_catFiltroTamanho!=null) lista = lista.filter(p=>p.temVariacao && (p.tamanhos||[]).some(t=>_catTamanhoEq(t.tamanho,_catFiltroTamanho) && t.disponivel));
 
   if(lista.length===0){
     grid.innerHTML = `<p class="cat-msg">Nenhum produto encontrado com esse filtro.</p>`;
@@ -180,7 +226,12 @@ function renderGrid(){
   grid.innerHTML = lista.map(p=>_catCardHtml(p)).join('');
 }
 
-/** Chips de tamanho reaproveitados no card E no modal de detalhes — só muda o prefixo do id (pra não colidir quando os dois estão na tela ao mesmo tempo). */
+/** Chips de tamanho reaproveitados no card E no modal de detalhes — só muda o prefixo do id (pra não colidir quando os dois estão na tela ao mesmo tempo).
+ * Tamanho é texto livre desde a Fase 4/parte 39 — o rótulo entra no onclick
+ * sempre entre aspas e com aspas simples escapadas (mesmo padrão já usado
+ * pro filtro de categoria, acima), porque um "${t.tamanho}" sem aspas ao
+ * redor quebraria o JavaScript gerado assim que o rótulo deixasse de ser um
+ * número (ex: "P" viraria uma referência a uma variável inexistente). */
 function _catTamanhosHtml(p, prefixoId){
   const selecionado = _catSelecaoTamanho[p.id];
   const temAlgumDisponivel = (p.tamanhos||[]).some(t=>t.disponivel);
@@ -188,10 +239,10 @@ function _catTamanhosHtml(p, prefixoId){
     <div class="cat-tamanhos" data-ficha="${p.id}">
       ${(p.tamanhos||[]).map(t=>`
         <button type="button"
-          class="cat-tamanho-chip ${t.disponivel?'':'esgotado'} ${selecionado===t.tamanho?'selecionado':''}"
+          class="cat-tamanho-chip ${t.disponivel?'':'esgotado'} ${_catTamanhoEq(selecionado,t.tamanho)?'selecionado':''}"
           ${t.disponivel?'':'disabled'}
-          onclick="event.stopPropagation();_catSelecionarTamanho('${p.id}', ${t.tamanho})"
-          id="${prefixoId}-${p.id}-${t.tamanho}">${t.tamanho}</button>
+          onclick="event.stopPropagation();_catSelecionarTamanho('${p.id}', '${escapeHtml(String(t.tamanho)).replace(/'/g,"\\'")}')"
+          id="${prefixoId}-${p.id}-${String(t.tamanho).replace(/[^a-zA-Z0-9_-]/g,'_')}">${escapeHtml(t.tamanho)}</button>
       `).join('')}
     </div>
     ${!temAlgumDisponivel ? '<p class="cat-esgotado-msg">Esgotado em todos os tamanhos</p>' : ''}
@@ -299,7 +350,7 @@ function adicionarAoCarrinho(fichaId){
   if(produto.temVariacao){
     tamanho = _catSelecaoTamanho[fichaId];
     if(tamanho==null){ catToast('Escolha o tamanho antes de adicionar.'); return; }
-    const infoTamanho = (produto.tamanhos||[]).find(t=>t.tamanho===tamanho);
+    const infoTamanho = (produto.tamanhos||[]).find(t=>_catTamanhoEq(t.tamanho,tamanho));
     if(!infoTamanho || !infoTamanho.disponivel){ catToast('Esse tamanho está esgotado.'); return; }
   }else if(!produto.disponivel){
     catToast('Este produto está esgotado.'); return;
@@ -353,20 +404,25 @@ const Carrinho = {
     if(carrinho.length===0){
       wrap.innerHTML = `<p class="cat-msg">Seu carrinho está vazio.</p>`;
     }else{
-      wrap.innerHTML = carrinho.map(it=>`
-        <div class="cat-carrinho-item" id="cat-carrinho-item-${it.chave}">
+      wrap.innerHTML = carrinho.map(it=>{
+        // "chave" pode conter o rótulo do tamanho (texto livre desde a
+        // parte 39) — escapado sempre que entra num onclick, mesmo padrão
+        // já usado no filtro de categoria/tamanho.
+        const chaveJs = escapeHtml(it.chave).replace(/'/g,"\\'");
+        return `
+        <div class="cat-carrinho-item" id="cat-carrinho-item-${escapeHtml(it.chave)}">
           <div class="cat-carrinho-item-info">
-            <div class="cat-carrinho-item-nome">${escapeHtml(it.nome)}${it.tamanho!=null?` <span class="cat-carrinho-item-tam">tam. ${it.tamanho}</span>`:''}</div>
+            <div class="cat-carrinho-item-nome">${escapeHtml(it.nome)}${it.tamanho!=null?` <span class="cat-carrinho-item-tam">tam. ${escapeHtml(it.tamanho)}</span>`:''}</div>
             <div class="cat-carrinho-item-preco">R$ ${fmtNum(it.preco*it.qtd,2)}</div>
           </div>
           <div class="cat-carrinho-item-qtd">
-            <button type="button" onclick="Carrinho.alterarQtd('${it.chave}', -1)" aria-label="Diminuir">−</button>
+            <button type="button" onclick="Carrinho.alterarQtd('${chaveJs}', -1)" aria-label="Diminuir">−</button>
             <span>${it.qtd}</span>
-            <button type="button" onclick="Carrinho.alterarQtd('${it.chave}', 1)" aria-label="Aumentar">+</button>
+            <button type="button" onclick="Carrinho.alterarQtd('${chaveJs}', 1)" aria-label="Aumentar">+</button>
           </div>
-          <button type="button" class="cat-carrinho-item-remover" onclick="Carrinho.remover('${it.chave}')" aria-label="Remover">🗑️</button>
+          <button type="button" class="cat-carrinho-item-remover" onclick="Carrinho.remover('${chaveJs}')" aria-label="Remover">🗑️</button>
         </div>
-      `).join('');
+      `;}).join('');
     }
     const total = carrinho.reduce((s,it)=>s+it.preco*it.qtd, 0);
     document.getElementById('catCarrinhoTotal').textContent = `R$ ${fmtNum(total,2)}`;

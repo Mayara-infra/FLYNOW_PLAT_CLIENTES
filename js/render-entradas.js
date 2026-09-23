@@ -243,9 +243,19 @@ function salvarEntrada(id){
   showToast('Entrada salva.');
 }
 function excluirEntrada(id){
-  if(!confirmar('Excluir esta entrada?')) return;
+  // Pedido da usuária: quando a entrada foi gerada por uma venda,
+  // Store.removeEntrada agora exclui a venda inteira junto (devolve
+  // estoque, libera o produto de "já foi vendido") — avisamos isso ANTES
+  // de excluir, pra não ser uma surpresa.
+  const entrada = Store.getEntrada(id);
+  const eDeVenda = !!(entrada && entrada.vendaId);
+  const msg = eDeVenda
+    ? 'Esta entrada foi gerada por uma venda. Excluir aqui também exclui a venda inteira (histórico e itens) e devolve o estoque baixado por ela. Continuar?'
+    : 'Excluir esta entrada?';
+  if(!confirmar(msg)) return;
   Store.removeEntrada(id);
   App.rerender();
+  if(eDeVenda) showToast('Entrada e venda excluídas — o estoque baixado por ela foi devolvido.');
 }
 
 /** Marca/desmarca uma entrada para exclusão em massa (mesmo padrão de Produtos, js/render-fichas.js). */
@@ -286,9 +296,13 @@ function excluirEntradasSelecionadas(){
   const ids = Array.from(window._entradasSelecionadas);
   if(ids.length===0) return;
   const resumo = ids.slice(0,5).map(id=>{ const e=Store.getEntrada(id); return e?`${fmtData(e.data+'T00:00:00')} (${fmtBRL(e.valor)})`:id; }).join(', ') + (ids.length>5?` e mais ${ids.length-5}`:'');
-  if(!confirmar(`Excluir ${ids.length} entrada(s) selecionada(s)? ${resumo}. Esta ação não pode ser desfeita.`)) return;
+  // Mesmo aviso do exclusão individual (ver excluirEntrada) — quantas das
+  // selecionadas vieram de uma venda, pra avisar que a venda também some.
+  const qtdDeVenda = ids.filter(id=>{ const e=Store.getEntrada(id); return e && e.vendaId; }).length;
+  const avisoVendas = qtdDeVenda>0 ? ` ${qtdDeVenda} delas foi(ram) gerada(s) por venda — a(s) venda(s) inteira(s) também será(ão) excluída(s) e o estoque baixado por ela(s) devolvido.` : '';
+  if(!confirmar(`Excluir ${ids.length} entrada(s) selecionada(s)? ${resumo}.${avisoVendas} Esta ação não pode ser desfeita.`)) return;
   ids.forEach(id=>Store.removeEntrada(id));
   window._entradasSelecionadas.clear();
-  showToast(`${ids.length} entrada(s) excluída(s).`);
+  showToast(`${ids.length} entrada(s) excluída(s).${qtdDeVenda>0?' Estoque das vendas excluídas foi devolvido.':''}`);
   App.rerender();
 }

@@ -69,17 +69,49 @@ function renderTabelaControleEstoque(){
     <table class="data-table">
       <thead><tr><th>Nome</th><th>Tipo</th><th>Categoria</th><th class="num">Quantidade atual</th><th>Status</th><th class="num">Custo do estoque</th></tr></thead>
       <tbody>
-        ${linhas.map(l=>`
-          <tr>
-            <td data-label="Nome"><b>${escapeHtml(l.nome)}</b></td>
-            <td data-label="Tipo">${l.tipo==='ficha'?'Produto':'Insumo'}</td>
-            <td data-label="Categoria">${escapeHtml(l.categoria)||'—'}</td>
-            <td data-label="Quantidade atual" class="num">${fmtNum(l.estoqueQtd, l.estoqueQtd%1?2:0)}</td>
-            <td data-label="Status">${l.status==null?'<span class="small-muted">Não configurado</span>':(l.status==='repor'?'<span class="badge badge-alerta">⚠️ Precisa repor</span>':'<span class="badge badge-verde">✅ Estoque ok</span>')}</td>
-            <td data-label="Custo do estoque" class="num">${l.custoEstoque!=null?fmtBRL(l.custoEstoque):'<span class="small-muted">—</span>'}</td>
-          </tr>
-        `).join('')}
+        ${linhas.map(l=>_linhaControleEstoqueHtml(l)).join('')}
       </tbody>
     </table>
   `;
+}
+
+/**
+ * Pedido da usuária: "PRECISO QUE SE O PRODUTO TIVER VARIAÇÃO DE TAMANHO,
+ * O CONTROLE DE ESTOQUE FIQUE POR TAMANHO TAMBEM" — até aqui, um produto
+ * com grade de tamanhos só aparecia com o total (soma de todos os
+ * tamanhos), sem dar pra ver qual tamanho específico estava zerado ou
+ * precisando repor. Agora, além da linha de sempre (total do produto,
+ * igual antes — nenhuma mudança pra quem não usa tamanhos), um produto
+ * com `temVariacao` e grade já criada ganha uma linha extra POR TAMANHO
+ * logo abaixo, indentada, com a quantidade e o custo daquele tamanho
+ * específico. Não existe um "mínimo/máximo" por tamanho cadastrado no
+ * sistema (só no produto como um todo) — por isso a linha de tamanho não
+ * tem coluna de Status "precisa repor", só um aviso "Esgotado" quando a
+ * quantidade daquele tamanho está zerada, que já é a informação mais
+ * acionável (saber exatamente qual tamanho comprar).
+ */
+function _linhaControleEstoqueHtml(l){
+  const linhaPrincipal = `
+    <tr>
+      <td data-label="Nome"><b>${escapeHtml(l.nome)}</b>${l.temVariacao && l.variacoes && l.variacoes.length>0 ? ' <span class="small-muted">(por tamanho abaixo)</span>' : ''}</td>
+      <td data-label="Tipo">${l.tipo==='ficha'?'Produto':'Insumo'}</td>
+      <td data-label="Categoria">${escapeHtml(l.categoria)||'—'}</td>
+      <td data-label="Quantidade atual" class="num">${fmtNum(l.estoqueQtd, l.estoqueQtd%1?2:0)}</td>
+      <td data-label="Status">${l.status==null?'<span class="small-muted">Não configurado</span>':(l.status==='repor'?'<span class="badge badge-alerta">⚠️ Precisa repor</span>':'<span class="badge badge-verde">✅ Estoque ok</span>')}</td>
+      <td data-label="Custo do estoque" class="num">${l.custoEstoque!=null?fmtBRL(l.custoEstoque):'<span class="small-muted">—</span>'}</td>
+    </tr>`;
+  if(l.tipo!=='ficha' || !l.temVariacao || !l.variacoes || l.variacoes.length===0) return linhaPrincipal;
+  const linhasTamanho = l.variacoes.slice().sort((a,b)=>(a.ordem||0)-(b.ordem||0)).map(v=>{
+    const custoTamanho = l.custoUnitario!=null ? v.estoqueQtd*l.custoUnitario : null;
+    return `
+    <tr class="linha-tamanho-controle-estoque">
+      <td data-label="Nome" class="small-muted" style="padding-left:28px;">↳ Tamanho ${escapeHtml(v.tamanho)}</td>
+      <td data-label="Tipo"></td>
+      <td data-label="Categoria"></td>
+      <td data-label="Quantidade atual" class="num">${fmtNum(v.estoqueQtd, v.estoqueQtd%1?2:0)}</td>
+      <td data-label="Status">${v.estoqueQtd<=0?'<span class="badge badge-alerta">⚠️ Esgotado</span>':''}</td>
+      <td data-label="Custo do estoque" class="num">${custoTamanho!=null?fmtBRL(custoTamanho):'<span class="small-muted">—</span>'}</td>
+    </tr>`;
+  }).join('');
+  return linhaPrincipal + linhasTamanho;
 }

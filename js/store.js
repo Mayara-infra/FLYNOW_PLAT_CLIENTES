@@ -266,7 +266,20 @@ const Store = {
     const variacoesPorFicha = {};
     (fichasVariacoesRes.data || []).forEach(v=>{
       (variacoesPorFicha[v.ficha_id] ||= []).push({
-        id: v.id, tamanho: v.tamanho, ordem: v.ordem==null ? 0 : Number(v.ordem), estoqueQtd: Number(v.estoque_qtd)
+        // Pedido da usuária: "MESMO COM O TAMANHO NO CATALAGO, ELE DIZ QUE
+        // ESTA ESGOTADO E NÇAO COLOCA NO CARRINHO" — investigando, a causa
+        // era um tamanho às vezes chegando como NÚMERO em vez de TEXTO
+        // (ex: banco ainda não migrado pelo sql/031, ou algum registro
+        // antigo), o que quebrava toda comparação `v.tamanho===tamanho`
+        // pelo sistema (Store.updateEstoqueVariacao, venda por tamanho,
+        // Catálogo Online) — "41" (texto, sempre o que vem de um <select>
+        // ou de um clique na tela) nunca é igual a 41 (número) numa
+        // comparação estrita, mesmo sendo "o mesmo tamanho" pra qualquer
+        // pessoa lendo a tela. `String(v.tamanho)` aqui garante que TODO
+        // tamanho já entra no estado do sistema como texto, não importa o
+        // que o banco tenha devolvido — mesmo princípio já documentado em
+        // vários pontos do código ("tamanho é texto livre, nunca Number()").
+        id: v.id, tamanho: String(v.tamanho), ordem: v.ordem==null ? 0 : Number(v.ordem), estoqueQtd: Number(v.estoque_qtd)
       });
     });
     const fotosPorFicha = {};
@@ -1589,7 +1602,28 @@ const Store = {
     }).eq('id', id), 'entrada');
     return item;
   },
+  /**
+   * Pedido da usuária: "eu preciso que o sistema entenda se eu apago uma
+   * entrada ou um saida ele suma de todos os historico, vendas, estoque,
+   * produto, ele não contabilize mais em nada." Até aqui, excluir uma
+   * Entrada gerada por uma Venda (e.vendaId) só apagava a LINHA
+   * FINANCEIRA — a Venda em si (com seus itens, ligados ao produto) e a
+   * baixa de estoque que ela causou continuavam existindo pra sempre,
+   * órfãs. Consequências reais que a usuária bateu: (1) o produto
+   * continuava bloqueado em "já foi vendido" mesmo sem nenhuma entrada
+   * visível dele; (2) o estoque descontado pela venda nunca era
+   * devolvido. Agora, excluir a Entrada de uma venda exclui a Venda
+   * inteira junto — Store.removeVenda já devolve o estoque (soma por
+   * ficha+tamanho) e apaga a Venda/itens do banco — simétrico ao que
+   * excluirVenda (js/render-vendas.js) já fazia no sentido contrário.
+   * Uma Entrada sem venda vinculada (lançamento manual) continua
+   * excluída normalmente, sem nenhuma mudança de comportamento.
+   */
   removeEntrada(id){
+    const entrada = this.getEntrada(id);
+    if(entrada && entrada.vendaId){
+      this.removeVenda(entrada.vendaId);
+    }
     this._state.entradas = this._state.entradas.filter(e=>e.id!==id);
     _persistir(_sb().from('entradas').delete().eq('id', id), 'remoção de entrada');
   },
