@@ -1839,9 +1839,11 @@ const Store = {
     const resultado = {
       servicos: { criados: 0, existentes: 0 },
       clientes: { criados: 0, existentes: 0 },
+      categoriasSaida: { criadas: 0, classificadas: 0, existentes: 0 },
       caixinhas: { salvo: false, motivoNaoSalvo: null },
       entradas: { importados: 0, atualizados: 0, erros: [] },
-      saidas: { importados: 0, atualizados: 0, erros: [] }
+      saidas: { importados: 0, atualizados: 0, erros: [] },
+      contratos: { criados: 0, jaExistiam: 0 }
     };
 
     /* ---------- Serviços ---------- */
@@ -1862,6 +1864,31 @@ const Store = {
       if(existente){ resultado.clientes.existentes++; return; }
       this.addCliente({ nome, telefone: c.telefone || '', observacoes: c.observacoes || '' });
       resultado.clientes.criados++;
+    });
+
+    /* ---------- Categorias de saída (lista oficial "Gastos Fixos"/"Gastos Variáveis") ----------
+       Processado ANTES de Saídas de propósito — assim, quando uma linha de
+       Saída importada logo abaixo precisar de uma categoria, ela já encontra
+       a categoria certa (com o grupo fixo/variável certo) em vez de criar
+       uma nova categoria "sem grupo" na hora. */
+    (dados.categoriasSaida || []).forEach(c=>{
+      const nome = (c.nome || '').trim();
+      if(!nome) return;
+      const grupo = (c.grupo === 'fixo' || c.grupo === 'variavel') ? c.grupo : null;
+      const existente = this._state.categorias.find(cat => cat.tipo === 'saida' && !cat.transferencia && cat.nome.trim().toLowerCase() === nome.toLowerCase());
+      if(existente){
+        resultado.categoriasSaida.existentes++;
+        // Só completa o grupo se ainda estiver em branco — nunca sobrepõe uma
+        // classificação que a usuária já tenha escolhido manualmente.
+        if(!existente.grupo && grupo){
+          this.updateCategoria(existente.id, { grupo });
+          resultado.categoriasSaida.classificadas++;
+          resultado.categoriasSaida.existentes--;
+        }
+        return;
+      }
+      this.addCategoria({ nome, tipo: 'saida', grupo });
+      resultado.categoriasSaida.criadas++;
     });
 
     /* ---------- Caixinhas (percentuais) ---------- */
@@ -1929,6 +1956,33 @@ const Store = {
         resultado.saidas.importados++;
         if(it.referenciaExterna) mapaSaidaPorRef.set(it.referenciaExterna, novo);
       }
+    });
+
+    /* ---------- Contratos ----------
+       Duas linhas da planilha ("PLANEJADO"/"REAL") já foram resumidas em UM
+       contrato antes de chegar aqui (ver js/import-planilha-flynow.js) — só
+       as parcelas PREVISTAS entram (addContrato sempre cria parcela como
+       'pendente'; o dinheiro que já foi recebido segundo a planilha já
+       chegou pelas Entradas importadas acima, então NUNCA duplicamos aqui
+       chamando marcarParcelaRecebida). Dedup por cliente+data de início — a
+       tabela `contratos` não tem uma coluna de referência externa própria
+       (evita uma migração de banco só pra isto), então reimportar o mesmo
+       contrato (mesmo cliente, mesma data de assinatura) é reconhecido e
+       pulado, em vez de duplicado. */
+    (dados.contratos || []).forEach(c=>{
+      if(!c || !c.parcelas || c.parcelas.length===0) return;
+      const nomeCliente = (c.clienteNome || '').trim();
+      const cliente = nomeCliente ? this._state.clientes.find(cl => cl.nome.trim().toLowerCase() === nomeCliente.toLowerCase()) : null;
+      const clienteId = cliente ? cliente.id : null;
+      const jaExiste = this._state.contratos.some(ct => ct.clienteId === clienteId && ct.dataInicio === (c.dataInicio || null));
+      if(jaExiste){ resultado.contratos.jaExistiam++; return; }
+      this.addContrato({
+        data: c.dataInicio || new Date().toISOString().substring(0,10),
+        clienteId, dataInicio: c.dataInicio || null, dataFim: c.dataFim || null,
+        observacoes: nomeCliente && !clienteId ? `Cliente "${nomeCliente}" (planilha) não encontrado no cadastro — contrato importado sem vínculo.` : '',
+        parcelas: c.parcelas
+      });
+      resultado.contratos.criados++;
     });
 
     return resultado;
