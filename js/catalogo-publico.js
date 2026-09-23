@@ -406,8 +406,13 @@ function _catCardHtml(p, variante){
     ? `<img src="${escapeHtml(foto)}" alt="${escapeHtml(p.nome)}" class="cat-card-foto" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'cat-card-foto cat-card-foto-vazia',textContent:'📦'}))">`
     : `<div class="cat-card-foto cat-card-foto-vazia">📦</div>`;
 
-  const disponibilidadeHtml = p.temVariacao ? _catTamanhosHtml(p, prefixoTamanho) : (p.disponivel ? '' : `<p class="cat-esgotado-msg">Esgotado</p>`);
-  const botaoHtml = _catBotaoAddHtml(p, prefixoAdd);
+  // Fase 4, parte 49 — pedido da usuária: o card da faixa de Destaques deve
+  // mostrar só foto, nome, descrição e preço (sem seletor de tamanho nem
+  // botão "Adicionar ao carrinho" — quem quiser comprar clica no card e
+  // escolhe o tamanho no modal de detalhes, que já tem os dois). O card da
+  // grade principal continua exatamente como sempre (com tamanho e botão).
+  const disponibilidadeHtml = ehDestaque ? '' : (p.temVariacao ? _catTamanhosHtml(p, prefixoTamanho) : (p.disponivel ? '' : `<p class="cat-esgotado-msg">Esgotado</p>`));
+  const botaoHtml = ehDestaque ? '' : _catBotaoAddHtml(p, prefixoAdd);
 
   // O card inteiro abre o modal de detalhes (galeria de fotos + descrição
   // completa) — pedido da usuária ("cada card poder clicar e abrir mais

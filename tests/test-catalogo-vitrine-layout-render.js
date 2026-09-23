@@ -88,16 +88,28 @@ const MOCK_DATA = [
   check('A bolsa continua aparecendo normalmente na grade principal', await page.evaluate(() => !!document.getElementById('cat-produto-prod-bolsa')));
   check('A grade principal mostra os 4 produtos (Destaques não "some" ninguém da grade)', await page.evaluate(() => document.querySelectorAll('#catGrid .cat-card').length === 4));
 
-  /* ============ Selecionar tamanho no card de destaque sincroniza com a grade ============ */
-  await page.click('#cat-destaque-tamanho-prod-tenis-38');
-  await page.waitForTimeout(100);
-  check('Escolher o tamanho no card de Destaques marca o chip selecionado nele', await page.evaluate(() => document.getElementById('cat-destaque-tamanho-prod-tenis-38').classList.contains('selecionado')));
-  check('...e também marca o chip correspondente na grade principal (mesma seleção)', await page.evaluate(() => document.getElementById('cat-tamanho-prod-tenis-38').classList.contains('selecionado')));
-  check('O botão "Adicionar" do card de Destaques habilita', await page.evaluate(() => !document.getElementById('cat-destaque-add-prod-tenis').disabled));
+  /* ============ Card de Destaques (Fase 4, parte 49) — só foto/nome/descrição/preço ============ */
+  check('O card de destaque do tênis NÃO mostra seletor de tamanho (removido a pedido da usuária)', await page.evaluate(() => !document.getElementById('cat-destaque-tamanho-prod-tenis-38')));
+  check('O card de destaque do tênis NÃO mostra o botão "Adicionar ao carrinho"', await page.evaluate(() => !document.getElementById('cat-destaque-add-prod-tenis')));
+  check('O card de destaque mostra a foto/nome/descrição/preço normalmente', await page.evaluate(() => {
+    const el = document.getElementById('cat-destaque-produto-prod-tenis');
+    return !!el.querySelector('.cat-card-foto') && el.querySelector('.cat-card-nome').textContent.includes('Tênis Casual') &&
+      el.querySelector('.cat-card-desc').textContent.includes('Tênis confortável') && el.querySelector('.cat-card-preco').textContent.includes('150');
+  }));
+  check('O card da grade principal (fora dos Destaques) continua com seletor de tamanho e botão normalmente', await page.evaluate(() => !!document.getElementById('cat-tamanho-prod-tenis-38') && !!document.getElementById('cat-add-prod-tenis')));
 
-  await page.click('#cat-destaque-add-prod-tenis');
+  /* ============ Clicar no card de Destaques abre o modal de detalhes, onde dá pra comprar ============ */
+  await page.click('#cat-destaque-produto-prod-tenis');
   await page.waitForTimeout(100);
-  check('Adicionar pelo card de Destaques funciona normalmente (carrinho com 1 item)', await page.evaluate(() => document.getElementById('catCarrinhoQtd').textContent === '1'));
+  check('Clicar no card de Destaques abre o modal de detalhes do produto certo', await page.evaluate(() => document.getElementById('catDetalheOverlay').style.display !== 'none' && document.getElementById('catDetalheConteudo').textContent.includes('Tênis Casual')));
+  await page.click('#cat-modal-tamanho-prod-tenis-38');
+  await page.waitForTimeout(100);
+  check('Dá pra escolher o tamanho dentro do modal aberto pelo card de Destaques', await page.evaluate(() => document.getElementById('cat-modal-tamanho-prod-tenis-38').classList.contains('selecionado')));
+  await page.click('#cat-modal-add-prod-tenis');
+  await page.waitForTimeout(100);
+  check('E adicionar ao carrinho normalmente pelo modal (carrinho com 1 item)', await page.evaluate(() => document.getElementById('catCarrinhoQtd').textContent === '1'));
+  await page.click('.cat-detalhe-fechar');
+  await page.waitForTimeout(100);
 
   /* ============ Ordenar por ============ */
   await page.selectOption('#catOrdenar', 'menor-preco');

@@ -109,7 +109,7 @@ button{font-family:inherit;cursor:pointer;}
 #catDestaques:empty{display:none;}
 .cat-destaques-titulo{display:flex;align-items:center;gap:7px;font-family:'Poppins',system-ui,sans-serif;font-weight:700;font-size:16.5px;color:var(--cat-azul-900);margin:2px 0 10px;}
 .cat-destaques-scroll{display:flex;gap:14px;overflow-x:auto;padding:2px 2px 16px;-webkit-overflow-scrolling:touch;}
-.cat-card-destaque{flex:none;width:168px;}
+.cat-card-destaque{flex:none;width:190px;}
 
 /* ---------------- Barra "Ordenar por" ---------------- */
 .cat-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:2px 2px 12px;flex-wrap:wrap;}

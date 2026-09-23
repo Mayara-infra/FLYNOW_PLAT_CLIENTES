@@ -1716,3 +1716,18 @@ Pedido direto da Mayara: *"gostaria nas configurações gerais eu podesse ocutar
 
 - **`tests/test-personalizar-menu-render.js`** (26 verificações novas): o card aparece em Configurações; `dashboard` e `config` não têm checkbox; a rota `fichas` (2 atalhos) aparece só 1x na lista; desmarcar um item grava em `meta.abasOcultas`, persiste no Supabase (`update` em `companies` com `abas_ocultas`) e some da barra lateral na hora, sem afetar o resto do menu; ocultar `fichas` some com os 2 atalhos juntos; ocultar todos os itens de "Fluxo de Caixa" some com o cabeçalho do grupo inteiro (grupos vizinhos continuam normais); marcar de novo devolve o item; "Reexibir todas (N)" zera tudo de uma vez e o próprio botão some da tela; o menu do Atendente de caixa nunca é afetado por `abasOcultas`, mesmo com itens ocultos configurados na empresa; nenhum erro de JS durante o teste.
 - **Regressão completa** (todos os 64 arquivos de teste): 63 passando; a única falha (`tests/test-ui-smoke.js`) é a mesma pré-existente e sem relação com esta entrega.
+
+## 60. Faixa de Destaques do Catálogo Online — card simplificado (só foto, nome, descrição e preço)
+
+Pedido direto da Mayara, com 2 prints da faixa de "Destaques" da vitrine pública (VK Shoes): *"quero que essa parte dos destaqyes fique só a foto (pode ser até um pouco maior, o nome, descroção e preço."* Os cards de Destaques vinham com o mesmo conteúdo dos cards da grade principal — seletor de tamanho e botão "Adicionar ao carrinho" — o que deixava a faixa poluída e repetitiva, já que ela é pensada como uma vitrine rápida, não como o lugar de finalizar a escolha.
+
+**Feito:** o card da faixa de **Destaques** agora mostra só foto (um pouco maior — a largura do card foi de 168px para 190px), nome, descrição e preço, sem seletor de tamanho nem botão de comprar. O card continua clicável (como já era) e abre o mesmo modal de detalhes de sempre, onde a cliente escolhe o tamanho (quando o produto tem) e adiciona ao carrinho normalmente — nada foi removido de verdade, só saiu do card resumido da faixa. **A grade principal do catálogo (abaixo dos Destaques) não mudou em nada** — continua com foto, nome, descrição, preço, seletor de tamanho e botão "Adicionar ao carrinho", exatamente como sempre.
+
+**Por baixo do capô.** `js/catalogo-publico.js`, `_catCardHtml(p, variante)`: quando `variante==='destaque'`, `disponibilidadeHtml` (seletor de tamanho/aviso de esgotado) e `botaoHtml` (botão de comprar) passam a ser strings vazias — o card da grade principal (variante omitida/`'grid'`) continua montando os dois normalmente, sem nenhuma mudança de comportamento. `css/catalogo-publico.css`: `.cat-card-destaque` de `width:168px` para `width:190px`.
+
+**Cache-busting:** `catalogo.html` — `js/catalogo-publico.js` de `?v=6` para `?v=7`, `css/catalogo-publico.css` de `?v=4` para `?v=5`.
+
+### 60. Testes realizados
+
+- **`tests/test-catalogo-vitrine-layout-render.js`** (ajustado — a parte antiga do teste que selecionava tamanho e clicava em "Adicionar" direto pelo card de Destaques foi substituída, já que esses controles saíram do card): confirma que o card de Destaques não tem mais `id` de seletor de tamanho nem de botão de adicionar; confirma que ele mostra foto/nome/descrição/preço normalmente; confirma que o card da grade principal continua com seletor de tamanho e botão como sempre; confirma que clicar no card de Destaques abre o modal de detalhes do produto certo, que dentro do modal dá pra escolher o tamanho e adicionar ao carrinho normalmente (carrinho atualiza para 1 item).
+- **Regressão completa** (todos os 64 arquivos de teste): 63 passando; a única falha (`tests/test-ui-smoke.js`) é a mesma pré-existente e sem relação com esta entrega.
