@@ -66,6 +66,11 @@ function renderConfig(root){
     </div>
 
     <div class="card">
+      <div class="card-header"><h2>Importar dados de uma planilha</h2><p>Já usava a planilha padrão da FLYNOW (Cadastros, Entradas/Saídas por mês, Clientes, Caixinhas) antes de vir pro sistema? Suba o arquivo aqui e o FLYNOW GESTÃO reconhece o modelo e traz os dados de uma vez, com uma conferência antes de confirmar.</p></div>
+      <button class="btn btn-secondary" onclick="abrirImportarPlanilhaFlynow()">⬆️ Importar planilha</button>
+    </div>
+
+    <div class="card">
       <div class="card-header"><h2>Zona de risco</h2></div>
       <p class="small-muted">Isso apaga todos os insumos, fichas técnicas, custos fixos, taxas e notificações desta empresa no banco de dados. Não pode ser desfeito — faça um backup antes.</p>
       <button class="btn btn-ghost" onclick="resetarSistema()">Apagar todos os dados desta empresa</button>

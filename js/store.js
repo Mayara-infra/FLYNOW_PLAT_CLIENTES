@@ -1796,6 +1796,144 @@ const Store = {
     return { importadosEntrada, importadosSaida, atualizadosEntrada, atualizadosSaida, erros };
   },
 
+  /**
+   * Fase 4, parte 54 — Importar planilha modelo FLYNOW (js/import-planilha-flynow.js).
+   * Pedido da usuária: "quero uma forma de imputar essa planilha no
+   * sistema e puxar todos os dados de uma vez só" — ela usava a planilha
+   * padrão da FLYNOW com um cliente real (SANTOS CORREIA ARQ. E ENG.)
+   * antes de vir pro sistema.
+   *
+   * Recebe as seções já revisadas na tela de conferência (nada é
+   * inventado aqui — cada linha já passou pela conferência da usuária,
+   * com a caixinha "Importar" marcada ou não) e aplica cada uma na ORDEM
+   * que faz sentido: Serviços e Clientes primeiro (porque Entradas
+   * tentam linkar o Cliente pelo nome), Caixinhas (independente),
+   * Entradas e Saídas por último.
+   *
+   * Regra de duplicidade — igual ao resto do sistema, cada tipo de dado
+   * com sua própria regra:
+   *   - Serviços/Clientes: se já existe um com o MESMO NOME (sem
+   *     diferenciar maiúsculas/acentos), a linha da planilha é IGNORADA
+   *     (nunca sobrescreve um cadastro que a usuária pode já ter ajustado
+   *     manualmente) — diferente da regra de "sobrepõe por nome" usada em
+   *     Produtos (js/import-produtos.js), escolhida ali porque lá é o
+   *     único jeito de reimportar uma planilha corrigida; aqui, como cada
+   *     empresa passa por isto uma vez só (migração inicial), a opção mais
+   *     segura é nunca mexer no que já existe.
+   *   - Caixinhas: só salva se os 4 percentuais vieram da planilha E somam
+   *     exatamente 100% — mesma validação que a tela de Caixinhas já exige
+   *     manualmente (ver js/render-caixinhas.js). Não tenta "consertar"
+   *     percentuais que não somam 100%, nem inventa o que falta.
+   *   - Entradas/Saídas: mesmo padrão de referenciaExterna + upsert já
+   *     usado em importarLancamentosFluxoCaixa acima — reimportar a mesma
+   *     planilha (ou a mesma aba corrigida) atualiza em vez de duplicar.
+   *
+   * @param {object} dados
+   * @param {Array}  [dados.servicos]  [{nome, valor}]
+   * @param {Array}  [dados.clientes]  [{nome, telefone, observacoes}]
+   * @param {object|null} [dados.caixinhas] {operacional, investimento, pro_labore, reserva_emergencia} (0-100)
+   * @param {Array}  [dados.entradas]  [{referenciaExterna, data, valor, categoriaNome, clienteNome, descricao, formaPagamento, taxas}]
+   * @param {Array}  [dados.saidas]    [{referenciaExterna, data, valor, categoriaNome, descricao, formaPagamento}]
+   */
+  importarPlanilhaFlynow(dados){
+    const resultado = {
+      servicos: { criados: 0, existentes: 0 },
+      clientes: { criados: 0, existentes: 0 },
+      caixinhas: { salvo: false, motivoNaoSalvo: null },
+      entradas: { importados: 0, atualizados: 0, erros: [] },
+      saidas: { importados: 0, atualizados: 0, erros: [] }
+    };
+
+    /* ---------- Serviços ---------- */
+    (dados.servicos || []).forEach(s=>{
+      const nome = (s.nome || '').trim();
+      if(!nome) return;
+      const existente = this._state.servicos.find(sv => sv.nome.trim().toLowerCase() === nome.toLowerCase());
+      if(existente){ resultado.servicos.existentes++; return; }
+      this.addServico({ nome, valor: Number(s.valor) || 0 });
+      resultado.servicos.criados++;
+    });
+
+    /* ---------- Clientes ---------- */
+    (dados.clientes || []).forEach(c=>{
+      const nome = (c.nome || '').trim();
+      if(!nome) return;
+      const existente = this._state.clientes.find(cl => cl.nome.trim().toLowerCase() === nome.toLowerCase());
+      if(existente){ resultado.clientes.existentes++; return; }
+      this.addCliente({ nome, telefone: c.telefone || '', observacoes: c.observacoes || '' });
+      resultado.clientes.criados++;
+    });
+
+    /* ---------- Caixinhas (percentuais) ---------- */
+    if(dados.caixinhas){
+      const tipos = ['operacional', 'investimento', 'pro_labore', 'reserva_emergencia'];
+      const completos = tipos.every(t => dados.caixinhas[t] != null && !isNaN(Number(dados.caixinhas[t])));
+      const soma = tipos.reduce((s,t)=> s + (Number(dados.caixinhas[t]) || 0), 0);
+      if(!completos){
+        resultado.caixinhas.motivoNaoSalvo = 'A planilha não trouxe os 4 percentuais das caixinhas.';
+      }else if(Math.abs(soma - 100) >= 0.01){
+        resultado.caixinhas.motivoNaoSalvo = `Os percentuais encontrados somam ${soma.toFixed(2)}%, não 100% — não foram salvos (confira a aba CAIXINHAS da planilha).`;
+      }else{
+        const percentuais = {};
+        tipos.forEach(t => { percentuais[t] = Number(dados.caixinhas[t]); });
+        this.salvarPercentuaisCaixinhas(percentuais);
+        resultado.caixinhas.salvo = true;
+      }
+    }
+
+    /* ---------- Entradas ---------- */
+    const mapaEntradaPorRef = new Map(this._state.entradas.filter(e=>e.referenciaExterna).map(e=>[e.referenciaExterna, e]));
+    (dados.entradas || []).forEach((it, i)=>{
+      if(!it || !it.data || !(Number(it.valor) > 0)){
+        resultado.entradas.erros.push({ linha: i+1, motivo: 'Data ou valor inválido.' });
+        return;
+      }
+      const categoria = it.categoriaNome ? this.obterOuCriarCategoriaEntradaPorNome(it.categoriaNome) : null;
+      const nomeCliente = (it.clienteNome || '').trim();
+      const clienteExistente = nomeCliente ? this._state.clientes.find(c => c.nome.trim().toLowerCase() === nomeCliente.toLowerCase()) : null;
+      const existente = it.referenciaExterna ? mapaEntradaPorRef.get(it.referenciaExterna) : null;
+      const camposComuns = {
+        data: it.data, valor: Number(it.valor), categoriaId: categoria ? categoria.id : null,
+        formaPagamento: it.formaPagamento || '', clienteNome: nomeCliente || '(não informado)',
+        clienteId: clienteExistente ? clienteExistente.id : null,
+        descricao: it.descricao || '', taxas: it.taxas != null && it.taxas !== '' ? Number(it.taxas) : null
+      };
+      if(existente){
+        this.updateEntrada(existente.id, camposComuns);
+        resultado.entradas.atualizados++;
+      }else{
+        const novo = this.addEntrada({ ...camposComuns, referenciaExterna: it.referenciaExterna || null });
+        resultado.entradas.importados++;
+        if(it.referenciaExterna) mapaEntradaPorRef.set(it.referenciaExterna, novo);
+      }
+    });
+
+    /* ---------- Saídas ---------- */
+    const mapaSaidaPorRef = new Map(this._state.saidas.filter(s=>s.referenciaExterna).map(s=>[s.referenciaExterna, s]));
+    (dados.saidas || []).forEach((it, i)=>{
+      if(!it || !it.data || !(Number(it.valor) > 0)){
+        resultado.saidas.erros.push({ linha: i+1, motivo: 'Data ou valor inválido.' });
+        return;
+      }
+      const categoria = it.categoriaNome ? this.obterOuCriarCategoriaSaidaPorNome(it.categoriaNome) : null;
+      const existente = it.referenciaExterna ? mapaSaidaPorRef.get(it.referenciaExterna) : null;
+      const camposComuns = {
+        data: it.data, valor: Number(it.valor), categoriaId: categoria ? categoria.id : null,
+        formaPagamento: it.formaPagamento || '', descricao: it.descricao || ''
+      };
+      if(existente){
+        this.updateSaida(existente.id, camposComuns);
+        resultado.saidas.atualizados++;
+      }else{
+        const novo = this.addSaida({ ...camposComuns, referenciaExterna: it.referenciaExterna || null });
+        resultado.saidas.importados++;
+        if(it.referenciaExterna) mapaSaidaPorRef.set(it.referenciaExterna, novo);
+      }
+    });
+
+    return resultado;
+  },
+
   /* ---------------- ETAPA 2: PLANEJADO (estimado por categoria/mês) ---------------- */
   getPlanejado(categoriaId, mes, ano){
     return this._state.planejado.find(p=>p.categoriaId===categoriaId && p.mes===mes && p.ano===ano) || null;
