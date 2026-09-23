@@ -43,7 +43,33 @@ function renderEntradas(root){
   const ticketMedioMes = Calc.ticketMedio(vendasMes);
   const vendasFiadoPendentes = vendasMes.filter(v=>v.status==='fiado').sort((a,b)=>b.data.localeCompare(a.data));
 
+  // Pedido da usuária (continuação de "eu preciso que o sistema entenda se
+  // eu apago uma entrada... ele suma de tudo"): vendas cuja Entrada já foi
+  // excluída antes de existir a exclusão em cascata (ver Store.removeEntrada)
+  // ficam "órfãs" pra sempre, e continuam travando a exclusão do produto e
+  // contando em "Produtos mais vendidos" — ver Store.listarVendasOrfas. Não
+  // é filtrado por mês (o problema pode estar em qualquer período, e ela
+  // precisa achar sem ter que caçar mês a mês).
+  const vendasOrfas = Store.listarVendasOrfas().sort((a,b)=>b.data.localeCompare(a.data));
+
   root.innerHTML = `
+    ${vendasOrfas.length>0 ? `
+    <div class="note-box warn" style="margin-bottom:16px;align-items:flex-start;">
+      <span class="icon">⚠️</span>
+      <div style="flex:1;">
+        <strong>${vendasOrfas.length} venda(s) sem nenhuma entrada vinculada.</strong> Provavelmente a Entrada delas foi excluída antes de existir a exclusão em cascata — elas continuam contando em "Produtos mais vendidos" e podem travar a exclusão do produto. Confira e remova as que não fazem mais sentido:
+        <div style="margin-top:10px;display:flex;flex-direction:column;gap:6px;" id="ent_listaVendasOrfas">
+          ${vendasOrfas.map(v=>`
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:#fff;border-radius:8px;padding:8px 10px;">
+              <span>${fmtData(v.data+'T00:00:00')} — ${escapeHtml(_ent_resumoItensVenda(v, state))} — ${fmtBRL(v.valorTotal)}</span>
+              <button class="btn btn-ghost btn-sm" onclick="excluirVendaOrfa('${v.id}')">🗑️ Excluir venda</button>
+            </div>
+          `).join('')}
+        </div>
+        ${vendasOrfas.length>1 ? `<button class="btn btn-secondary btn-sm" style="margin-top:10px;" onclick="excluirTodasVendasOrfas()">Excluir todas (${vendasOrfas.length})</button>` : ''}
+      </div>
+    </div>` : ''}
+
     <div class="toolbar-row">
       <div class="field" style="margin:0;min-width:220px;">
         <label>Mês</label>
@@ -242,6 +268,43 @@ function salvarEntrada(id){
   App.rerender();
   showToast('Entrada salva.');
 }
+/** Descreve os itens de uma venda numa linha curta, para a lista de vendas
+ * órfãs (ver Store.listarVendasOrfas) — ex: "1x Sapato Casual" ou
+ * "Bolo de cenoura ×4, Torta de limão ×1". Produto/serviço já excluído
+ * depois da venda mostra "(excluído)" em vez de travar a tela. */
+function _ent_resumoItensVenda(venda, state){
+  const itens = venda.itens || [];
+  if(itens.length===0) return 'venda sem itens';
+  return itens.map(it=>{
+    const nome = it.tipo==='servico'
+      ? (state.servicos.find(s=>s.id===it.servicoId)?.nome || '(excluído)')
+      : (state.fichas.find(f=>f.id===it.fichaId)?.nome || '(excluído)');
+    return `${nome} ×${it.quantidade}`;
+  }).join(', ');
+}
+
+/** Exclui uma venda órfã (sem nenhuma Entrada vinculada) direto da tela de
+ * Entradas — mesmo Store.removeVenda de sempre (devolve estoque, some do
+ * histórico e de "Produtos mais vendidos"). */
+function excluirVendaOrfa(id){
+  const venda = Store.getVenda(id);
+  if(!venda) return;
+  if(!confirmar('Excluir esta venda? Ela não tem nenhuma entrada vinculada, então o dinheiro dela já não está sendo contado em nenhum total. Excluir devolve o estoque baixado por ela e some com ela do histórico e de "Produtos mais vendidos". Esta ação não pode ser desfeita.')) return;
+  Store.removeVenda(id);
+  App.rerender();
+  showToast('Venda órfã excluída — estoque devolvido.');
+}
+
+/** Exclui de uma vez todas as vendas órfãs encontradas (mesmo padrão de excluirEntradasSelecionadas). */
+function excluirTodasVendasOrfas(){
+  const orfas = Store.listarVendasOrfas();
+  if(orfas.length===0) return;
+  if(!confirmar(`Excluir ${orfas.length} venda(s) sem nenhuma entrada vinculada? O estoque baixado por elas será devolvido. Esta ação não pode ser desfeita.`)) return;
+  orfas.forEach(v=>Store.removeVenda(v.id));
+  App.rerender();
+  showToast(`${orfas.length} venda(s) órfã(s) excluída(s) — estoque devolvido.`);
+}
+
 function excluirEntrada(id){
   // Pedido da usuária: quando a entrada foi gerada por uma venda,
   // Store.removeEntrada agora exclui a venda inteira junto (devolve

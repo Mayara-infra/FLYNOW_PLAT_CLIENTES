@@ -170,6 +170,38 @@ async function testar(){
   check('excluir a Entrada do recebimento também remove a venda fiado', !Store.get().vendas.some(v=>v.id===vendaFiado.id));
   check('e devolve o estoque dela também (3+2=5)', Store.getFicha(produto2.id).estoqueQtd===5);
 
+  /* ---------------- 6. Store.listarVendasOrfas — vendas de ANTES da correção (continuação: "AInda ta com esse problema") ---------------- */
+  // Simula o cenário real da usuária: uma venda 'pago' cuja Entrada já não
+  // existe mais (excluída antes de "removeEntrada" cascatear pra venda, ou
+  // por qualquer outro motivo) — sem NENHUMA entrada com vendaId apontando
+  // pra ela. Diferente dos casos acima (que passam por removeEntrada), aqui
+  // a Entrada nunca é removida por código nenhum — simula o dado já órfão.
+  const produto3 = Store.addFicha({ nome:'Sapato 1', categoria:'Calçados', unidadeVenda:'1 unidade', tipoProduto:'revenda', precoCompra:30, precoAtual:85, estoqueQtd:15, estoqueMinimo:null });
+  await flush();
+  const vendaOrfa1 = Store.addVenda({ data:'2026-09-01', status:'pago', formaPagamento:'Pix', itens:[{ tipo:'produto', fichaId: produto3.id, quantidade: 1, precoUnitario: 85 }] });
+  await flush();
+  const vendaOrfa2 = Store.addVenda({ data:'2026-09-02', status:'pago', formaPagamento:'Dinheiro', itens:[{ tipo:'produto', fichaId: produto3.id, quantidade: 1, precoUnitario: 85 }] });
+  await flush();
+  // Remove só as Entradas geradas (direto do array, sem passar por
+  // removeEntrada) — reproduz o estado órfão de antes da correção existir.
+  Store._state.entradas = Store._state.entradas.filter(e=>e.vendaId!==vendaOrfa1.id && e.vendaId!==vendaOrfa2.id);
+
+  check('listarVendasOrfas encontra as 2 vendas "pago" sem nenhuma Entrada vinculada', await (async()=>{
+    const orfas = Store.listarVendasOrfas();
+    return orfas.length===2 && orfas.some(v=>v.id===vendaOrfa1.id) && orfas.some(v=>v.id===vendaOrfa2.id);
+  })());
+  check('removeFicha do produto continua bloqueada por causa das vendas órfãs', !!Store.removeFicha(produto3.id).erro);
+
+  const vendaFiadoPendente = Store.addVenda({ data:'2026-09-15', status:'fiado', formaPagamento:'Fiado', itens:[{ tipo:'produto', fichaId: produto3.id, quantidade: 1, precoUnitario: 85 }] });
+  await flush();
+  check('uma venda "fiado" ainda não recebida NÃO entra em listarVendasOrfas (é esperado ela não ter Entrada ainda)', !Store.listarVendasOrfas().some(v=>v.id===vendaFiadoPendente.id));
+
+  Store.listarVendasOrfas().forEach(v=>Store.removeVenda(v.id));
+  await flush();
+  check('depois de excluir as vendas órfãs, listarVendasOrfas fica vazio (a fiado pendente continua fora, de propósito)', Store.listarVendasOrfas().length===0);
+  check('o estoque das 2 vendas órfãs foi devolvido (15-1-1-1[fiado]=12, +1+1 devolvidos=14)', Store.getFicha(produto3.id).estoqueQtd===14);
+  check('as 2 vendas órfãs sumiram do banco falso também', !__db.vendas.some(v=>v.id===vendaOrfa1.id) && !__db.vendas.some(v=>v.id===vendaOrfa2.id));
+
   __setResultados(checks);
 })().catch(e=>{ __reject(e); });
 `;

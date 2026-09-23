@@ -143,6 +143,52 @@ const path = require('path');
   const bloqueio = await page.evaluate(() => Store.removeFicha('ficha-sapato'));
   check('Depois de excluir a entrada da venda, o produto não está mais bloqueado por "já foi vendido"', !bloqueio.erro);
 
+  /* ============ (3) "AInda ta com esse problema" — vendas órfãs de ANTES da correção ============ */
+  // Reproduz o cenário real relatado pela usuária: uma venda "pago" cuja
+  // Entrada já não existe (dado deixado por trás antes de existir a
+  // exclusão em cascata) — nenhuma função de exclusão foi chamada aqui de
+  // propósito, só o estado final órfão, direto no Store.
+  await page.evaluate(() => {
+    const camisa2 = Store.addFicha({ nome:'Camisa listrada', categoria:'Roupas', unidadeVenda:'1 unidade', tipoProduto:'revenda', precoCompra:20, precoAtual:50, estoqueQtd:9, estoqueMinimo:null });
+    const vendaOrfa = Store.addVenda({ data:'2026-08-20', status:'pago', formaPagamento:'Pix', itens:[{ tipo:'produto', fichaId: camisa2.id, quantidade: 1, precoUnitario: 50 }] });
+    // Remove só a Entrada gerada, direto do array — nunca via removeEntrada —
+    // pra simular exatamente o dado que já ficou órfão antes desta correção.
+    Store._state.entradas = Store._state.entradas.filter(e => e.vendaId !== vendaOrfa.id);
+    window.__camisa2Id = camisa2.id;
+    window.__vendaOrfaId = vendaOrfa.id;
+  });
+  await page.evaluate(() => { App.rerender(); });
+  await page.waitForTimeout(150);
+
+  let textoEntradas = await page.locator('#viewRoot').innerText();
+  check('A tela de Entradas mostra o aviso de venda(s) sem entrada vinculada', /sem nenhuma entrada vinculada/i.test(textoEntradas));
+  check('O aviso menciona o produto e o valor da venda órfã', /camisa listrada/i.test(textoEntradas) && /50,00/.test(textoEntradas));
+  check('removeFicha da camisa 2 continua bloqueado por causa da venda órfã', await page.evaluate(() => !!Store.removeFicha(window.__camisa2Id).erro));
+
+  await page.evaluate(() => { excluirVendaOrfa(window.__vendaOrfaId); });
+  await page.waitForTimeout(150);
+  check('Excluir a venda órfã pela tela remove ela do Store', await page.evaluate(() => !Store.get().vendas.some(v => v.id === window.__vendaOrfaId)));
+  check('...e devolve o estoque ao valor original (9-1 pela venda, +1 devolvido = 9 de novo)', await page.evaluate(() => Store.getFicha(window.__camisa2Id).estoqueQtd === 9));
+  textoEntradas = await page.locator('#viewRoot').innerText();
+  check('O aviso de vendas órfãs some da tela depois de limpar a única que havia', !/sem nenhuma entrada vinculada/i.test(textoEntradas));
+  check('Depois de excluir a venda órfã, a camisa 2 já pode ser excluída', await page.evaluate(() => Store.removeFicha(window.__camisa2Id).ok === true));
+
+  // Confere o botão "Excluir todas" com mais de uma venda órfã ao mesmo tempo.
+  await page.evaluate(() => {
+    const p1 = Store.addFicha({ nome:'Produto órfão 1', categoria:'Outros', unidadeVenda:'1 unidade', tipoProduto:'revenda', precoCompra:5, precoAtual:10, estoqueQtd:5, estoqueMinimo:null });
+    const p2 = Store.addFicha({ nome:'Produto órfão 2', categoria:'Outros', unidadeVenda:'1 unidade', tipoProduto:'revenda', precoCompra:5, precoAtual:20, estoqueQtd:5, estoqueMinimo:null });
+    const v1 = Store.addVenda({ data:'2026-08-21', status:'pago', formaPagamento:'Pix', itens:[{ tipo:'produto', fichaId: p1.id, quantidade: 1, precoUnitario: 10 }] });
+    const v2 = Store.addVenda({ data:'2026-08-22', status:'pago', formaPagamento:'Pix', itens:[{ tipo:'produto', fichaId: p2.id, quantidade: 1, precoUnitario: 20 }] });
+    Store._state.entradas = Store._state.entradas.filter(e => e.vendaId !== v1.id && e.vendaId !== v2.id);
+    App.rerender();
+  });
+  await page.waitForTimeout(150);
+  check('Com 2 vendas órfãs, aparece o botão "Excluir todas (2)"', /excluir todas \(2\)/i.test(await page.locator('#viewRoot').innerText()));
+  await page.evaluate(() => { excluirTodasVendasOrfas(); });
+  await page.waitForTimeout(150);
+  check('"Excluir todas" limpa as 2 vendas órfãs de uma vez', await page.evaluate(() => Store.listarVendasOrfas().length === 0));
+  check('O aviso de vendas órfãs some de vez da tela', !/sem nenhuma entrada vinculada/i.test(await page.locator('#viewRoot').innerText()));
+
   check('Nenhum erro de JS disparado durante todo o teste', pageErrors.length === 0);
 
   console.log('=== RESULTADO (Exclusão em cascata de Entrada/Venda + Controle de Estoque por tamanho — Tela) ===');

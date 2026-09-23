@@ -2067,6 +2067,32 @@ const Store = {
     return venda;
   },
 
+  /**
+   * Pedido da usuária (continuação): "AInda ta com esse problema" — mesmo
+   * depois de removeEntrada passar a excluir a Venda junto (comentário
+   * acima), uma Venda cuja Entrada já tinha sido excluída ANTES dessa
+   * correção existir (ou por qualquer outro motivo — ex: a Entrada foi
+   * excluída direto no banco) continua "órfã" pra sempre: sem nenhuma
+   * Entrada vinculada, mas com seus itens (ligados ao produto) e a baixa
+   * de estoque que causou, contando normalmente em "Produtos mais
+   * vendidos" e travando a exclusão do produto em removeFicha.
+   *
+   * Esta função identifica essas vendas — status 'pago' (já recebida, ou
+   * nasceu paga) mas SEM nenhuma Entrada com vendaId apontando pra ela —
+   * pra a tela de Entradas oferecer um jeito de encontrar e limpar isso
+   * (ver renderEntradas/excluirVendaOrfa, js/render-entradas.js). Excluir
+   * uma venda órfã usa o mesmo Store.removeVenda de sempre (devolve
+   * estoque, remove itens/histórico).
+   *
+   * Uma venda 'fiado' ainda não recebida NUNCA entra aqui — não ter
+   * Entrada ainda é o comportamento esperado (só marcarVendaRecebida cria
+   * a Entrada, no momento do recebimento) — ver addVenda/marcarVendaRecebida.
+   */
+  listarVendasOrfas(){
+    const idsComEntrada = new Set(this._state.entradas.filter(e=>e.vendaId).map(e=>e.vendaId));
+    return this._state.vendas.filter(v=>v.status==='pago' && !idsComEntrada.has(v.id));
+  },
+
   /* ---------------- ETAPA 4: SERVIÇOS ---------------- */
   addServico(dados){
     const id = uuidv4();
