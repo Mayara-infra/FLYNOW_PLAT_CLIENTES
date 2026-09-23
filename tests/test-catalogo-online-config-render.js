@@ -1,8 +1,17 @@
 /* =====================================================================
-   Smoke test do card "Catálogo Online" na tela de Configurações — parte
-   da Etapa C/D do Catálogo Online: é aqui que a
-   empresa ativa o catálogo, define o identificador (slug) usado no link
-   público e o WhatsApp que recebe os pedidos.
+   Smoke test do card "Configurações da vitrine" na tela Catálogo Online
+   (rota "#/catalogo") — é aqui que a empresa ativa o catálogo, define o
+   identificador (slug) usado no link público e o WhatsApp que recebe os
+   pedidos.
+
+   Fase 4, parte 52 — pedido direto da usuária: este card vivia dentro da
+   tela de Configurações Gerais (com uma setinha retrátil, desde a Parte
+   50), mas ela apontou que "as configurações do catálogo online continua
+   nas configurações" — ou seja, o pedido original era essas
+   configurações morarem DENTRO da própria tela "Catálogo Online" (rota
+   "#/catalogo"), não em Configurações Gerais. Este teste foi movido
+   junto — mesmos campos, mesma lógica, só a rota e os seletores de
+   card/toggle são novos.
    ===================================================================== */
 const { chromium } = require('playwright');
 const path = require('path');
@@ -73,7 +82,7 @@ const path = require('path');
     document.getElementById('appShell').style.display = 'flex';
     App.wireStaticUI();
     App.montarMenu();
-    location.hash = '#/config';
+    location.hash = '#/catalogo';
   });
 
   const checks = [];
@@ -82,11 +91,27 @@ const path = require('path');
   await page.waitForTimeout(250);
 
   const textoInicial = await page.locator('#viewRoot').innerText();
-  check('Tela de Configurações mostra o card "Catálogo Online"', textoInicial.includes('Catálogo Online'));
+  check('Tela "Catálogo Online" mostra o card "Configurações da vitrine"', textoInicial.includes('Configurações da vitrine'));
+  check('A tela também mostra a lista de produtos do catálogo, no mesmo lugar de sempre', textoInicial.includes('Produtos no catálogo'));
   // Ajuste pós-entrega (Fase 4, parte 38): o catálogo deixou de ser piloto
   // restrito a um cliente — o selo "Piloto VK Shoes" foi removido do card,
   // já que o recurso agora é padrão pra qualquer empresa.
   check('Card não mostra mais nenhum selo de "piloto"', !/piloto/i.test(textoInicial));
+
+  /* ---------- Card retrátil (Fase 4, parte 50, movido na parte 52) — começa recolhido ---------- */
+  check('O card "Configurações da vitrine" nasce RECOLHIDO (campos ainda não aparecem)', await page.evaluate(() => !document.getElementById('cfg_catalogoAtivo')));
+  check('A setinha do cabeçalho mostra fechado ("▸") enquanto recolhido', await page.evaluate(() => document.querySelector('.catalogo-config-card .card-header-chevron').textContent === '▸'));
+  await page.click('.catalogo-config-card .card-header-colapsavel');
+  await page.waitForTimeout(150);
+  check('Clicar no cabeçalho expande o card (campos aparecem)', await page.evaluate(() => !!document.getElementById('cfg_catalogoAtivo')));
+  check('A setinha vira "▾" (aberto) depois de expandir', await page.evaluate(() => document.querySelector('.catalogo-config-card .card-header-chevron').textContent === '▾'));
+  await page.click('.catalogo-config-card .card-header-colapsavel');
+  await page.waitForTimeout(150);
+  check('Clicar de novo recolhe o card (campos somem outra vez)', await page.evaluate(() => !document.getElementById('cfg_catalogoAtivo')));
+  await page.click('.catalogo-config-card .card-header-colapsavel');
+  await page.waitForTimeout(150);
+  check('Expandido de novo, o card continua com todos os campos de sempre — segue o resto do teste com ele aberto', await page.evaluate(() => !!document.getElementById('cfg_catalogoAtivo')));
+
   check('Checkbox de ativar catálogo começa desmarcado', await page.evaluate(() => !document.getElementById('cfg_catalogoAtivo').checked));
   check('Campo de slug começa vazio', await page.inputValue('#cfg_catalogoSlug') === '');
   check('Sem slug/ativo ainda, não mostra o link público', !await page.evaluate(() => !!document.getElementById('cfg_linkCatalogo')));
@@ -167,7 +192,7 @@ const path = require('path');
 
   check('Nenhum erro de JS durante todo o teste', pageErrors.length === 0);
 
-  console.log('=== RESULTADO (Catálogo Online — config do catálogo em Configurações) ===');
+  console.log('=== RESULTADO (Catálogo Online — Configurações da vitrine, dentro da própria tela) ===');
   if(pageErrors.length) console.log('Erros JS:', pageErrors);
   let allOk = true;
   checks.forEach(c=>{ console.log((c.ok?'OK  ':'FAIL')+' - '+c.name); if(!c.ok) allOk=false; });

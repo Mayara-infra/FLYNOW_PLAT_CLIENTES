@@ -32,18 +32,96 @@ const CATALOGO_PRESET_TAMANHOS = {
 };
 
 /** Cadastros → Catálogo: lista todos os produtos cadastrados, cada linha leva
- * para renderCatalogoProduto (onde o catálogo daquele produto é editado). */
+ * para renderCatalogoProduto (onde o catálogo daquele produto é editado).
+ *
+ * Fase 4, parte 52 — pedido direto da usuária: as configurações da vitrine
+ * (ativar, identificador/slug, WhatsApp, logo, cores, link público) viviam
+ * na tela de Configurações Gerais, junto com um card retrátil (Parte 50) —
+ * mas ela apontou que "as configurações do catálogo online continua nas
+ * configurações", deixando claro que o pedido original era essas
+ * configurações morarem DENTRO da aba/tela "Catálogo Online" (esta aqui),
+ * não em Configurações Gerais. Todo o card (mesmos campos, mesma lógica,
+ * só que agora com um localStorage/nome de função próprios) foi movido pra
+ * cá, retrátil e recolhido por padrão, antes da lista de produtos. */
 function renderCatalogo(root){
   const state = Store.get();
   const fichas = state.fichas.slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
   const visiveis = fichas.filter(f=>f.visivelCatalogo).length;
 
   root.innerHTML = `
+    <div class="card catalogo-config-card">
+      <div class="card-header card-header-colapsavel" onclick="toggleCatalogoVitrineColapsada()">
+        <h2>Configurações da vitrine <span class="card-header-chevron">${_catalogoVitrineColapsada() ? '▸' : '▾'}</span></h2>
+        <p>Ativar a vitrine pública (sem login), identificador do link, WhatsApp que recebe os pedidos, logo e cores. O cliente escolhe os itens e o tamanho, e o pedido é enviado pronto pelo WhatsApp — não há pagamento nem checkout dentro do sistema.</p>
+      </div>
+      ${_catalogoVitrineColapsada() ? '' : `
+      <div class="form-grid">
+        <div class="field" style="display:flex;align-items:center;gap:8px;">
+          <input type="checkbox" id="cfg_catalogoAtivo" style="width:18px;height:18px;" ${state.meta.catalogoAtivo?'checked':''} onchange="Store.updateMeta({catalogoAtivo:this.checked});showToast(this.checked?'Catálogo ativado.':'Catálogo desativado.');App.rerender();">
+          <label for="cfg_catalogoAtivo" style="margin:0;">Ativar catálogo online</label>
+        </div>
+        <div class="field">
+          <label>Identificador da loja (slug)</label>
+          <input type="text" id="cfg_catalogoSlug" value="${escapeHtml(state.meta.catalogoSlug||'')}" placeholder="Ex: minha-loja" onchange="_catalogo_salvarSlug(this)">
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Usado no link do catálogo. Só letras minúsculas, números e hífen — sem espaço ou acento.</span></span>
+        </div>
+        <div class="field">
+          <label>WhatsApp para receber os pedidos</label>
+          <input type="text" id="cfg_whatsappCatalogo" value="${escapeHtml(state.meta.whatsappCatalogo||'')}" placeholder="Ex: 5585999999999 (DDI + DDD + número)" onchange="_catalogo_salvarWhatsapp(this)">
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Só números, com o 55 do Brasil na frente. É pra este número que o botão "Fazer pedido" da vitrine envia a mensagem.</span></span>
+        </div>
+
+        <div class="field" style="grid-column:1/-1;">
+          <label>Logo da loja <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+            ${state.meta.catalogoLogoUrl
+              ? `<img src="${escapeHtml(state.meta.catalogoLogoUrl)}" class="catalogo-logo-preview" alt="Logo atual">`
+              : `<div class="catalogo-logo-preview" style="display:flex;align-items:center;justify-content:center;font-size:22px;">🖼️</div>`}
+            <input type="file" id="cfg_uploadLogo" accept="image/*" onchange="_catalogo_subirLogo(this)" style="max-width:240px;">
+            ${state.meta.catalogoLogoUrl ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_catalogo_removerLogo()">Remover logo</button>` : ''}
+          </div>
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">JPG ou PNG, de preferência com fundo transparente. Aparece no topo da vitrine pública. Requer o bucket "produtos-fotos" configurado no Supabase (ver sql/025) — o mesmo já usado pelas fotos dos produtos.</span></span>
+        </div>
+
+        <div class="field">
+          <label>Cor principal da vitrine</label>
+          <div class="catalogo-cor-campo">
+            <input type="color" id="cfg_corPrimaria" value="${state.meta.catalogoCorPrimaria || '#211F33'}" onchange="_catalogo_salvarCor('catalogoCorPrimaria', this.value)">
+            <span class="small-muted">${state.meta.catalogoCorPrimaria ? escapeHtml(state.meta.catalogoCorPrimaria) : 'padrão FLYNOW'}</span>
+            ${state.meta.catalogoCorPrimaria ? `<button type="button" class="btn-icon" title="Usar cor padrão" onclick="_catalogo_resetarCor('catalogoCorPrimaria')">↺</button>` : ''}
+          </div>
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Cor do fundo do cabeçalho da vitrine.</span></span>
+        </div>
+        <div class="field">
+          <label>Cor de destaque da vitrine</label>
+          <div class="catalogo-cor-campo">
+            <input type="color" id="cfg_corSecundaria" value="${state.meta.catalogoCorSecundaria || '#6E74B0'}" onchange="_catalogo_salvarCor('catalogoCorSecundaria', this.value)">
+            <span class="small-muted">${state.meta.catalogoCorSecundaria ? escapeHtml(state.meta.catalogoCorSecundaria) : 'padrão FLYNOW'}</span>
+            ${state.meta.catalogoCorSecundaria ? `<button type="button" class="btn-icon" title="Usar cor padrão" onclick="_catalogo_resetarCor('catalogoCorSecundaria')">↺</button>` : ''}
+          </div>
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Cor dos botões, preços e tamanhos selecionados na vitrine.</span></span>
+        </div>
+
+        ${state.meta.catalogoAtivo && state.meta.catalogoSlug ? `
+        <div class="field" style="grid-column:1/-1;">
+          <label>Link do catálogo (compartilhe no Instagram, WhatsApp etc.)</label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input type="text" id="cfg_linkCatalogo" readonly value="${escapeHtml(_catalogo_urlPublica(state.meta.catalogoSlug))}" style="flex:1;min-width:220px;background:var(--acento-100);">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="_catalogo_copiarLink()">🔗 Copiar link</button>
+            <a class="btn btn-secondary btn-sm" href="${escapeHtml(_catalogo_urlPublica(state.meta.catalogoSlug))}" target="_blank" rel="noopener">Abrir catálogo</a>
+          </div>
+        </div>` : `
+        <div class="field" style="grid-column:1/-1;">
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">${!state.meta.catalogoAtivo ? 'Ative o catálogo acima' : 'Defina um identificador (slug) acima'} para gerar o link público.</span></span>
+        </div>`}
+      </div>`}
+    </div>
+
     <div class="card">
       <div class="card-header">
         <div>
-          <h2>Catálogo Online</h2>
-          <p>Escolha quais produtos aparecem na vitrine pública, com fotos, descrição e — para produtos com tamanho — o estoque de cada tamanho. Clique num produto para editar o catálogo dele. A vitrine em si (link, WhatsApp, logo, cores) é configurada em Configurações → Catálogo Online.</p>
+          <h2>Produtos no catálogo</h2>
+          <p>Escolha quais produtos aparecem na vitrine pública, com fotos, descrição e — para produtos com tamanho — o estoque de cada tamanho. Clique num produto para editar o catálogo dele.</p>
         </div>
       </div>
       ${fichas.length===0 ? `
@@ -56,6 +134,103 @@ function renderCatalogo(root){
       `}
     </div>
   `;
+}
+
+/* Fase 4, parte 52 — mesmo padrão retrátil da Parte 50 (setinha, guardado
+ * no localStorage do navegador — preferência de tela, não dado da
+ * empresa), agora com nome/chave próprios desta tela. Recolhido por
+ * padrão, pelo mesmo motivo: tirar peso visual de quem só quer ver/editar
+ * produtos, não mexer na configuração da vitrine todo dia. */
+function _catalogoVitrineColapsada(){
+  try{ return localStorage.getItem('flynow_catalogo_vitrine_colapsada') !== '0'; }
+  catch(e){ return true; }
+}
+
+function toggleCatalogoVitrineColapsada(){
+  const novoColapsada = !_catalogoVitrineColapsada();
+  try{ localStorage.setItem('flynow_catalogo_vitrine_colapsada', novoColapsada ? '1' : '0'); }
+  catch(e){ /* ignora — só não lembra na próxima visita */ }
+  App.rerender();
+}
+
+/** Monta a URL pública da vitrine a partir do slug — usada só pra exibir/copiar
+ * (a página catalogo.html lê o slug direto da URL). Usa location.pathname (nunca
+ * location.hash) de propósito: o app usa rotas com "#/..." (ex: "#/config") pra
+ * navegar por dentro da tela de login — se essa função usasse location.href
+ * direto, o link ficaria ".../#/catalogo.html?empresa=..." (dentro do roteador
+ * da própria SPA, que não conhece essa rota) em vez de um link pra a página
+ * catalogo.html de verdade. */
+function _catalogo_urlPublica(slug){
+  const dir = location.pathname.replace(/[^/]*$/, ''); // mantém só até a última "/", tira "index.html" (se houver) e qualquer rota
+  return `${location.origin}${dir}catalogo.html?empresa=${encodeURIComponent(slug)}`;
+}
+
+/** "Doce & Cia 2" -> "doce-cia-2": só letras minúsculas, números e hífen, sem espaço/acento. */
+function _catalogo_normalizarSlug(valor){
+  return (valor||'')
+    .normalize('NFD').replace(/[̀-ͯ]/g, '') // remove acentos
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function _catalogo_salvarSlug(input){
+  const slug = _catalogo_normalizarSlug(input.value);
+  input.value = slug;
+  Store.updateMeta({catalogoSlug: slug || null});
+  showToast(slug ? 'Salvo.' : 'Identificador removido.');
+  App.rerender();
+}
+
+/** Guarda só dígitos (com DDI) — é o formato que o link wa.me exige. */
+function _catalogo_salvarWhatsapp(input){
+  const numero = (input.value||'').replace(/\D+/g, '');
+  input.value = numero;
+  Store.updateMeta({whatsappCatalogo: numero});
+  showToast('Salvo.');
+}
+
+async function _catalogo_copiarLink(){
+  const input = document.getElementById('cfg_linkCatalogo');
+  if(!input) return;
+  try{
+    await navigator.clipboard.writeText(input.value);
+  }catch(e){
+    input.select();
+    document.execCommand('copy');
+  }
+  showToast('Link copiado.');
+}
+
+/** Envia a logo escolhida pra vitrine pública (bucket "produtos-fotos", ver Store.uploadLogoEmpresa). */
+async function _catalogo_subirLogo(input){
+  const file = input.files && input.files[0];
+  if(!file) return;
+  const r = await Store.uploadLogoEmpresa(file);
+  if(r && r.erro){ showToast(r.erro, 'erro'); return; }
+  App.rerender();
+  showToast('Logo enviada.');
+}
+
+function _catalogo_removerLogo(){
+  if(!confirmar('Remover a logo da vitrine?')) return;
+  Store.removerLogoEmpresa();
+  App.rerender();
+  showToast('Logo removida.');
+}
+
+/** Salva a cor escolhida (hex, do <input type="color">) — campo é "catalogoCorPrimaria" ou "catalogoCorSecundaria". */
+function _catalogo_salvarCor(campo, valorHex){
+  Store.updateMeta({[campo]: valorHex});
+  App.rerender();
+  showToast('Salvo.');
+}
+
+/** Volta o campo de cor pro padrão da FLYNOW (grava null — a vitrine então usa o gradiente padrão). */
+function _catalogo_resetarCor(campo){
+  Store.updateMeta({[campo]: null});
+  App.rerender();
+  showToast('Cor padrão restaurada.');
 }
 
 function _catalogoListaLinhaHtml(ficha){
