@@ -192,8 +192,10 @@ table{border-collapse:collapse;width:100%;}
 .btn-ghost-neutral{background:transparent;color:var(--texto-suave);padding:6px 10px;font-size:13px;}
 .btn-sm{padding:7px 12px;font-size:12.5px;}
 .btn:disabled{opacity:.5;cursor:not-allowed;}
-.btn-icon{background:transparent;border:none;color:var(--texto-suave);font-size:15px;padding:4px 6px;}
+.btn-icon{background:transparent;border:none;color:var(--texto-suave);font-size:15px;padding:4px 6px;cursor:pointer;}
 .btn-icon:hover{color:var(--erro);}
+.btn-icon:disabled{opacity:.35;cursor:not-allowed;}
+.btn-icon:disabled:hover{color:var(--texto-suave);}
 
 /* ---------------- KPI / RESULT TILES ---------------- */
 .kpi-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;}

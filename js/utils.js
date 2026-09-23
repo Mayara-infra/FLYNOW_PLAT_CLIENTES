@@ -208,3 +208,34 @@ async function chamarApiExcluirUsuario(payload){
   }
   return json;
 }
+
+/**
+ * Chama a função de servidor api/excluir-empresa.js (Fase 4, parte 53) —
+ * irmã de chamarApiExcluirUsuario, usada por render-admin-empresas.js
+ * quando o Admin FLYNOW exclui uma empresa inteira (só flynow_admin pode;
+ * ver comentários em api/excluir-empresa.js para as regras/pré-requisitos
+ * — a empresa precisa estar sem nenhum usuário vinculado).
+ * payload: { companyId }
+ */
+async function chamarApiExcluirEmpresa(payload){
+  const sessao = (await supabaseClient.auth.getSession()).data.session;
+  if(!sessao){
+    throw new Error('Sua sessão expirou. Recarregue a página e faça login novamente.');
+  }
+  let resp;
+  try{
+    resp = await fetch('/api/excluir-empresa', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessao.access_token}` },
+      body: JSON.stringify(payload)
+    });
+  }catch(e){
+    throw new Error('Não foi possível conectar ao servidor agora. Verifique sua internet e tente novamente.');
+  }
+  let json = {};
+  try{ json = await resp.json(); }catch(e){ /* resposta sem corpo — segue com json vazio */ }
+  if(!resp.ok){
+    throw new Error(json.error || 'Não foi possível excluir a empresa. Tente novamente.');
+  }
+  return json;
+}

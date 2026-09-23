@@ -31,18 +31,21 @@ function renderAdminEmpresas(root){
         <table class="data-table">
           <thead><tr><th>Empresa</th><th>Status</th><th>Plano</th><th class="num">Usuários</th><th>Cadastrada em</th><th></th></tr></thead>
           <tbody>
-            ${admin.companies.map(c=>`
+            ${admin.companies.map(c=>{
+              const qtdUsuarios = AdminStore.usuariosDaEmpresa(c.id).length;
+              return `
               <tr>
                 <td data-label="Empresa"><b>${escapeHtml(c.nome)}</b></td>
                 <td data-label="Status">${badgeStatus(c.status)}</td>
                 <td data-label="Plano">${nomePlano(c.planId)}</td>
-                <td data-label="Usuários" class="num">${AdminStore.usuariosDaEmpresa(c.id).length}</td>
+                <td data-label="Usuários" class="num">${qtdUsuarios}</td>
                 <td data-label="Cadastrada em">${fmtData(c.criadoEm)}</td>
-                <td data-label="" style="text-align:right;">
+                <td data-label="" style="text-align:right;white-space:nowrap;">
                   <button class="btn btn-secondary btn-sm" onclick="App.navigate('admin-empresas','${c.id}')">Ver detalhe</button>
+                  <button class="btn-icon" title="${qtdUsuarios>0 ? 'Esta empresa ainda tem usuário(s) — exclua-os primeiro (na tela de detalhe) para poder excluir a empresa' : 'Excluir empresa'}" ${qtdUsuarios>0?'disabled':''} onclick="excluirEmpresaAdmin('${c.id}','${escapeHtml(c.nome)}',${qtdUsuarios})">🗑️</button>
                 </td>
               </tr>
-            `).join('')}
+            `;}).join('')}
           </tbody>
         </table>
       `}
@@ -108,7 +111,48 @@ function renderAdminEmpresaDetalhe(root, id){
     </div>
 
     <div class="note-box info"><span class="icon">ℹ️</span><span>Histórico de assinatura, pagamento e trial ainda não existe nesta versão — entra nas próximas sub-etapas (6.2/6.3).</span></div>
+
+    <div class="card">
+      <div class="card-header"><h2>Zona de risco</h2></div>
+      ${usuarios.length>0 ? `
+        <p class="small-muted">Esta empresa ainda tem ${usuarios.length} usuário(s) vinculado(s). Exclua todos os usuários dela (na lista acima) antes de poder excluir a empresa.</p>
+        <button class="btn btn-ghost" disabled>Excluir esta empresa</button>
+      ` : `
+        <p class="small-muted">Exclui a empresa e TODOS os dados dela (entradas, saídas, fichas técnicas, vendas, clientes, contratos, caixinhas etc.) permanentemente do banco de dados. Não pode ser desfeito.</p>
+        <button class="btn btn-ghost" onclick="excluirEmpresaAdmin('${empresa.id}','${escapeHtml(empresa.nome)}',0)">Excluir esta empresa</button>
+      `}
+    </div>
   `;
+}
+
+/**
+ * Fase 4, parte 53 — pedido: "quero conseguir excluir contas inativas".
+ * Usada tanto pelo botão 🗑️ da lista quanto pelo "Zona de risco" da tela
+ * de detalhe — mesma função, mesma regra. qtdUsuarios é só pra dar a
+ * mensagem certa sem precisar recalcular (a permissão de verdade é
+ * sempre reconferida no servidor, ver api/excluir-empresa.js).
+ */
+async function excluirEmpresaAdmin(companyId, nome, qtdUsuarios){
+  if(qtdUsuarios>0){
+    showToast(`"${nome}" ainda tem ${qtdUsuarios} usuário(s) vinculado(s). Exclua os usuários dela primeiro.`, 'erro');
+    return;
+  }
+  if(!confirmar(`Excluir "${nome}"? Isso apaga PERMANENTEMENTE todos os dados desta empresa (entradas, saídas, fichas técnicas, vendas, clientes, contratos, caixinhas etc.) do banco de dados.`)) return;
+  if(!confirmar('Última confirmação: excluir esta empresa mesmo? Não é possível desfazer.')) return;
+  try{
+    await AdminStore.excluirEmpresa(companyId);
+    // App.navigate só troca location.hash — se a exclusão foi feita a
+    // partir da própria listagem (hash já é "#/admin-empresas"), o hash
+    // não muda, então o evento "hashchange" nunca dispara e a tela não
+    // atualizaria sozinha. App.rerender() força o re-render sempre, tanto
+    // vindo da listagem (mostra a lista sem a empresa excluída) quanto
+    // vindo do detalhe (o hash muda e cai de volta na listagem).
+    App.navigate('admin-empresas');
+    App.rerender();
+    showToast(`Empresa "${nome}" excluída.`);
+  }catch(e){
+    showToast(e.message || 'Não foi possível excluir esta empresa agora.', 'erro');
+  }
 }
 
 /**

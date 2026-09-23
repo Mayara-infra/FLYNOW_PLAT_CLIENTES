@@ -12,6 +12,13 @@
       (passam pela função de servidor api/excluir-usuario.js, aqui
       mockada — o teste confere só se Store/AdminStore chamam certo e
       atualizam o cache local).
+   2b. (Fase 4, parte 53) "quero conseguir excluir contas inativas" —
+      AdminStore.excluirEmpresa (passa pela função de servidor
+      api/excluir-empresa.js, aqui mockada) — confere que chama a API
+      com o companyId certo, remove a empresa do cache local e registra
+      auditoria com company_id NULO (a empresa já não existe mais — ver
+      comentário em AdminStore.excluirEmpresa) mas o id real dentro de
+      "detalhes".
    3. "a categoria do produto seja uma lista suspensa de acordo com os
       cadastros (que precisa adicionar também)" —
       Store.addCategoriaProduto / obterOuCriarCategoriaProdutoPorNome /
@@ -260,7 +267,7 @@ async function testarAdminStore(){
   function check(name, cond){ checks.push({name, ok: !!cond}); }
 
   AdminStore._state = {
-    plans:[], planFeatures:[], companies:[{id:'comp-a', nome:'Empresa A'}],
+    plans:[], planFeatures:[], companies:[{id:'comp-a', nome:'Empresa A'}, {id:'comp-b', nome:'Empresa B (de teste, sem usuário)'}],
     users:[{ id:'user-a1', nome:'Ana', email:'ana@empresaa.com', papel:'company_admin', companyId:'comp-a', criadoEm:new Date().toISOString(), ultimoAcesso:null }]
   };
   let ultimaChamada = null;
@@ -271,6 +278,24 @@ async function testarAdminStore(){
   check('AdminStore.excluirUsuarioEmpresa remove do cache local', !AdminStore.get().users.some(u=>u.id==='user-a1'));
   check('AdminStore.excluirUsuarioEmpresa devolve ok', r.ok===true);
   check('AdminStore.excluirUsuarioEmpresa registra auditoria administrativa', __db.admin_audit_logs.some(l=>l.acao==='excluir_usuario' && l.detalhes && l.detalhes.userId==='user-a1'));
+
+  /* ---------------- 2b. Excluir empresa (Fase 4, parte 53) ---------------- */
+  let ultimaChamadaEmpresa = null;
+  chamarApiExcluirEmpresa = async (payload) => { ultimaChamadaEmpresa = payload; return { ok:true, companyId: payload.companyId, nome:'Empresa B (de teste, sem usuário)' }; };
+
+  const rEmpresa = await AdminStore.excluirEmpresa('comp-b');
+  check('AdminStore.excluirEmpresa chama a API com o companyId certo', ultimaChamadaEmpresa && ultimaChamadaEmpresa.companyId==='comp-b');
+  check('AdminStore.excluirEmpresa remove a empresa do cache local', !AdminStore.get().companies.some(c=>c.id==='comp-b'));
+  check('A empresa A (não excluída) continua no cache local', AdminStore.get().companies.some(c=>c.id==='comp-a'));
+  check('AdminStore.excluirEmpresa devolve ok', rEmpresa.ok===true);
+  check('AdminStore.excluirEmpresa registra auditoria com company_id nulo (a empresa já não existe mais) mas o id real dentro de "detalhes"', __db.admin_audit_logs.some(l=>l.acao==='excluir_empresa' && l.company_id==null && l.detalhes && l.detalhes.companyId==='comp-b'));
+
+  // Erro da API (ex: empresa ainda com usuário) chega até quem chamou, não é escondido.
+  chamarApiExcluirEmpresa = async () => { throw new Error('Esta empresa ainda tem 1 usuário(s) vinculado(s). Exclua os usuários dela primeiro (na tela de detalhe da empresa) antes de excluir a empresa.'); };
+  let erroEmpresa = null;
+  try{ await AdminStore.excluirEmpresa('comp-a'); }catch(e){ erroEmpresa = e.message; }
+  check('erro da API (empresa ainda com usuário) chega até quem chamou AdminStore.excluirEmpresa', erroEmpresa==='Esta empresa ainda tem 1 usuário(s) vinculado(s). Exclua os usuários dela primeiro (na tela de detalhe da empresa) antes de excluir a empresa.');
+  check('empresa A continua no cache local depois do erro (nada foi removido)', AdminStore.get().companies.some(c=>c.id==='comp-a'));
 
   __setResultados(checks);
 })().catch(e=>{ __reject(e); });

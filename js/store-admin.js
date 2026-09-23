@@ -186,6 +186,24 @@ const AdminStore = {
     this._registrarAuditoria('excluir_usuario', usuario ? usuario.companyId : null, {userId, nome: usuario ? usuario.nome : ''});
     return {ok:true};
   },
+  /**
+   * Fase 4, parte 53 — Admin FLYNOW exclui uma empresa inteira (pedido:
+   * "quero conseguir excluir contas inativas", print do Admin Flynow com
+   * várias linhas duplicadas/de teste sem usuário nenhum). Passa por
+   * api/excluir-empresa.js (só ela tem service role key) — lá é onde a
+   * permissão (só flynow_admin) e o pré-requisito (empresa sem nenhum
+   * usuário vinculado) são checados de verdade; o front nunca decide
+   * isso sozinho. Excluir a empresa apaga em cascata TODOS os dados dela
+   * em todas as tabelas (é o "on delete cascade" de company_id, já
+   * existente desde a Etapa 1) — permanente, sem volta.
+   */
+  async excluirEmpresa(companyId){
+    const empresa = this.getEmpresa(companyId);
+    await chamarApiExcluirEmpresa({ companyId });
+    this._state.companies = this._state.companies.filter(c=>c.id!==companyId);
+    this._registrarAuditoria('excluir_empresa', null, {companyId, nome: empresa ? empresa.nome : ''});
+    return {ok:true};
+  },
   /** Atribui/troca o plano de uma empresa. Sempre uma ação explícita do Admin Flynow — nunca automática nesta etapa. */
   atribuirPlanoEmpresa(companyId, planId){
     const empresa = this.getEmpresa(companyId);
