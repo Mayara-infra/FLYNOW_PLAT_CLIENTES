@@ -244,7 +244,10 @@ const path = require('path');
      ============================================================ */
   await page.evaluate(() => { location.hash = '#/precificacao/ficha-sem-volume'; });
   await page.waitForTimeout(150);
-  const textoSemVolume = await page.locator('.card').first().innerText();
+  // Parte 45.1: esse texto de ajuda virou um ícone "?" com tooltip escondido
+  // por padrão — textContent enxerga texto escondido por CSS (diferente de
+  // innerText), então usamos ele aqui pra continuar checando o conteúdo.
+  const textoSemVolume = await page.evaluate(() => document.querySelector('.card').textContent);
   check('Produto SEM volume vendido mensal NÃO recebe rateio automático (falta dado próprio)', !/Autom[aá]tico:/i.test(textoSemVolume) && /volume vendido mensal/i.test(textoSemVolume));
 
   await page.evaluate(() => { location.hash = '#/precificacao/ficha-perto'; });

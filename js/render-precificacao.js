@@ -198,28 +198,33 @@ function renderPrecificacaoDetalhe(root, id){
         <div class="field">
           <label>Margem de lucro desejada</label>
           <div class="suffix-wrap"><input type="number" min="0" step="0.5" id="pf_margem" value="${ficha.margemDesejadaPct}" onchange="atualizarMargemFicha('${ficha.id}', this.value)"><span class="suffix">%</span></div>
-          <span class="help">Percentual sobre o custo estimado deste produto (insumos + custos adicionais + custo fixo rateado, abaixo).</span>
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Percentual sobre o custo estimado deste produto (insumos + custos adicionais + custo fixo rateado, abaixo).</span></span>
         </div>
         <div class="field">
           <label>Preço de venda <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
           <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="pf_precoatual" value="${ficha.precoAtual??''}" onchange="atualizarPrecoAtualFicha('${ficha.id}', this.value)"></div>
-          <span class="help">É o mesmo campo "Preço de venda" da tela de Produtos — muda em um lugar, atualiza no outro.</span>
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">É o mesmo campo "Preço de venda" da tela de Produtos — muda em um lugar, atualiza no outro.</span></span>
         </div>
         <div class="field">
           <label>Custo fixo rateado <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
           <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="pf_custofixo" value="${ficha.custoFixoRateado??''}" placeholder="${taxaAutomaticaDesteProduto!=null?fmtNum(taxaAutomaticaDesteProduto,2):'automático'}" onchange="atualizarCustoFixoRateadoFicha('${ficha.id}', this.value)"></div>
-          <span class="help">
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">
             ${taxaAutomaticaDesteProduto!=null
-              ? `Automático: ${fmtBRL(taxaAutomaticaDesteProduto)} por unidade (custo fixo total rateado proporcionalmente ao faturamento esperado deste produto — preço de venda × volume vendido mensal — em relação ao faturamento esperado de todos os produtos com esses dados preenchidos). Preencha para usar um valor próprio deste produto${ficha.custoFixoRateado!=null?` — <a href="#" onclick="atualizarCustoFixoRateadoFicha('${ficha.id}','');return false;">voltar a usar o automático</a>`:''}.`
+              ? `Automático: ${fmtBRL(taxaAutomaticaDesteProduto)} por unidade (custo fixo total rateado proporcionalmente ao faturamento esperado deste produto — preço de venda × volume vendido mensal — em relação ao faturamento esperado de todos os produtos com esses dados preenchidos). Preencha para usar um valor próprio deste produto.`
               : rateioFixo
                 ? 'Preencha o preço de venda e o volume vendido mensal deste produto (em "Editar dados do produto") para calcular automaticamente o rateio proporcional ao faturamento esperado, ou informe um valor aqui.'
                 : 'Cadastre custos fixos (em Custos Fixos) e o preço de venda e volume vendido mensal de ao menos um produto (em "Editar dados do produto") para calcular automaticamente, ou informe um valor aqui.'}
-          </span>
+          </span></span>
+          <!-- Parte 45.1: este link precisa continuar sempre clicável (não só
+               ao passar o mouse no ícone de ajuda) — por isso fica fora do
+               balão de ajuda, como texto pequeno sempre visível, só quando
+               existe um valor manual pra voltar atrás. -->
+          ${ficha.custoFixoRateado!=null ? `<a href="#" class="small-muted" style="display:inline-block;margin-top:2px;" onclick="atualizarCustoFixoRateadoFicha('${ficha.id}','');return false;">voltar a usar o automático</a>` : ''}
         </div>
         <div class="field">
           <label>Posicionamento <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
           <div class="suffix-wrap"><input type="number" step="1" id="pf_posicionamento" value="${ficha.posicionamentoPct||0}" onchange="atualizarPosicionamentoFicha('${ficha.id}', this.value)"><span class="suffix">%</span></div>
-          <span class="help">Ajusta o preço já com a margem: positivo para posicionamento premium, negativo para econômico. Deixe 0 para não ajustar.</span>
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Ajusta o preço já com a margem: positivo para posicionamento premium, negativo para econômico. Deixe 0 para não ajustar.</span></span>
         </div>
       </div>
 

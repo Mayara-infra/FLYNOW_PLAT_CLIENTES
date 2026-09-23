@@ -84,7 +84,7 @@ function abrirFormServico(id){
       <div class="field">
         <label>Valor <span class="req">*</span></label>
         <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="srv_valor" value="${item?item.valor:''}"></div>
-        <span class="help">Preço de venda atual deste serviço — usado nas Vendas e comparado com o preço sugerido em "Precificação".</span>
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Preço de venda atual deste serviço — usado nas Vendas e comparado com o preço sugerido em "Precificação".</span></span>
       </div>
     </div>
     <div class="card-header" style="margin-top:10px;"><h2 style="font-size:13px;">Precificação <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></h2></div>
@@ -97,17 +97,17 @@ function abrirFormServico(id){
       <div class="field">
         <label>Valor da hora deste serviço</label>
         <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="srv_valorhora" value="${item&&item.valorHora!=null?item.valorHora:''}" placeholder="Ex: 25,00"></div>
-        <span class="help">Tempo × valor da hora = custo de mão de obra deste serviço. Pode ser diferente para cada serviço.</span>
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Tempo × valor da hora = custo de mão de obra deste serviço. Pode ser diferente para cada serviço.</span></span>
       </div>
       <div class="field">
         <label>Deslocamento <span style="font-weight:400;color:var(--texto-fraco)">(se tiver)</span></label>
         <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="srv_deslocamento" value="${item&&item.custoDeslocamento?item.custoDeslocamento:0}"></div>
-        <span class="help">Valor fixo em R$ por execução (ex: combustível, passagem). Deixe 0 se não tiver.</span>
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Valor fixo em R$ por execução (ex: combustível, passagem). Deixe 0 se não tiver.</span></span>
       </div>
       <div class="field">
         <label>Volume vendido por mês <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
         <input type="number" min="0" step="1" id="srv_volume" value="${item&&item.volumeVendidoMensal!=null?item.volumeVendidoMensal:''}" placeholder="Ex: 10">
-        <span class="help">Usado para ratear o custo fixo entre os serviços (rateio próprio de serviços, separado do de produtos).</span>
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Usado para ratear o custo fixo entre os serviços (rateio próprio de serviços, separado do de produtos).</span></span>
       </div>
     </div>
     <div class="modal-actions">
@@ -252,28 +252,31 @@ function renderPrecificacaoDetalheServico(root, id){
         <div class="field">
           <label>Margem de lucro desejada</label>
           <div class="suffix-wrap"><input type="number" min="0" step="0.5" id="pfs_margem" value="${servico.margemDesejadaPct}" onchange="atualizarMargemServico('${servico.id}', this.value)"><span class="suffix">%</span></div>
-          <span class="help">Percentual sobre o custo estimado deste serviço (insumos + mão de obra + deslocamento + custo fixo rateado).</span>
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Percentual sobre o custo estimado deste serviço (insumos + mão de obra + deslocamento + custo fixo rateado).</span></span>
         </div>
         <div class="field">
           <label>Preço de venda <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
           <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="pfs_precoatual" value="${servico.valor??''}" onchange="atualizarPrecoAtualServico('${servico.id}', this.value)"></div>
-          <span class="help">É o mesmo campo "Valor" da tela de Serviços — muda em um lugar, atualiza no outro.</span>
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">É o mesmo campo "Valor" da tela de Serviços — muda em um lugar, atualiza no outro.</span></span>
         </div>
         <div class="field">
           <label>Custo fixo rateado <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
           <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="pfs_custofixo" value="${servico.custoFixoRateado??''}" placeholder="${taxaAutomaticaDesteServico!=null?fmtNum(taxaAutomaticaDesteServico,2):'automático'}" onchange="atualizarCustoFixoRateadoServico('${servico.id}', this.value)"></div>
-          <span class="help">
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">
             ${taxaAutomaticaDesteServico!=null
-              ? `Automático: ${fmtBRL(taxaAutomaticaDesteServico)} por execução (custo fixo total rateado proporcionalmente ao faturamento esperado deste serviço — valor cobrado × volume vendido mensal — em relação ao faturamento esperado de todos os serviços com esses dados preenchidos — pool próprio de serviços, separado do de produtos). Preencha para usar um valor próprio${servico.custoFixoRateado!=null?` — <a href="#" onclick="atualizarCustoFixoRateadoServico('${servico.id}','');return false;">voltar a usar o automático</a>`:''}.`
+              ? `Automático: ${fmtBRL(taxaAutomaticaDesteServico)} por execução (custo fixo total rateado proporcionalmente ao faturamento esperado deste serviço — valor cobrado × volume vendido mensal — em relação ao faturamento esperado de todos os serviços com esses dados preenchidos — pool próprio de serviços, separado do de produtos). Preencha para usar um valor próprio.`
               : rateioFixo
                 ? 'Preencha o valor cobrado e o volume vendido mensal deste serviço (em "Editar serviço") para calcular automaticamente o rateio proporcional ao faturamento esperado, ou informe um valor aqui.'
                 : 'Cadastre custos fixos (em Custos Fixos) e o valor cobrado e volume vendido mensal de ao menos um serviço (em "Editar serviço") para calcular automaticamente, ou informe um valor aqui.'}
-          </span>
+          </span></span>
+          <!-- Parte 45.1: mesmo caso de render-precificacao.js — este link
+               fica fora do balão de ajuda pra continuar sempre clicável. -->
+          ${servico.custoFixoRateado!=null ? `<a href="#" class="small-muted" style="display:inline-block;margin-top:2px;" onclick="atualizarCustoFixoRateadoServico('${servico.id}','');return false;">voltar a usar o automático</a>` : ''}
         </div>
         <div class="field">
           <label>Posicionamento <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
           <div class="suffix-wrap"><input type="number" step="1" id="pfs_posicionamento" value="${servico.posicionamentoPct||0}" onchange="atualizarPosicionamentoServico('${servico.id}', this.value)"><span class="suffix">%</span></div>
-          <span class="help">Ajusta o preço já com a margem: positivo para posicionamento premium, negativo para econômico. Deixe 0 para não ajustar.</span>
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Ajusta o preço já com a margem: positivo para posicionamento premium, negativo para econômico. Deixe 0 para não ajustar.</span></span>
         </div>
       </div>
 

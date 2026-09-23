@@ -3,8 +3,8 @@
    Produtos ampliados/estoque, Serviços, Custos Fixos x Variáveis) num
    navegador real. Segue o mesmo padrão do teste da Etapa 3: injeta
    estado falso no Store e um window._sb() falso (sem Supabase real),
-   e interage de verdade com os formulários mais frágeis (nova venda
-   com produto + serviço, formulário de serviço).
+   e interage de verdade com os formulários mais frágeis (lançamento de
+   produto e de serviço, formulário de serviço).
    ===================================================================== */
 const { chromium } = require('playwright');
 const path = require('path');
@@ -101,34 +101,48 @@ const path = require('path');
   const categoriasTexto = (await page.locator('#viewRoot').innerText()).toUpperCase();
   check('Categoria de saída mostra o grupo "Fixo"', categoriasTexto.includes('ALUGUEL') && categoriasTexto.includes('FIXO'));
 
-  // ---------- Vendas: item de produto + item de serviço na mesma venda ----------
+  // ---------- Vendas: um lançamento de produto e um de serviço ----------
+  // Nota (Parte 45.2): o formulário antigo "Nova venda" (várias linhas
+  // numa venda só, produto+serviço juntos) foi removido por ser código
+  // morto — o formulário atual (abrirFormLancamento) registra um item por
+  // lançamento. A cobertura equivalente aqui virou dois lançamentos
+  // separados, testando a mesma coisa de fundo: desconto de estoque do
+  // produto e um lançamento de serviço funcionando.
   await page.evaluate(() => { location.hash = '#/vendas'; });
   await page.waitForTimeout(150);
-  await page.evaluate(() => { abrirFormVenda(); });
+  await page.evaluate(() => { abrirFormLancamento(); });
   await page.waitForTimeout(150);
-  check('Nova venda abre com seletor de tipo (produto/serviço) quando há os dois cadastrados', await page.evaluate(() => !!document.querySelector('#vendaItensContainer select')));
-
-  await page.evaluate(() => { _venda_addLinha(); });
-  await page.waitForTimeout(100);
-  await page.evaluate(() => { _venda_mudarTipo(1, 'servico'); });
-  await page.waitForTimeout(100);
-  check('2ª linha trocada para "serviço" já preenche o preço do serviço (8)', await page.evaluate(() => window._vendaItens[1].tipo==='servico' && window._vendaItens[1].precoUnitario===8));
+  check('"Nova entrada" abre com seletor de tipo (produto/serviço) quando há os dois cadastrados', await page.evaluate(() => !!document.getElementById('lc_tipoItem')));
 
   const estoqueAntesDaVenda = await page.evaluate(() => Store.getFicha('ficha-1').estoqueQtd);
-  await page.evaluate(() => { _venda_setCampo(0, 'quantidade', '3'); });
+  await page.selectOption('#lc_item', 'ficha-1');
   await page.waitForTimeout(80);
-  await page.evaluate(() => { document.getElementById('ven_status').value = 'pago'; salvarVenda(); });
+  await page.fill('#lc_quantidade', '3');
+  await page.waitForTimeout(80);
+  await page.evaluate(() => { document.getElementById('lc_status').value = 'pago'; salvarLancamento(); });
   await page.waitForTimeout(150);
   const estoqueDepoisDaVenda = await page.evaluate(() => Store.getFicha('ficha-1').estoqueQtd);
-  check('Registrar a venda (produto+serviço) desconta o estoque do produto (10-3=7)', estoqueDepoisDaVenda === estoqueAntesDaVenda - 3);
-  check('A venda registrada tem 1 item de produto e 1 de serviço', await page.evaluate(() => {
-    const v = Store.get().vendas[0];
-    return v.itens.some(it=>it.tipo==='produto') && v.itens.some(it=>it.tipo==='servico');
+  check('Registrar o lançamento do produto desconta o estoque (10-3=7)', estoqueDepoisDaVenda === estoqueAntesDaVenda - 3);
+
+  await page.evaluate(() => { abrirFormLancamento(); });
+  await page.waitForTimeout(150);
+  await page.evaluate(() => { _lanc_mudarTipoItem('servico'); });
+  await page.waitForTimeout(80);
+  await page.selectOption('#lc_item', 'servico-1');
+  await page.waitForTimeout(80);
+  const valorSugeridoServico = await page.evaluate(() => document.getElementById('lc_valor').value);
+  check('Lançamento de serviço já preenche o valor sugerido (8)', parseFloat(valorSugeridoServico) === 8);
+  await page.evaluate(() => { document.getElementById('lc_status').value = 'pago'; salvarLancamento(); });
+  await page.waitForTimeout(150);
+  check('Os dois lançamentos viraram vendas (1 de produto, 1 de serviço)', await page.evaluate(() => {
+    const vendas = Store.get().vendas;
+    return vendas.some(v=>v.itens.some(it=>it.tipo==='produto')) && vendas.some(v=>v.itens.some(it=>it.tipo==='servico'));
   }));
 
-  // Excluir a venda devolve o estoque
-  const vendaId = await page.evaluate(() => Store.get().vendas[0].id);
-  await page.evaluate((id) => { excluirVenda(id); }, vendaId);
+  // Excluir a venda do produto (via Store, mesmo motor usado por
+  // excluirEntrada/removeEntrada na tela de Entradas) devolve o estoque.
+  const vendaProdutoId = await page.evaluate(() => Store.get().vendas.find(v=>v.itens.some(it=>it.tipo==='produto')).id);
+  await page.evaluate((id) => { Store.removeVenda(id); }, vendaProdutoId);
   await page.waitForTimeout(150);
   const estoqueAposExcluir = await page.evaluate(() => Store.getFicha('ficha-1').estoqueQtd);
   check('Excluir a venda devolve o estoque do produto ao valor original (7+3=10)', estoqueAposExcluir === estoqueAntesDaVenda);

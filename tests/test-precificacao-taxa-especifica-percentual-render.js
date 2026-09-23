@@ -125,7 +125,11 @@ const path = require('path');
   check('CORREÇÃO DE BUG: trocar o seletor também chama update() de verdade (taxa_extra_tipo)', await page.evaluate(() => window.__updatesRegistrados.some(u => u.table==='fichas_tecnicas' && u.patch && u.patch.taxa_extra_tipo === 'pct')));
   check('o valor digitado (15) não se perde nem é recalculado ao trocar de tipo', await page.evaluate(() => Store.getFicha('ficha-bolo').custosAdicionais.taxas === 15));
 
-  textoProduto = await page.locator('#viewRoot').innerText();
+  // Parte 45.1: o texto de ajuda virou um ícone "?" com tooltip (escondido
+  // por padrão) — textContent enxerga texto escondido por CSS, diferente
+  // de innerText, então voltamos a usá-lo aqui pra continuar checando o
+  // conteúdo sem precisar simular hover.
+  textoProduto = await page.evaluate(() => document.getElementById('viewRoot').textContent);
   check('O prefixo do campo muda de "R$" para "%"', await page.evaluate(() => {
     const campo = [...document.querySelectorAll('.form-grid.cols-3 .field')].find(f=>f.querySelector('label').textContent==='Taxas específicas deste produto');
     return campo.querySelector('.prefix').textContent === '%';

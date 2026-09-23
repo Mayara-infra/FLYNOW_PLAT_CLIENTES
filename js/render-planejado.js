@@ -155,7 +155,7 @@ function abrirFormPlanejado(categoriaId){
         <label>Valor planejado (manual) <span class="req">*</span></label>
         <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="pxr_valor" value="${atual?atual.valorEstimado:''}" placeholder="0,00"></div>
         <span class="error-msg">Informe um valor válido (maior ou igual a zero).</span>
-        <span class="help" id="pxr_notaAutomatico"></span>
+        <span class="campo-ajuda" id="pxr_notaAutomatico_wrap" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip" id="pxr_notaAutomatico"></span></span>
       </div>
     </div>
     <div class="modal-actions">
@@ -179,6 +179,12 @@ function _pxrAtualizarNotaAutomatico(){
   const { mes, ano } = window._filtroPlanejado;
   const categoriaEl = document.getElementById('pxr_categoria');
   const nota = document.getElementById('pxr_notaAutomatico');
+  // Parte 45.1 — desde que o texto de ajuda virou um ícone "?" (ver
+  // css/styles.css, .campo-ajuda), este aviso específico (só existe quando
+  // já tem valor previsto de Custo Fixo/cartão pra categoria escolhida)
+  // precisa também esconder o próprio ícone quando não há nada a avisar —
+  // senão sobraria um "?" sem nenhum texto dentro, ao passar o mouse.
+  const wrap = document.getElementById('pxr_notaAutomatico_wrap');
   if(!categoriaEl || !nota) return;
   const categoriaId = categoriaEl.value;
   const previstoCartao = Calc.parcelasCartaoNoMes(state.comprasCartao, mes, ano)
@@ -191,6 +197,7 @@ function _pxrAtualizarNotaAutomatico(){
   nota.textContent = partes.length
     ? `Este valor é somado automaticamente a ${partes.join(' + ')} já vinculado(s) a esta categoria — deixe em 0 se o planejado dela já vem só disso.`
     : '';
+  if(wrap) wrap.style.display = partes.length ? '' : 'none';
 }
 function salvarPlanejado(){
   const categoriaId = document.getElementById('pxr_categoria').value;

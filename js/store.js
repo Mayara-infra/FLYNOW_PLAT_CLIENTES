@@ -937,7 +937,11 @@ const Store = {
       // Etapa 7.3 — preço de compra (só usado quando tipoProduto=revenda).
       precoCompra: dados.precoCompra ?? null,
       margemDesejadaPct: dados.margemDesejadaPct ?? 30,
-      volumeVendidoMensal: null,
+      // Parte 45.3 — antes só existia em updateFicha (só dava pra
+      // preencher reabrindo pelo lápis depois de criar); agora o
+      // formulário de criação também manda esse campo, então addFicha
+      // precisa aceitá-lo desde o início (updateFicha já aceitava).
+      volumeVendidoMensal: dados.volumeVendidoMensal ?? null,
       // Ajuste de metodologia — ver sql/020.
       custoFixoRateado: dados.custoFixoRateado ?? null,
       posicionamentoPct: dados.posicionamentoPct ?? 0,
@@ -969,6 +973,7 @@ const Store = {
     _persistir(_sb().from('fichas_tecnicas').insert({
       id, company_id: this._companyId, nome: ficha.nome, categoria: ficha.categoria,
       unidade_venda: ficha.unidadeVenda, margem_desejada_pct: ficha.margemDesejadaPct,
+      volume_vendido_mensal: ficha.volumeVendidoMensal,
       embalagem: 0, frete: 0, taxas_extra: 0, outros_custos: 0, taxa_extra_tipo: 'rs', aviso_custo_alterado: false,
       codigo: ficha.codigo, fornecedor: ficha.fornecedor,
       estoque_qtd: ficha.estoqueQtd, estoque_repor_em: ficha.estoqueReporEm,

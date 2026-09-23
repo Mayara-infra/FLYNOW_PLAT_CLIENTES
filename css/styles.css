@@ -132,10 +132,46 @@ table{border-collapse:collapse;width:100%;}
   background:#fff;transition:.15s;width:100%;
 }
 .field input:focus,.field select:focus,.field textarea:focus{outline:none;border-color:var(--acento-500);box-shadow:0 0 0 3px var(--acento-100);}
-.field .help{font-size:11.5px;color:var(--texto-suave);}
 .field .error-msg{font-size:11.5px;color:var(--erro);display:none;}
 .field.has-error input,.field.has-error select{border-color:var(--erro);}
 .field.has-error .error-msg{display:block;}
+/* ---------------- AJUDA DE CAMPO (ícone "?" com dica ao passar o mouse) ----------------
+   Parte 45.1, pedido da usuária: "quero tirar esses textos de todo o
+   sistema, deixa ele em forma de icone de interrogação para passar o
+   mouse e aparecer a ajuda" — os textos explicativos que ficavam sempre
+   visíveis embaixo dos campos (classe antiga ".field .help", mais densa
+   na tela de Produtos, que foi o exemplo dado por ela) viraram este
+   componente: um ícone "?" pequeno, discreto, que só mostra o texto numa
+   bolha ao passar o mouse, focar (Tab) ou tocar — funciona por teclado e
+   celular, não só com mouse. O texto em si não mudou, só a forma de
+   mostrar. Usado tanto em campos de formulário quanto em qualquer outro
+   lugar que precise da mesma explicação sob demanda. */
+.campo-ajuda{position:relative;display:inline-flex;align-items:center;}
+.campo-ajuda-icone{
+  display:inline-flex;align-items:center;justify-content:center;
+  width:16px;height:16px;border-radius:50%;flex:none;
+  background:var(--acento-100);color:var(--acento-600);
+  font-size:11px;font-weight:700;line-height:1;cursor:help;
+  border:1px solid var(--acento-500);user-select:none;
+}
+.campo-ajuda-icone:hover,.campo-ajuda:focus-within .campo-ajuda-icone{background:var(--acento-500);color:#fff;}
+.campo-ajuda-texto{
+  display:none;position:absolute;left:0;bottom:calc(100% + 8px);
+  background:var(--azul-900);color:#fff;font-size:12px;font-weight:400;line-height:1.45;
+  border-radius:8px;padding:9px 12px;width:250px;max-width:min(250px,80vw);
+  box-shadow:var(--sombra);z-index:60;text-align:left;
+}
+.campo-ajuda-texto a{color:#fff;text-decoration:underline;}
+.campo-ajuda-texto::after{
+  content:'';position:absolute;top:100%;left:7px;
+  border:6px solid transparent;border-top-color:var(--azul-900);
+}
+.campo-ajuda:hover .campo-ajuda-texto,
+.campo-ajuda:focus-within .campo-ajuda-texto{display:block;}
+@media(max-width:640px){
+  .campo-ajuda-texto{width:220px;}
+}
+
 .prefix-wrap{position:relative;}
 .prefix-wrap input{padding-left:34px;}
 .prefix-wrap .prefix{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--texto-fraco);font-size:13.5px;pointer-events:none;}
@@ -293,10 +329,13 @@ hr.divider{border-top:1px solid var(--borda);}
 .catalogo-subsecao-titulo{font-size:13px;font-weight:700;color:var(--azul-900);margin-bottom:4px;display:flex;align-items:center;gap:6px;}
 .catalogo-subsecao-desc{font-size:11.5px;color:var(--texto-fraco);margin:0 0 10px;}
 .tamanho-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(68px,1fr));gap:8px;}
-.tamanho-chip{background:var(--bg);border:1.5px solid var(--borda);border-radius:9px;padding:6px 7px;text-align:center;}
+.tamanho-chip{position:relative;background:var(--bg);border:1.5px solid var(--borda);border-radius:9px;padding:6px 7px;text-align:center;}
 .tamanho-chip.sem-estoque{border-color:#F2DCA8;background:var(--alerta-bg);}
-.tamanho-chip .tam-num{display:block;font-size:10.5px;font-weight:700;color:var(--texto-suave);margin-bottom:4px;}
+.tamanho-chip .tam-num{display:block;font-size:10.5px;font-weight:700;color:var(--texto-suave);margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .tamanho-chip input{width:100%;border:1px solid var(--borda);border-radius:6px;padding:4px 2px;text-align:center;font-size:13px;}
+/* Botão de remover uma linha da grade (Fase 4, parte 39 — tamanhos flexíveis), mesmo padrão visual do botão de remover foto (.foto-btn). */
+.tamanho-chip-remover{position:absolute;top:-7px;right:-7px;background:#fff;border-radius:50%;width:18px;height:18px;display:flex;align-items:center;justify-content:center;font-size:10px;border:1px solid var(--borda);cursor:pointer;box-shadow:var(--sombra-sm);padding:0;color:var(--texto-fraco);line-height:1;}
+.tamanho-chip-remover:hover{color:var(--erro);border-color:var(--erro);}
 .fotos-grid{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;}
 .foto-thumb{position:relative;width:86px;height:86px;flex:none;}
 .foto-thumb img{width:86px;height:86px;object-fit:cover;border-radius:8px;border:2px solid transparent;display:block;}

@@ -1,8 +1,16 @@
 /* =====================================================================
    Smoke test das telas novas da Etapa 3 (Clientes, Vendas) num navegador
-   real — inclui uma interação de verdade com o formulário de "Nova
-   venda" (o código mais frágil desta etapa: linhas de item dinâmicas
-   dentro do modal), não só leitura de estado injetado.
+   real — inclui uma interação de verdade com o formulário de registrar
+   uma venda, não só leitura de estado injetado.
+
+   ATUALIZAÇÃO (Parte 45.2): o formulário original desta etapa
+   (abrirFormVenda/salvarVenda/_venda_addLinha, "Nova venda" com várias
+   linhas de item) foi removido do código nesta parte — era código morto
+   havia tempos, sem nenhum botão/link chamando-o desde o Ajuste pós-7.2,
+   que criou o formulário único "Nova entrada" (abrirFormLancamento/
+   salvarLancamento, em js/render-vendas.js) — é esse formulário atual
+   que este teste passou a exercitar, mantendo a mesma cobertura de fundo
+   (registrar como fiado, depois confirmar recebimento).
    ===================================================================== */
 const { chromium } = require('playwright');
 const path = require('path');
@@ -85,27 +93,24 @@ const path = require('path');
   check('Tela Vendas mostra o ticket médio', vendasTexto.toUpperCase().includes('TICKET MÉDIO'));
   check('Tela Vendas mostra "Produtos mais vendidos"', vendasTexto.includes('Produtos mais vendidos'));
 
-  // Interação real: abrir "Nova venda", trocar quantidade/preço na linha, adicionar uma 2ª linha, salvar.
-  await page.evaluate(() => { abrirFormVenda(); });
+  // Interação real: abrir "Nova entrada", escolher o produto de teste,
+  // conferir que o valor é calculado automaticamente, e salvar como fiado.
+  await page.evaluate(() => { abrirFormLancamento(); });
   await page.waitForTimeout(150);
-  check('Modal de nova venda abriu com 1 linha de item', await page.evaluate(() => window._vendaItens.length === 1));
-
-  await page.fill('#vendaItensContainer input[type="number"]', '2'); // quantidade da 1ª linha
-  await page.waitForTimeout(80);
-  check('Alterar quantidade atualiza o array em memória', await page.evaluate(() => window._vendaItens[0].quantidade === 2));
-
-  await page.evaluate(() => { _venda_addLinha(); });
+  await page.selectOption('#lc_item', 'ficha-1');
   await page.waitForTimeout(100);
-  check('Adicionar item cria uma 2ª linha', await page.evaluate(() => window._vendaItens.length === 2));
+  check('Escolher um produto mostra o campo de quantidade', await page.evaluate(() => document.getElementById('lc_qtdWrap').style.display !== 'none'));
 
-  const totalAntesDoSalvar = await page.locator('#vendaTotalDisplay').innerText();
-  check('Total da venda é exibido (não vazio)', totalAntesDoSalvar && totalAntesDoSalvar.includes('R$'));
+  await page.fill('#lc_quantidade', '2');
+  await page.waitForTimeout(80);
+  const valorSugerido = await page.evaluate(() => document.getElementById('lc_valor').value);
+  check('Valor é calculado automaticamente (2 x R$ 8,00 = 16,00)', parseFloat(valorSugerido) === 16);
 
   const vendasAntes = await page.evaluate(() => Store.get().vendas.length);
-  await page.evaluate(() => { document.getElementById('ven_status').value = 'fiado'; salvarVenda(); });
+  await page.evaluate(() => { document.getElementById('lc_status').value = 'fiado'; salvarLancamento(); });
   await page.waitForTimeout(150);
   const vendasDepois = await page.evaluate(() => Store.get().vendas.length);
-  check('salvarVenda() registra uma nova venda no Store', vendasDepois === vendasAntes + 1);
+  check('salvarLancamento() registra uma nova venda no Store', vendasDepois === vendasAntes + 1);
   check('venda registrada como fiado não gera Entrada', await page.evaluate(() => {
     const v = Store.get().vendas[0];
     return v.status==='fiado' && !Store.get().entradas.some(e=>e.vendaId===v.id);

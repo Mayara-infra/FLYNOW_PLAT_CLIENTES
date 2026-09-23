@@ -175,7 +175,7 @@ function renderCatalogoProduto(root, id){
           `}
           <div class="field" style="max-width:320px;margin:0;">
             <input type="file" id="fi_uploadFoto_${ficha.id}" accept="image/*" onchange="subirFotoProdutoCatalogo('${ficha.id}')">
-            <span class="help">JPG ou PNG. Requer o bucket "produtos-fotos" configurado no Supabase (ver sql/025).</span>
+            <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">JPG ou PNG. Requer o bucket "produtos-fotos" configurado no Supabase (ver sql/025).</span></span>
           </div>
         </div>
 

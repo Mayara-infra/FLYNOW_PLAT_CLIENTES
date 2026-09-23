@@ -641,7 +641,7 @@ function abrirEditarMetaMes(mes, ano, valorSugerido){
       <div class="field">
         <label>Meta de faturamento do mês</label>
         <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="dm_valor" value="${valorInicial}" placeholder="Ex: 6000"></div>
-        <span class="help">Você decide esse valor — mesmo quando o campo já aparece preenchido com uma sugestão da Análise FLYNOW, nada é salvo até você clicar em Salvar.</span>
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Você decide esse valor — mesmo quando o campo já aparece preenchido com uma sugestão da Análise FLYNOW, nada é salvo até você clicar em Salvar.</span></span>
       </div>
     </div>
     <div class="modal-actions">
@@ -670,7 +670,7 @@ function abrirEditarReserva(){
       <div class="field">
         <label>Quanto você quer separar do saldo deste mês</label>
         <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="dr_valor" value="${atual?atual.valor:''}" placeholder="Ex: 300"></div>
-        <span class="help">Sempre uma decisão sua — o sistema apenas desconta esse valor do Lucro/Saldo restante do mês, nunca calcula ou sugere quanto reservar.</span>
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Sempre uma decisão sua — o sistema apenas desconta esse valor do Lucro/Saldo restante do mês, nunca calcula ou sugere quanto reservar.</span></span>
       </div>
     </div>
     <div class="modal-actions">

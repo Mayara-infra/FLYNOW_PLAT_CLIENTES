@@ -135,7 +135,7 @@ function abrirFormCustoFixo(id){
           ${categoriasSaida.map(c=>`<option value="${c.id}" ${categoriaIdAtual===c.id?'selected':''}>${escapeHtml(c.nome)}</option>`).join('')}
           <option value="__nova__" ${!categoriaIdAtual?'selected':''}>+ Nova categoria de saída...</option>
         </select>
-        <span class="help">Mesma lista de categorias de saída de Planejado x Realizado — o valor mensal deste custo fixo passa a somar automaticamente no planejado dela, sem digitar de novo lá.</span>
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Mesma lista de categorias de saída de Planejado x Realizado — o valor mensal deste custo fixo passa a somar automaticamente no planejado dela, sem digitar de novo lá.</span></span>
       </div>
       <div class="field" id="cf_novaCategoriaWrap" style="${categoriaIdAtual?'display:none;':''}">
         <label>Nome da nova categoria de saída</label>
@@ -151,7 +151,7 @@ function abrirFormCustoFixo(id){
       <div class="field">
         <label>Dia do vencimento <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
         <input type="number" min="1" max="31" step="1" id="cf_diaVencimento" value="${diaVencimentoAtual!=null?diaVencimentoAtual:''}" placeholder="Ex: 10">
-        <span class="help">O dia do mês em que este custo fixo normalmente vence (1 a 31) — todo mês. Você recebe um lembrete quando faltar 7 dias ou menos para o próximo vencimento (em Análise Gerencial e no Dashboard). O sistema calcula sozinho a próxima data a cada mês; não precisa mais atualizar nada depois de pagar.</span>
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">O dia do mês em que este custo fixo normalmente vence (1 a 31) — todo mês. Você recebe um lembrete quando faltar 7 dias ou menos para o próximo vencimento (em Análise Gerencial e no Dashboard). O sistema calcula sozinho a próxima data a cada mês; não precisa mais atualizar nada depois de pagar.</span></span>
         <span class="error-msg">Informe um dia válido, de 1 a 31.</span>
       </div>
     </div>

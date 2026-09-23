@@ -213,7 +213,7 @@ function abrirFormMovimento(){
       <div class="field" id="mv_dataVencimentoWrap" style="display:none;">
         <label>Data de vencimento <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
         <input type="date" id="mv_dataVencimento">
-        <span class="help">Atualiza o vencimento cadastrado no produto/insumo. Sem controle de lote: se já havia uma validade cadastrada, esta sobrepõe.</span>
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Atualiza o vencimento cadastrado no produto/insumo. Sem controle de lote: se já havia uma validade cadastrada, esta sobrepõe.</span></span>
       </div>
       <div class="field" id="mv_lojaWrap"><label>Loja</label><select id="mv_loja"><option value="">Não informado</option>${state.lojas.map(l=>`<option value="${l.id}">${escapeHtml(l.nome)}</option>`).join('')}</select></div>
       <div class="field" id="mv_lojaDestinoWrap" style="display:none;"><label>Loja de destino</label><select id="mv_lojaDestino"><option value="">Não informado</option>${state.lojas.map(l=>`<option value="${l.id}">${escapeHtml(l.nome)}</option>`).join('')}</select></div>

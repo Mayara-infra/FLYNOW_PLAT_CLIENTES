@@ -12,11 +12,22 @@
    toda venda paga é uma entrada. A tela de Entradas (js/render-entradas.js)
    agora mostra tudo (lançamentos, KPIs de venda, produtos mais vendidos,
    fiado pendente) numa única tela. Este arquivo continua existindo porque
-   TODA a lógica de registrar uma venda com itens (produtos/serviços,
-   desconto de estoque, ticket médio, ranking de produtos) mora aqui — a
-   tela de Entradas só chama essas funções (abrirFormVenda, salvarVenda,
-   confirmarRecebimentoVenda, excluirVenda, renderProdutosMaisVendidosHtml).
-   Nada da lógica de dados mudou, só a apresentação virou uma tela só.
+   parte da lógica de registrar uma venda mora aqui — a tela de Entradas
+   chama abrirFormLancamento, confirmarRecebimentoVenda e
+   renderProdutosMaisVendidosHtml (a lógica de "Nova entrada"/"Nova venda"
+   única, mais abaixo neste arquivo).
+
+   LIMPEZA (Parte 45.2, pedido da usuária — "achando algumas funções
+   redundantes e confusa"): este arquivo tinha uma segunda implementação
+   inteira de "Nova venda", com carrinho de vários itens numa lista
+   (abrirFormVenda/salvarVenda/excluirVenda/mudarFiltroVendas e a família
+   _venda_*), de antes do Ajuste pós-7.2 ter criado o formulário único de
+   "Nova entrada" (abrirFormLancamento, mais abaixo). Essa implementação
+   antiga nunca foi removida quando o botão que a abria saiu do menu — ela
+   ficou no código sem nenhum botão/link chamando-a (confirmado por busca
+   em todo o js/: nenhuma delas aparece fora deste próprio arquivo), então
+   foi removida agora. A única função que esse bloco antigo usava e que
+   também é usada pelo formulário atual (_precoSugeridoOuAtual) foi mantida.
    ===================================================================== */
 
 function renderProdutosMaisVendidosHtml(vendas, fichas, servicos){
@@ -41,70 +52,6 @@ function renderProdutosMaisVendidosHtml(vendas, fichas, servicos){
   `;
 }
 
-function mudarFiltroVendas(){
-  const mes = parseInt(document.getElementById('ven_filtroMes').value, 10);
-  const ano = parseInt(document.getElementById('ven_filtroAno').value, 10) || new Date().getFullYear();
-  window._filtroVendas = { mes, ano };
-  App.rerender();
-}
-
-/* ---------------------------- FORMULÁRIO DE NOVA VENDA ---------------------------- */
-function abrirFormVenda(){
-  const state = Store.get();
-  if(state.fichas.length===0 && state.servicos.length===0){
-    Modal.openCustom(`
-      <button class="modal-close" onclick="Modal.closeCustom()">×</button>
-      <h3>Nenhum produto ou serviço cadastrado</h3>
-      <p class="small-muted">Cadastre pelo menos uma ficha técnica (produto) ou um serviço antes de registrar uma venda.</p>
-      <div class="modal-actions">
-        <button class="btn btn-secondary" onclick="Modal.closeCustom();App.navigate('servicos');">Ir para Serviços</button>
-        <button class="btn btn-primary" onclick="Modal.closeCustom();App.navigate('fichas');">Ir para Fichas Técnicas</button>
-      </div>
-    `);
-    return;
-  }
-  window._vendaItens = [_venda_linhaPadrao()];
-  const html = `
-    <button class="modal-close" onclick="Modal.closeCustom()">×</button>
-    <h3>Nova venda</h3>
-    <div class="form-grid">
-      <div class="field"><label>Data <span class="req">*</span></label><input type="date" id="ven_data" value="${new Date().toISOString().substring(0,10)}"></div>
-      <div class="field">
-        <label>Cliente <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
-        <select id="ven_cliente">
-          <option value="">Sem cliente identificado</option>
-          ${state.clientes.map(c=>`<option value="${c.id}">${escapeHtml(c.nome)}</option>`).join('')}
-        </select>
-      </div>
-      <div class="field">
-        <label>Forma de pagamento</label>
-        <select id="ven_formaPagamento">
-          <option value="">Não informado</option>
-          ${FORMAS_PAGAMENTO.map(f=>`<option value="${f}">${f}</option>`).join('')}
-        </select>
-      </div>
-      <div class="field">
-        <label>Status</label>
-        <select id="ven_status">
-          <option value="pago">Pago (gera entrada financeira automaticamente)</option>
-          <option value="fiado">Fiado / a receber (não gera entrada ainda)</option>
-        </select>
-      </div>
-    </div>
-
-    <div class="card-header" style="margin-top:14px;"><h2 style="font-size:15px;">Produtos vendidos</h2><div class="actions"><button class="btn btn-secondary btn-sm" onclick="_venda_addLinha()">+ Adicionar item</button></div></div>
-    <div id="vendaItensContainer"></div>
-    <div class="kpi-tile highlight" style="max-width:260px;margin-top:10px;"><div class="lbl">Total da venda</div><div class="val" id="vendaTotalDisplay">${fmtBRL(0)}</div></div>
-
-    <div class="modal-actions">
-      <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
-      <button class="btn btn-primary" onclick="salvarVenda()">Registrar venda</button>
-    </div>
-  `;
-  Modal.openCustom(html);
-  _venda_rerenderRows();
-}
-
 function _precoSugeridoOuAtual(ficha){
   // Preferir sempre o preço de venda ATUAL cadastrado no produto — é o preço
   // que a empresa realmente cobra do cliente na ponta. O preço calculado
@@ -123,175 +70,11 @@ function _precoSugeridoOuAtual(ficha){
   return r.erro ? 0 : Calc.arredonda(r.preco);
 }
 
-/** Monta uma linha de item padrão: prefere produto se houver, senão serviço. */
-function _venda_linhaPadrao(){
-  const state = Store.get();
-  if(state.fichas.length>0){
-    return { tipo:'produto', fichaId: state.fichas[0].id, servicoId: null, quantidade: 1, precoUnitario: _precoSugeridoOuAtual(state.fichas[0]), tamanho: null };
-  }
-  return { tipo:'servico', fichaId: null, servicoId: state.servicos[0].id, quantidade: 1, precoUnitario: state.servicos[0].valor, tamanho: null };
-}
-
-function _venda_addLinha(){
-  window._vendaItens.push(_venda_linhaPadrao());
-  _venda_rerenderRows();
-}
-function _venda_removerLinha(idx){
-  window._vendaItens.splice(idx, 1);
-  _venda_rerenderRows();
-}
-function _venda_setCampo(idx, campo, valor){
-  const linha = window._vendaItens[idx];
-  if(!linha) return;
-  if(campo==='quantidade' || campo==='precoUnitario'){
-    linha[campo] = parseFloat(valor) || 0;
-  }else if(campo==='tamanho'){
-    linha.tamanho = valor==='' ? null : Number(valor);
-    _venda_rerenderRows();
-    return;
-  }else{
-    linha[campo] = valor;
-  }
-  _venda_atualizarTotal();
-}
-/** Troca o TIPO do item (produto/serviço) — reseta para o primeiro item disponível daquele tipo. */
-function _venda_mudarTipo(idx, tipo){
-  const state = Store.get();
-  const linha = window._vendaItens[idx];
-  if(!linha) return;
-  linha.tipo = tipo;
-  linha.tamanho = null;
-  if(tipo==='servico'){
-    const s = state.servicos[0];
-    linha.fichaId = null; linha.servicoId = s ? s.id : null; linha.precoUnitario = s ? s.valor : 0;
-  }else{
-    const f = state.fichas[0];
-    linha.servicoId = null; linha.fichaId = f ? f.id : null; linha.precoUnitario = f ? _precoSugeridoOuAtual(f) : 0;
-  }
-  _venda_rerenderRows();
-}
-/** Troca o produto OU serviço selecionado na linha (conforme o tipo atual). */
-function _venda_mudarItem(idx, id){
-  const state = Store.get();
-  const linha = window._vendaItens[idx];
-  if(!linha) return;
-  if(linha.tipo==='servico'){
-    const s = state.servicos.find(x=>x.id===id);
-    linha.servicoId = id;
-    linha.precoUnitario = s ? s.valor : 0;
-  }else{
-    const f = state.fichas.find(x=>x.id===id);
-    linha.fichaId = id;
-    linha.precoUnitario = f ? _precoSugeridoOuAtual(f) : 0;
-    // Catálogo Online — Etapa B: trocar de produto reseta
-    // o tamanho escolhido (os tamanhos disponíveis mudam de um produto pro
-    // outro; nunca reaproveita um tamanho do produto anterior).
-    linha.tamanho = null;
-  }
-  _venda_rerenderRows();
-}
-function _venda_atualizarTotal(){
-  const total = window._vendaItens.reduce((s,it)=>s + ((Number(it.quantidade)||0) * (Number(it.precoUnitario)||0)), 0);
-  const el = document.getElementById('vendaTotalDisplay');
-  if(el) el.textContent = fmtBRL(total);
-}
-function _venda_rerenderRows(){
-  const state = Store.get();
-  const container = document.getElementById('vendaItensContainer');
-  if(!container) return;
-  container.innerHTML = window._vendaItens.map((it, idx)=>{
-    const temAmbos = state.fichas.length>0 && state.servicos.length>0;
-    const fichaSelecionada = it.tipo==='produto' ? state.fichas.find(f=>f.id===it.fichaId) : null;
-    let avisoEstoque = '';
-    let seletorTamanho = '';
-    if(fichaSelecionada && fichaSelecionada.temVariacao){
-      // Catálogo Online — Etapa B: exige escolher o
-      // tamanho vendido; o aviso de estoque passa a ser sobre esse tamanho.
-      seletorTamanho = `
-        <select onchange="_venda_setCampo(${idx},'tamanho',this.value)" style="grid-column:1/-1;max-width:220px;">
-          <option value="">Escolha o tamanho... *</option>
-          ${(fichaSelecionada.variacoes||[]).slice().sort((a,b)=>a.tamanho-b.tamanho).map(v=>
-            `<option value="${v.tamanho}" ${it.tamanho===v.tamanho?'selected':''}>Tam. ${v.tamanho} — ${v.estoqueQtd>0?`estoque: ${fmtNum(v.estoqueQtd, v.estoqueQtd%1?2:0)}`:'esgotado'}</option>`
-          ).join('')}
-        </select>`;
-      if(it.tamanho!=null){
-        const variacao = (fichaSelecionada.variacoes||[]).find(v=>v.tamanho===it.tamanho);
-        if(variacao){
-          const restante = variacao.estoqueQtd - (Number(it.quantidade)||0);
-          const semEstoque = restante<0;
-          avisoEstoque = `<div class="small-muted" style="grid-column:1/-1;${semEstoque?'color:var(--alerta,#b45309);':''}">Estoque do tamanho ${it.tamanho} atual: ${fmtNum(variacao.estoqueQtd, variacao.estoqueQtd%1?2:0)} · após esta venda: ${fmtNum(restante, restante%1?2:0)}${semEstoque?' — vai ficar negativo':''}</div>`;
-        }
-      }
-    }else if(fichaSelecionada && fichaSelecionada.estoqueQtd!=null){
-      const restante = fichaSelecionada.estoqueQtd - (Number(it.quantidade)||0);
-      const minimo = fichaSelecionada.estoqueMinimo ?? fichaSelecionada.estoqueReporEm;
-      const baixo = minimo!=null && restante<=minimo;
-      avisoEstoque = `<div class="small-muted" style="grid-column:1/-1;${baixo?'color:var(--alerta,#b45309);':''}">Estoque atual: ${fmtNum(fichaSelecionada.estoqueQtd, fichaSelecionada.estoqueQtd%1?2:0)} · após esta venda: ${fmtNum(restante, restante%1?2:0)}${baixo?' — vai ficar no mínimo ou abaixo':''}</div>`;
-    }
-    return `
-    <div class="item-row" style="grid-template-columns:${temAmbos?'0.8fr ':''}2fr 1fr 1fr auto;flex-wrap:wrap;">
-      ${temAmbos ? `
-      <select onchange="_venda_mudarTipo(${idx}, this.value)">
-        <option value="produto" ${it.tipo==='produto'?'selected':''}>Produto</option>
-        <option value="servico" ${it.tipo==='servico'?'selected':''}>Serviço</option>
-      </select>` : ''}
-      <div>
-        <input type="text" class="busca-mini" placeholder="Buscar..." oninput="filtrarSelectPorTexto(this,'vendaSelectItem_${idx}')" style="width:100%;margin-bottom:4px;font-size:12.5px;padding:4px 8px;">
-        <select id="vendaSelectItem_${idx}" onchange="_venda_mudarItem(${idx}, this.value)">
-          ${it.tipo==='servico'
-            ? state.servicos.map(s=>`<option value="${s.id}" data-busca="${escapeHtml(s.nome.toLowerCase())}" ${it.servicoId===s.id?'selected':''}>${escapeHtml(s.nome)} 🛠️</option>`).join('')
-            : state.fichas.map(f=>`<option value="${f.id}" data-busca="${escapeHtml(f.nome.toLowerCase())}" ${it.fichaId===f.id?'selected':''}>${escapeHtml(f.nome)}</option>`).join('')
-          }
-        </select>
-      </div>
-      <input type="number" min="0.01" step="0.01" value="${it.quantidade}" oninput="_venda_setCampo(${idx},'quantidade',this.value)" placeholder="Qtd">
-      <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" value="${it.precoUnitario}" oninput="_venda_setCampo(${idx},'precoUnitario',this.value)"></div>
-      <button class="btn-icon" onclick="_venda_removerLinha(${idx})" ${window._vendaItens.length<=1?'disabled':''}>🗑️</button>
-      ${seletorTamanho}
-      ${avisoEstoque}
-    </div>
-  `;}).join('');
-  _venda_atualizarTotal();
-}
-
-function salvarVenda(){
-  const state = Store.get();
-  const data = document.getElementById('ven_data').value;
-  if(!data){ showToast('Informe a data da venda.', 'erro'); return; }
-  const itensValidos = window._vendaItens.filter(it=>(it.fichaId || it.servicoId) && it.quantidade>0 && it.precoUnitario>=0);
-  if(itensValidos.length===0){ showToast('Adicione pelo menos um item válido (quantidade maior que zero).', 'erro'); return; }
-  // Catálogo Online — Etapa B: todo item de produto com
-  // variação de tamanho precisa ter um tamanho escolhido antes de salvar.
-  const faltaTamanho = itensValidos.some(it=>{
-    if(it.tipo!=='produto' || !it.fichaId) return false;
-    const ficha = state.fichas.find(f=>f.id===it.fichaId);
-    return ficha && ficha.temVariacao && it.tamanho==null;
-  });
-  if(faltaTamanho){ showToast('Escolha o tamanho vendido em todos os produtos com variação de tamanho.', 'erro'); return; }
-  const dados = {
-    data,
-    clienteId: document.getElementById('ven_cliente').value || null,
-    formaPagamento: document.getElementById('ven_formaPagamento').value,
-    status: document.getElementById('ven_status').value,
-    itens: itensValidos
-  };
-  Store.addVenda(dados);
-  Modal.closeCustom();
-  App.rerender();
-  showToast(dados.status==='pago' ? 'Venda registrada e entrada gerada automaticamente.' : 'Venda registrada como fiado (a receber).');
-}
-
 function confirmarRecebimentoVenda(id){
   if(!confirmar('Confirmar recebimento desta venda? Isso vai gerar a entrada financeira correspondente com a data de hoje.')) return;
   Store.marcarVendaRecebida(id);
   App.rerender();
   showToast('Recebimento confirmado.');
-}
-
-function excluirVenda(id){
-  if(!confirmar('Excluir esta venda? A entrada financeira gerada por ela (se houver) não é apagada automaticamente — você pode removê-la separadamente em Entradas, se quiser.')) return;
-  Store.removeVenda(id);
-  App.rerender();
 }
 
 /* =====================================================================
@@ -316,9 +99,10 @@ function excluirVenda(id){
    deve estar refletido no campo Valor (que é sempre o valor final) —
    fica guardado à parte só para lembrar depois que houve desconto.
 
-   As funções abrirFormVenda/salvarVenda (multi-item) continuam
-   existindo por trás — não são mais alcançadas por nenhum botão do
-   menu, mas Store.addVenda (que ambas usam) é o mesmo motor.
+   A antiga implementação "Nova venda" com carrinho de vários itens
+   (abrirFormVenda/salvarVenda) que existia por trás disso foi removida na
+   Parte 45.2 — não era mais alcançada por nenhum botão do menu. O motor
+   continua o mesmo: Store.addVenda, chamado por salvarLancamento abaixo.
    ===================================================================== */
 /**
  * Monta as <option> do seletor "O que foi vendido" para o tipo escolhido
@@ -429,8 +213,8 @@ function _lanc_atualizarSemana(){
  */
 function _lanc_htmlOpcoesTamanho(ficha){
   return `<option value="">Escolha o tamanho...</option>` +
-    (ficha.variacoes||[]).slice().sort((a,b)=>a.tamanho-b.tamanho).map(v=>
-      `<option value="${v.tamanho}">Tam. ${v.tamanho} — ${v.estoqueQtd>0?`estoque: ${fmtNum(v.estoqueQtd, v.estoqueQtd%1?2:0)}`:'esgotado'}</option>`
+    (ficha.variacoes||[]).slice().sort((a,b)=>(a.ordem||0)-(b.ordem||0)).map(v=>
+      `<option value="${escapeHtml(v.tamanho)}">Tam. ${escapeHtml(v.tamanho)} — ${v.estoqueQtd>0?`estoque: ${fmtNum(v.estoqueQtd, v.estoqueQtd%1?2:0)}`:'esgotado'}</option>`
     ).join('');
 }
 /** Mostra/esconde os campos que só fazem sentido quando um produto/serviço foi escolhido (quantidade, status fiado, tamanho) e recalcula o valor sugerido. */
@@ -514,12 +298,13 @@ function _lanc_recalcularValor(){
       // TAMANHO escolhido, não sobre o "estoque atual" genérico da ficha
       // (que é só a soma de todos os tamanhos).
       const tamanhoSel = document.getElementById('lc_tamanho');
-      const tamanho = tamanhoSel && tamanhoSel.value ? Number(tamanhoSel.value) : null;
+      // Texto livre desde a Fase 4/parte 39 (sql/031) — nunca mais Number().
+      const tamanho = tamanhoSel && tamanhoSel.value ? tamanhoSel.value : null;
       const variacao = tamanho!=null ? (ficha.variacoes||[]).find(v=>v.tamanho===tamanho) : null;
       if(variacao){
         const restante = variacao.estoqueQtd - qtd;
         const semEstoque = restante<0;
-        avisoEl.innerHTML = `<div class="small-muted" style="margin-top:4px;${semEstoque?'color:var(--alerta,#b45309);':''}">Estoque do tamanho ${tamanho} atual: ${fmtNum(variacao.estoqueQtd, variacao.estoqueQtd%1?2:0)} · após esta venda: ${fmtNum(restante, restante%1?2:0)}${semEstoque?' — vai ficar negativo (sem estoque desse tamanho)':''}</div>`;
+        avisoEl.innerHTML = `<div class="small-muted" style="margin-top:4px;${semEstoque?'color:var(--alerta,#b45309);':''}">Estoque do tamanho ${escapeHtml(tamanho)} atual: ${fmtNum(variacao.estoqueQtd, variacao.estoqueQtd%1?2:0)} · após esta venda: ${fmtNum(restante, restante%1?2:0)}${semEstoque?' — vai ficar negativo (sem estoque desse tamanho)':''}</div>`;
       }else{
         avisoEl.innerHTML = '';
       }
@@ -570,7 +355,8 @@ function salvarLancamento(){
     if(ficha && ficha.temVariacao){
       const tamanhoVal = document.getElementById('lc_tamanho').value;
       if(!tamanhoVal){ showToast('Escolha o tamanho vendido.', 'erro'); return; }
-      tamanho = Number(tamanhoVal);
+      // Texto livre desde a Fase 4/parte 39 (sql/031) — nunca mais Number().
+      tamanho = tamanhoVal;
       const variacao = (ficha.variacoes||[]).find(v=>v.tamanho===tamanho);
       if(variacao && (variacao.estoqueQtd - quantidade) < 0) avisoEstoqueTamanho = true;
     }

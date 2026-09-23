@@ -141,7 +141,11 @@ const path = require('path');
   /* ============ (4) Margem em Precificação é sobre o custo ============ */
   await page.evaluate(() => { location.hash = '#/precificacao/ficha-espetinho'; });
   await page.waitForTimeout(200);
-  const textoPrecificacao = await page.locator('#viewRoot').innerText();
+  // Parte 45.1: o texto de ajuda do campo virou um ícone "?" com tooltip
+  // (só visível ao passar o mouse/focar) — usamos textContent (que enxerga
+  // texto escondido por CSS) em vez de innerText (só o que está visível),
+  // pra continuar checando o CONTEÚDO sem precisar simular hover aqui.
+  const textoPrecificacao = await page.evaluate(() => document.getElementById('viewRoot').textContent);
   // custo variável = 1(embalagem)+2(outros) = 3, margem 50% => preço = 3*1.5 = 4,50
   check('Preço sugerido usa a nova fórmula (custo 3,00 x 1,5 = 4,50)', /4,50/.test(textoPrecificacao));
   check('Ajuda do campo de margem menciona "custo estimado"', /custo estimado/i.test(textoPrecificacao));

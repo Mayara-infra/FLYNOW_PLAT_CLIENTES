@@ -14,7 +14,7 @@ function renderConfig(root){
         <div class="field">
           <label>Faturamento médio mensal <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
           <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="cfg_faturamento" value="${state.meta.faturamentoMedioMensal??''}" placeholder="0,00" onchange="Store.updateMeta({faturamentoMedioMensal: this.value===''?null:parseFloat(this.value)});showToast('Salvo.');App.atualizarBadges();"></div>
-          <span class="help">Usado apenas no card do Dashboard, como referência.</span>
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Usado apenas no card do Dashboard, como referência.</span></span>
         </div>
         <div class="field">
           <label>Segmento do negócio <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
@@ -22,12 +22,12 @@ function renderConfig(root){
             <option value="">Não informado</option>
             ${SEGMENTOS_NEGOCIO.map(s=>`<option value="${s.id}" ${state.meta.segmentoNegocio===s.id?'selected':''}>${escapeHtml(s.nome)}</option>`).join('')}
           </select>
-          <span class="help">Usado pela Análise FLYNOW (no Dashboard) para acrescentar dicas gerais do segmento — nunca muda nenhum cálculo financeiro.</span>
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Usado pela Análise FLYNOW (no Dashboard) para acrescentar dicas gerais do segmento — nunca muda nenhum cálculo financeiro.</span></span>
         </div>
         <div class="field">
           <label>Valor em caixa <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
           <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="cfg_saldoInicialCaixa" value="${state.meta.saldoInicialCaixa??''}" placeholder="0,00" onchange="Store.updateMeta({saldoInicialCaixa: this.value===''?null:parseFloat(this.value)});showToast('Salvo.');App.rerender();"></div>
-          <span class="help">O valor que a empresa já tinha em caixa na data em que começou a usar o sistema. Informe uma única vez — a partir da data ao lado, o card "Valor em caixa" do Dashboard passa a somar este valor a tudo que entrou e saiu desde então, sempre atualizado para hoje (esse card não muda com o filtro de mês/ano do Dashboard, diferente de Faturamento e Gastos).</span>
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">O valor que a empresa já tinha em caixa na data em que começou a usar o sistema. Informe uma única vez — a partir da data ao lado, o card "Valor em caixa" do Dashboard passa a somar este valor a tudo que entrou e saiu desde então, sempre atualizado para hoje (esse card não muda com o filtro de mês/ano do Dashboard, diferente de Faturamento e Gastos).</span></span>
         </div>
         <div class="field">
           <label>Data do valor em caixa</label>
@@ -46,12 +46,12 @@ function renderConfig(root){
         <div class="field">
           <label>Identificador da loja (slug)</label>
           <input type="text" id="cfg_catalogoSlug" value="${escapeHtml(state.meta.catalogoSlug||'')}" placeholder="Ex: minha-loja" onchange="_catalogo_salvarSlug(this)">
-          <span class="help">Usado no link do catálogo. Só letras minúsculas, números e hífen — sem espaço ou acento.</span>
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Usado no link do catálogo. Só letras minúsculas, números e hífen — sem espaço ou acento.</span></span>
         </div>
         <div class="field">
           <label>WhatsApp para receber os pedidos</label>
           <input type="text" id="cfg_whatsappCatalogo" value="${escapeHtml(state.meta.whatsappCatalogo||'')}" placeholder="Ex: 5585999999999 (DDI + DDD + número)" onchange="_catalogo_salvarWhatsapp(this)">
-          <span class="help">Só números, com o 55 do Brasil na frente. É pra este número que o botão "Fazer pedido" da vitrine envia a mensagem.</span>
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Só números, com o 55 do Brasil na frente. É pra este número que o botão "Fazer pedido" da vitrine envia a mensagem.</span></span>
         </div>
 
         <div class="field" style="grid-column:1/-1;">
@@ -63,7 +63,7 @@ function renderConfig(root){
             <input type="file" id="cfg_uploadLogo" accept="image/*" onchange="_catalogo_subirLogo(this)" style="max-width:240px;">
             ${state.meta.catalogoLogoUrl ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_catalogo_removerLogo()">Remover logo</button>` : ''}
           </div>
-          <span class="help">JPG ou PNG, de preferência com fundo transparente. Aparece no topo da vitrine pública. Requer o bucket "produtos-fotos" configurado no Supabase (ver sql/025) — o mesmo já usado pelas fotos dos produtos.</span>
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">JPG ou PNG, de preferência com fundo transparente. Aparece no topo da vitrine pública. Requer o bucket "produtos-fotos" configurado no Supabase (ver sql/025) — o mesmo já usado pelas fotos dos produtos.</span></span>
         </div>
 
         <div class="field">
@@ -73,7 +73,7 @@ function renderConfig(root){
             <span class="small-muted">${state.meta.catalogoCorPrimaria ? escapeHtml(state.meta.catalogoCorPrimaria) : 'padrão FLYNOW'}</span>
             ${state.meta.catalogoCorPrimaria ? `<button type="button" class="btn-icon" title="Usar cor padrão" onclick="_catalogo_resetarCor('catalogoCorPrimaria')">↺</button>` : ''}
           </div>
-          <span class="help">Cor do fundo do cabeçalho da vitrine.</span>
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Cor do fundo do cabeçalho da vitrine.</span></span>
         </div>
         <div class="field">
           <label>Cor de destaque da vitrine</label>
@@ -82,7 +82,7 @@ function renderConfig(root){
             <span class="small-muted">${state.meta.catalogoCorSecundaria ? escapeHtml(state.meta.catalogoCorSecundaria) : 'padrão FLYNOW'}</span>
             ${state.meta.catalogoCorSecundaria ? `<button type="button" class="btn-icon" title="Usar cor padrão" onclick="_catalogo_resetarCor('catalogoCorSecundaria')">↺</button>` : ''}
           </div>
-          <span class="help">Cor dos botões, preços e tamanhos selecionados na vitrine.</span>
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Cor dos botões, preços e tamanhos selecionados na vitrine.</span></span>
         </div>
 
         ${state.meta.catalogoAtivo && state.meta.catalogoSlug ? `
@@ -95,7 +95,7 @@ function renderConfig(root){
           </div>
         </div>` : `
         <div class="field" style="grid-column:1/-1;">
-          <span class="help">${!state.meta.catalogoAtivo ? 'Ative o catálogo acima' : 'Defina um identificador (slug) acima'} para gerar o link público.</span>
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">${!state.meta.catalogoAtivo ? 'Ative o catálogo acima' : 'Defina um identificador (slug) acima'} para gerar o link público.</span></span>
         </div>`}
       </div>
     </div>

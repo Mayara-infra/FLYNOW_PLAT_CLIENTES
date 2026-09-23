@@ -216,6 +216,22 @@ function _opcoesCategoriaProdutoHtml(valorAtual){
   `;
 }
 
+/**
+ * Parte 45.3 — pedido da usuária: "o cadatro de produtos que cadastro, e
+ * volto para editar no lapis para colocar mais informações". Até aqui,
+ * este formulário só pedia o essencial (nome/categoria/unidade/tipo) e
+ * TODO o resto (volume mensal, código, fornecedor, variação de tamanho,
+ * estoque atual/mínimo/máximo, vencimento) só existia no formulário de
+ * "Editar produto" (abrirEditarFicha, mais abaixo) — forçando sempre um
+ * cadastro em duas etapas (criar, depois reabrir pelo lápis ✏️ pra
+ * completar). Isso nunca foi uma exigência técnica (Store.addFicha já
+ * aceitava a maioria desses campos; só volumeVendidoMensal precisou ser
+ * ajustado — ver js/store.js) — era só o formulário de criação não pedir
+ * tudo de uma vez. Agora ele pede os mesmos campos do de edição (a seção
+ * "Detalhes adicionais" é toda opcional, pode ficar em branco e preencher
+ * depois, exatamente como antes). O de edição continua existindo do jeito
+ * que já era, sem nenhuma mudança — para quem quiser ajustar depois.
+ */
 function abrirFormNovaFicha(){
   const state = Store.get();
   const html = `
@@ -238,7 +254,7 @@ function abrirFormNovaFicha(){
       <div class="field">
         <label>Unidade de venda</label>
         <input type="text" id="nf_unidade" placeholder="Ex: 1 unidade" value="1 unidade">
-        <span class="help">Como este produto é vendido (ex: "1 unidade", "300g", "porção") — não confundir com a unidade de compra dos insumos, usada só no cálculo do custo.</span>
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Como este produto é vendido (ex: "1 unidade", "300g", "porção") — não confundir com a unidade de compra dos insumos, usada só no cálculo do custo.</span></span>
       </div>
       <div class="field">
         <label>Tipo de produto</label>
@@ -246,7 +262,6 @@ function abrirFormNovaFicha(){
           <option value="fabricado">Fabricado (tem receita, usa insumos)</option>
           <option value="revenda">Revenda (comprado pronto, sem receita)</option>
         </select>
-        <span class="help">Pode mudar depois em "Editar dados do produto".</span>
       </div>
     </div>
     <div class="form-grid" id="nf_camposRevenda" style="display:none;">
@@ -257,9 +272,57 @@ function abrirFormNovaFicha(){
       <div class="field">
         <label>Preço de venda</label>
         <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="nf_precoVenda" placeholder="0,00"></div>
-        <span class="help">O lucro (venda − compra) é calculado automaticamente.</span>
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">O lucro (venda − compra) é calculado automaticamente.</span></span>
       </div>
     </div>
+
+    <div class="card-header" style="margin-top:16px;"><h2 style="font-size:13px;">Detalhes adicionais <span style="font-weight:400;color:var(--texto-fraco);">(opcional — pode preencher agora ou deixar pra depois, em "Editar dados do produto")</span></h2></div>
+    <div class="form-grid single">
+      <div class="field">
+        <label>Volume vendido por mês <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+        <input type="number" min="0" step="1" id="nf_volume" placeholder="Ex: 120">
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Usado na Análise Gerencial para identificar oportunidades (margem alta + baixo volume, por exemplo).</span></span>
+      </div>
+    </div>
+    <div class="form-grid">
+      <div class="field"><label>Código <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label><input type="text" id="nf_codigo" placeholder="Ex: SKU-001"></div>
+      <div class="field"><label>Fornecedor <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label><input type="text" id="nf_fornecedor"></div>
+    </div>
+    <div class="form-grid single">
+      <div class="field">
+        <label style="display:flex;align-items:center;gap:8px;font-weight:400;">
+          <input type="checkbox" id="nf_temVariacao" onchange="_nfToggleCamposVariacao()">
+          Tem variação de tamanho?
+        </label>
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Marque para produtos vendidos em mais de um tamanho/variação (calçados, roupas, porções etc.), com estoque separado por tamanho. Ao criar, você já cai direto na tela pra escolher o modelo de tamanhos (Calçados, Roupas ou uma lista personalizada). O estoque total passa a ser calculado automaticamente pela soma dos tamanhos.</span></span>
+      </div>
+    </div>
+    <div class="form-grid">
+      <div class="field" id="nf_campoEstoqueManual">
+        <label>Estoque atual <span style="font-weight:400;color:var(--texto-fraco)">(opcional — deixe vazio para não controlar estoque)</span></label>
+        <input type="number" step="0.01" id="nf_estoque" placeholder="Ex: 20">
+      </div>
+      <div class="field" id="nf_avisoEstoqueVariacao" style="display:none;">
+        <label>Estoque atual</label>
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Este produto tem variação de tamanho — o estoque é a soma dos tamanhos, definida na tela do Catálogo logo depois de criar.</span></span>
+      </div>
+      <div class="field">
+        <label>Estoque mínimo <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+        <input type="number" min="0" step="0.01" id="nf_estoqueMinimo" placeholder="Ex: 5">
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Quando o estoque chegar nesse valor (ou abaixo), um alerta aparece na tela de Produtos e no Dashboard.</span></span>
+      </div>
+      <div class="field">
+        <label>Estoque máximo <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+        <input type="number" min="0" step="0.01" id="nf_estoqueMaximo" placeholder="Ex: 50">
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Usado para calcular quanto comprar quando o estoque estiver baixo.</span></span>
+      </div>
+      <div class="field">
+        <label>Data de vencimento <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+        <input type="date" id="nf_dataVencimento">
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Avisa quando faltar 15 dias ou menos. Sem controle de lote: também dá pra atualizar registrando uma entrada em Movimentações.</span></span>
+      </div>
+    </div>
+
     <div class="modal-actions">
       <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
       <button class="btn btn-primary" id="nf_btnCriar" onclick="salvarNovaFicha()">Criar e adicionar insumos</button>
@@ -278,18 +341,57 @@ function _nfToggleCamposRevenda(){
   const btn = document.getElementById('nf_btnCriar');
   if(btn) btn.textContent = tipo==='revenda' ? 'Criar produto' : 'Criar e adicionar insumos';
 }
+/** Catálogo Online: mesma lógica de _efToggleCamposVariacao (edição) — alterna
+ * entre o campo manual de "Estoque atual" e o aviso de que o estoque passa a
+ * ser controlado por tamanho, já no formulário de criação (Parte 45.3). */
+function _nfToggleCamposVariacao(){
+  const temVariacao = document.getElementById('nf_temVariacao').checked;
+  const campoManual = document.getElementById('nf_campoEstoqueManual');
+  const aviso = document.getElementById('nf_avisoEstoqueVariacao');
+  if(campoManual) campoManual.style.display = temVariacao ? 'none' : '';
+  if(aviso) aviso.style.display = temVariacao ? '' : 'none';
+}
 function salvarNovaFicha(){
   const nome = txtInput('nf_nome');
   if(!nome){ setErro('nf_nome', true); showToast('Informe o nome do produto.', 'erro'); return; }
   const tipoProduto = document.getElementById('nf_tipoProduto').value;
-  const ficha = Store.addFicha({
+  const volume = document.getElementById('nf_volume').value;
+  const estoque = document.getElementById('nf_estoque').value;
+  const estoqueMinimo = document.getElementById('nf_estoqueMinimo').value;
+  const estoqueMaximo = document.getElementById('nf_estoqueMaximo').value;
+  const temVariacao = document.getElementById('nf_temVariacao').checked;
+  const dados = {
     nome, categoria: txtInput('nf_categoria')||'Outros', unidadeVenda: txtInput('nf_unidade')||'1 unidade',
     tipoProduto,
     precoCompra: tipoProduto==='revenda' ? (numInput('nf_precoCompra') || null) : null,
-    precoAtual: tipoProduto==='revenda' ? (numInput('nf_precoVenda') || null) : null
-  });
+    precoAtual: tipoProduto==='revenda' ? (numInput('nf_precoVenda') || null) : null,
+    volumeVendidoMensal: volume==='' ? null : parseFloat(volume),
+    codigo: txtInput('nf_codigo'), fornecedor: txtInput('nf_fornecedor'),
+    estoqueMinimo: estoqueMinimo==='' ? null : parseFloat(estoqueMinimo),
+    estoqueMaximo: estoqueMaximo==='' ? null : parseFloat(estoqueMaximo),
+    dataVencimento: document.getElementById('nf_dataVencimento').value || null,
+    temVariacao
+  };
+  // Com variação de tamanho, o estoque total é derivado (soma dos tamanhos,
+  // criados depois na tela de Catálogo) — mesma regra do formulário de
+  // edição (ver salvarEdicaoFicha): não manda estoqueQtd aqui pra não
+  // conflitar com esse valor calculado.
+  if(!temVariacao){
+    dados.estoqueQtd = estoque==='' ? null : parseFloat(estoque);
+  }
+  const ficha = Store.addFicha(dados);
   Modal.closeCustom();
-  App.navigate('fichas', ficha.id);
+  // Parte 45.3 — quem já marcou "tem variação de tamanho" na criação quase
+  // certamente quer ir direto escolher os tamanhos: pula a tela de detalhe
+  // e vai direto pro Catálogo (que já mostra a grade pra criar — ver
+  // renderCatalogoProduto), em vez de precisar achar e clicar em "abrir no
+  // Catálogo" de novo.
+  if(temVariacao){
+    App.navigate('catalogo', ficha.id);
+    showToast('Produto criado — agora escolha os tamanhos.');
+  }else{
+    App.navigate('fichas', ficha.id);
+  }
 }
 
 function excluirFicha(id){
@@ -386,9 +488,9 @@ function renderFichaDetalhe(root, id){
                     <option value="pct" ${taxaTipo==='pct'?'selected':''}>%</option>
                   </select>
                 </div>
-                <span class="help">${taxaTipo==='pct'
+                <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">${taxaTipo==='pct'
                   ? 'Porcentagem sobre o preço de venda, só deste produto (ex: 12% de comissão de um marketplace) — embutida automaticamente no preço sugerido, junto com as taxas gerais de "Taxas e Despesas", mas valendo só para este produto.'
-                  : 'Valor fixo em R$ só deste produto (ex: uma taxa extra combinada à parte). Diferente das taxas em % aplicadas a todos os produtos, cadastradas em "Taxas e Despesas" — mude o seletor ao lado para "%" se esta taxa também for uma porcentagem do preço.'}</span>
+                  : 'Valor fixo em R$ só deste produto (ex: uma taxa extra combinada à parte). Diferente das taxas em % aplicadas a todos os produtos, cadastradas em "Taxas e Despesas" — mude o seletor ao lado para "%" se esta taxa também for uma porcentagem do preço.'}</span></span>
               </div>
             `;
           }
@@ -477,7 +579,7 @@ function abrirTransformarEmPreparado(fichaId){
       <div class="field">
         <label>Unidade do rendimento</label>
         <select id="tp_unidadeRendimento">${Calc.UNIDADES_DISPONIVEIS.map(u=>`<option value="${u.valor}">${u.label}</option>`).join('')}</select>
-        <span class="help">Ex: "rende 8 unidades" (porções) ou "rende 1.600 g" (peso) — escolha o que fizer mais sentido para este preparo.</span>
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Ex: "rende 8 unidades" (porções) ou "rende 1.600 g" (peso) — escolha o que fizer mais sentido para este preparo.</span></span>
       </div>
     </div>
     <div class="modal-actions">
@@ -521,12 +623,12 @@ function abrirEditarFicha(id){
       <div class="field">
         <label>Unidade de venda</label>
         <input type="text" id="ef_unidade" value="${escapeHtml(ficha.unidadeVenda)}">
-        <span class="help">Como este produto é vendido (ex: "1 unidade", "300g", "porção") — não confundir com a unidade de compra dos insumos, usada só no cálculo do custo.</span>
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Como este produto é vendido (ex: "1 unidade", "300g", "porção") — não confundir com a unidade de compra dos insumos, usada só no cálculo do custo.</span></span>
       </div>
       <div class="field">
         <label>Volume vendido por mês <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
         <input type="number" min="0" step="1" id="ef_volume" value="${ficha.volumeVendidoMensal??''}" placeholder="Ex: 120">
-        <span class="help">Usado na Análise Gerencial para identificar oportunidades (margem alta + baixo volume, por exemplo).</span>
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Usado na Análise Gerencial para identificar oportunidades (margem alta + baixo volume, por exemplo).</span></span>
       </div>
       <div class="field"><label>Código <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label><input type="text" id="ef_codigo" value="${escapeHtml(ficha.codigo||'')}" placeholder="Ex: SKU-001"></div>
       <div class="field"><label>Fornecedor <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label><input type="text" id="ef_fornecedor" value="${escapeHtml(ficha.fornecedor||'')}"></div>
@@ -542,7 +644,7 @@ function abrirEditarFicha(id){
           <input type="checkbox" id="ef_temVariacao" ${ficha.temVariacao?'checked':''} onchange="_efToggleCamposVariacao()">
           Tem variação de tamanho?
         </label>
-        <span class="help">Marque para produtos vendidos em mais de um tamanho/variação (calçados, roupas, porções etc.), com estoque separado por tamanho. Depois de salvar, escolha o modelo de tamanhos (Calçados, Roupas ou uma lista personalizada) na tela do produto, em Cadastros → Catálogo. O estoque total passa a ser calculado automaticamente pela soma dos tamanhos.</span>
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Marque para produtos vendidos em mais de um tamanho/variação (calçados, roupas, porções etc.), com estoque separado por tamanho. Depois de salvar, escolha o modelo de tamanhos (Calçados, Roupas ou uma lista personalizada) na tela do produto, em Cadastros → Catálogo. O estoque total passa a ser calculado automaticamente pela soma dos tamanhos.</span></span>
       </div>
     </div>
     <div class="form-grid" id="ef_camposRevenda" style="${ficha.tipoProduto==='revenda'?'':'display:none;'}">
@@ -553,7 +655,7 @@ function abrirEditarFicha(id){
       <div class="field">
         <label>Preço de venda</label>
         <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="ef_precoVenda" value="${ficha.precoAtual??''}" placeholder="0,00"></div>
-        <span class="help">O lucro (venda − compra) é calculado automaticamente.</span>
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">O lucro (venda − compra) é calculado automaticamente.</span></span>
       </div>
     </div>
     <div class="form-grid">
@@ -563,22 +665,22 @@ function abrirEditarFicha(id){
       </div>
       <div class="field" id="ef_avisoEstoqueVariacao" style="${ficha.temVariacao?'':'display:none;'}">
         <label>Estoque atual</label>
-        <span class="help">Este produto tem variação de tamanho — o estoque é a soma dos tamanhos, editada na tela do produto (seção "Estoque por tamanho") depois de salvar.</span>
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Este produto tem variação de tamanho — o estoque é a soma dos tamanhos, editada na tela do produto (seção "Estoque por tamanho") depois de salvar.</span></span>
       </div>
       <div class="field">
         <label>Estoque mínimo <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
         <input type="number" min="0" step="0.01" id="ef_estoqueMinimo" value="${(ficha.estoqueMinimo??ficha.estoqueReporEm)??''}" placeholder="Ex: 5">
-        <span class="help">Quando o estoque chegar nesse valor (ou abaixo), um alerta aparece na tela de Produtos e no Dashboard.</span>
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Quando o estoque chegar nesse valor (ou abaixo), um alerta aparece na tela de Produtos e no Dashboard.</span></span>
       </div>
       <div class="field">
         <label>Estoque máximo <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
         <input type="number" min="0" step="0.01" id="ef_estoqueMaximo" value="${ficha.estoqueMaximo??''}" placeholder="Ex: 50">
-        <span class="help">Usado para calcular quanto comprar quando o estoque estiver baixo.</span>
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Usado para calcular quanto comprar quando o estoque estiver baixo.</span></span>
       </div>
       <div class="field">
         <label>Data de vencimento <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
         <input type="date" id="ef_dataVencimento" value="${ficha.dataVencimento||''}">
-        <span class="help">Avisa quando faltar 15 dias ou menos. Sem controle de lote: também dá pra atualizar registrando uma entrada em Movimentações.</span>
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Avisa quando faltar 15 dias ou menos. Sem controle de lote: também dá pra atualizar registrando uma entrada em Movimentações.</span></span>
       </div>
     </div>
     <div class="modal-actions">
@@ -768,7 +870,11 @@ function abrirAdicionarInsumoFicha(itemId, preselectInsumoId, tipo){
         <select id="ai_insumo" size="6" onchange="atualizarUnidadesUso()">
           ${state.insumos.map(i=>`<option value="${i.id}" data-nome="${escapeHtml(i.nome.toLowerCase())}" ${preselectInsumoId===i.id?'selected':''}>${escapeHtml(i.nome)} — ${fmtBRL(Calc.custoPorUnidadeCompra(i))}/${i.unidadeCompra}</option>`).join('')}
         </select>
-        <span class="help">Não encontrou o insumo? <a href="#" onclick="window.${cfg.flagAguardando}='${itemId}';Modal.closeCustom();abrirFormInsumo();return false;">+ Cadastrar novo insumo</a></span>
+        <!-- Parte 45.1: aqui não vira ícone de ajuda — é um atalho clicável
+             (cadastrar um insumo novo direto daqui), não uma explicação
+             passiva, então precisa continuar sempre visível/tocável, não
+             escondido atrás de um hover que não existe em celular. -->
+        <span class="small-muted">Não encontrou o insumo? <a href="#" onclick="window.${cfg.flagAguardando}='${itemId}';Modal.closeCustom();abrirFormInsumo();return false;">+ Cadastrar novo insumo</a></span>
       </div>
       <div class="field">
         <label>Quantidade utilizada${tipo==='servico'?' no serviço':' na ficha'} <span class="req">*</span></label>
@@ -776,7 +882,7 @@ function abrirAdicionarInsumoFicha(itemId, preselectInsumoId, tipo){
           <input type="number" min="0" step="0.001" id="ai_qtd" placeholder="Ex: 500" style="flex:1;">
           <select id="ai_unidade" style="width:110px;"></select>
         </div>
-        <span class="help" id="ai_help">Selecione um insumo para ver as unidades disponíveis.</span>
+        <span class="campo-ajuda" id="ai_help_wrap" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip" id="ai_help">Selecione um insumo para ver as unidades disponíveis.</span></span>
       </div>
     </div>
     <div class="note-box" id="ai_preview">Selecione um insumo e informe a quantidade.</div>

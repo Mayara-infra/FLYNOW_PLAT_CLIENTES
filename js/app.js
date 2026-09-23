@@ -60,7 +60,17 @@ const NAV_GROUPS = [
   { label: 'Estoque', items: [
     {rota:'fichas', label:'Produtos', ic:'📦', badge:true},
     {rota:'insumos', label:'Insumos', ic:'🧺', badge:true},
-    {rota:'movimentacoes-estoque', label:'Movimentações', ic:'🔄'},
+    // Parte 45.4 (pedido da usuária: "funções redundantes e confusa" —
+    // análise de UX apontou que ter "Estoque" no rótulo de 3 lugares
+    // diferentes deste grupo (o próprio grupo, "Controle de Estoque" e,
+    // sem o nome mas fazendo parte do mesmo assunto, "Movimentações")
+    // dificultava saber qual tela é qual de relance. "Movimentações"
+    // virou "Histórico de Estoque" pra ficar claro, ao lado de "Controle
+    // de Estoque" (a foto de AGORA), que ali é o histórico (o que já
+    // aconteceu) — e "Lista de Compras" completa o trio (o que falta
+    // comprar, olhando pra FRENTE). A rota (movimentacoes-estoque) não
+    // mudou, só o rótulo visível no menu.
+    {rota:'movimentacoes-estoque', label:'Histórico de Estoque', ic:'🔄'},
     {rota:'controle-estoque', label:'Controle de Estoque', ic:'📋'},
     {rota:'lista-compras', label:'Lista de Compras', ic:'🛒', badge:true}
   ]},
@@ -68,6 +78,12 @@ const NAV_GROUPS = [
   // Técnicas" dentro do grupo de Precificação continua (é a mesma tela/
   // rota "fichas" que já existe em Estoque como "Produtos" — só um segundo
   // atalho, aqui com o nome que faz sentido no contexto de precificação).
+  // Parte 45.4: a análise de UX pediu pra simplificar essa duplicidade de
+  // nomes no menu, mas o rótulo "Fichas Técnicas" foi mantido de propósito
+  // — ele já tinha sido especificamente pedido de volta pela usuária no
+  // Ajuste 8 (ver tests/test-ajuste8-precificacao-caixinhas-render.js),
+  // então não foi mexido aqui para não desfazer uma escolha deliberada
+  // dela; quem muda esse rótulo específico, se quiser, é ela.
   { label: 'Precificação', items: [
     {rota:'taxas', label:'Taxas e Despesas', ic:'٪'},
     {rota:'fichas', label:'Fichas Técnicas', ic:'📋'},
@@ -157,7 +173,7 @@ const ATENDENTE_NAV_GROUPS = [
   { label: 'Estoque', items: [
     {rota:'fichas', label:'Produtos', ic:'📦', badge:true},
     {rota:'insumos', label:'Insumos', ic:'🧺', badge:true},
-    {rota:'movimentacoes-estoque', label:'Movimentações', ic:'🔄'},
+    {rota:'movimentacoes-estoque', label:'Histórico de Estoque', ic:'🔄'},
     {rota:'controle-estoque', label:'Controle de Estoque', ic:'📋'},
     {rota:'lista-compras', label:'Lista de Compras', ic:'🛒', badge:true}
   ]}
@@ -177,7 +193,9 @@ const TITULOS = {
   'insumos':['Base de Insumos','Cadastre cada insumo uma única vez e use em quantas fichas técnicas precisar'],
   'fichas':['Produtos','Cadastre os produtos que você vende — revenda (comprado pronto) ou fabricado (com receita e insumos) — com estoque, preço e lucro'],
   'combos':['Montar combos','Monte pacotes com produtos já cadastrados (ex: coffee break), veja o custo e o lucro calculados na hora, e emita um PDF de proposta para o cliente'],
-  'movimentacoes-estoque':['Movimentações do Estoque','Histórico de entradas, saídas, ajustes e transferências de estoque'],
+  // Parte 45.4 — título alinhado ao novo rótulo do menu ("Histórico de
+  // Estoque"), pra não mostrar um nome no menu e outro no topo da tela.
+  'movimentacoes-estoque':['Histórico de Estoque','Entradas, saídas, ajustes e transferências de estoque, na ordem em que aconteceram'],
   'controle-estoque':['Controle de Estoque','Quantidade atual, status e custo do estoque parado de cada produto/insumo'],
   'lista-compras':['Lista de Compras','O que comprar e quanto, para voltar ao estoque máximo de cada item'],
   'servicos':['Serviços','Cadastre serviços vendidos — pode usar insumos e ter preço sugerido próprio, sem controle de estoque'],

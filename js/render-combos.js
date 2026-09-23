@@ -87,7 +87,7 @@ function abrirFormCombo(id){
       <div class="field">
         <label>Para quantas pessoas <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
         <input type="number" min="0" step="1" id="cmb_pessoas" value="${item&&item.pessoas!=null?item.pessoas:''}" placeholder="Ex: 20">
-        <span class="help">Informativo — mostra o custo e o preço por pessoa. A quantidade de cada produto do combo continua sendo escolhida item a item, não é multiplicada automaticamente por este número.</span>
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Informativo — mostra o custo e o preço por pessoa. A quantidade de cada produto do combo continua sendo escolhida item a item, não é multiplicada automaticamente por este número.</span></span>
       </div>
     </div>
     <div class="modal-actions">
@@ -167,7 +167,7 @@ function renderComboDetalhe(root, id){
         <div class="field">
           <label>Preço de venda do combo <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
           <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="cmb_precovenda" value="${combo.precoVenda??''}" placeholder="${fmtNum(t.precoVendaSugerido,2)}" onchange="atualizarPrecoVendaCombo('${combo.id}', this.value)"></div>
-          <span class="help">Deixe em branco para usar a soma do preço de venda dos itens (${fmtBRL(t.precoVendaSugerido)}), ou informe um valor próprio (ex: com desconto por fechar o pacote todo).</span>
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Deixe em branco para usar a soma do preço de venda dos itens (${fmtBRL(t.precoVendaSugerido)}), ou informe um valor próprio (ex: com desconto por fechar o pacote todo).</span></span>
         </div>
       </div>
 

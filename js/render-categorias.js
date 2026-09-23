@@ -179,7 +179,7 @@ function abrirFormCategoria(id){
           <option value="entrada" ${tipoInicial==='entrada'?'selected':''}>Entrada</option>
           <option value="saida" ${tipoInicial==='saida'?'selected':''}>Saída</option>
         </select>
-        ${item?'<span class="help">O tipo não pode ser alterado depois de criada (crie uma nova categoria se precisar mudar).</span>':''}
+        ${item?'<span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">O tipo não pode ser alterado depois de criada (crie uma nova categoria se precisar mudar).</span></span>':''}
       </div>
       <div class="field" id="cat_campoGrupo" style="display:${tipoInicial==='saida'?'':'none'};">
         <label>Grupo <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
@@ -188,7 +188,7 @@ function abrirFormCategoria(id){
           <option value="fixo" ${item&&item.grupo==='fixo'?'selected':''}>Fixo</option>
           <option value="variavel" ${item&&item.grupo==='variavel'?'selected':''}>Variável</option>
         </select>
-        <span class="help">Usado no Dashboard para separar "Gastos Fixos" de "Gastos Variáveis".</span>
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Usado no Dashboard para separar "Gastos Fixos" de "Gastos Variáveis".</span></span>
       </div>
     </div>
     <div class="modal-actions">

@@ -147,7 +147,7 @@ function abrirFormInsumo(id){
           <option value="comprado">🛒 Comprado pronto (você compra de um fornecedor)</option>
           <option value="preparado">🔁 Preparo interno (uma receita/sub-receita feita por vocês — ex: massa, molho, frango desfiado)</option>
         </select>
-        <span class="help">Depois de criado, o tipo não pode ser alterado.</span>
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Depois de criado, o tipo não pode ser alterado.</span></span>
       </div>
       `}
       <div class="field" style="grid-column:1/-1;">
@@ -204,7 +204,7 @@ function abrirFormInsumo(id){
       <div class="field">
         <label>Data de vencimento <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
         <input type="date" id="fi_dataVencimento" value="${insumo&&insumo.dataVencimento?insumo.dataVencimento:''}">
-        <span class="help">Avisa quando faltar 15 dias ou menos. Sem controle de lote: também dá pra atualizar registrando uma entrada em Movimentações.</span>
+        <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Avisa quando faltar 15 dias ou menos. Sem controle de lote: também dá pra atualizar registrando uma entrada em Movimentações.</span></span>
       </div>
     </div>
     <div class="note-box" id="fi_preview" style="margin-top:6px;">Preencha quantidade e valor para ver o custo calculado.</div>
@@ -230,7 +230,7 @@ function abrirFormInsumo(id){
           <input type="number" min="0" step="0.001" id="pi_qtd" placeholder="Ex: 500" style="flex:1;">
           <select id="pi_unidade" style="width:110px;"></select>
         </div>
-        <span class="help" id="pi_help">Selecione um ingrediente para ver as unidades disponíveis.</span>
+        <span class="campo-ajuda" id="pi_help_wrap" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip" id="pi_help">Selecione um ingrediente para ver as unidades disponíveis.</span></span>
       </div>
     </div>
     <div class="note-box" id="pi_preview">Selecione um ingrediente e informe a quantidade.</div>
