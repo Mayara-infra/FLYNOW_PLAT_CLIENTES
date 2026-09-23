@@ -104,24 +104,85 @@ const path = require('path');
   await page.evaluate(() => { salvarEdicaoFicha('ficha-tenis'); });
   await page.waitForTimeout(150);
 
-  // Depois de ligar a variação, volta pra tela do Catálogo pra ver a grade de tamanhos.
+  // Fase 4/parte 42 — pedido da usuária ("cadastrei um novo produto e não
+  // tá aparecendo os tamanhos"): investigação mostrou que, entre ligar "Tem
+  // variação de tamanho" e criar a grade em Catálogo, a tela de Fichas
+  // Técnicas mostrava "Estoque não controlado... ative em Editar dados do
+  // produto" — uma mensagem enganosa, já que a usuária tinha acabado de
+  // ativar. Corrigido pra apontar direto pro passo que falta (Catálogo).
+  detalheTexto = await page.locator('#viewRoot').innerText();
+  check('Com "Tem variação" ligado mas grade ainda não criada, a ficha NÃO mostra mais a mensagem antiga e confusa de "ative em Editar dados do produto"', !detalheTexto.includes('Você pode ativar em "Editar dados do produto"'));
+  check('Em vez disso, avisa que falta criar a grade de tamanhos e linka direto pro Catálogo', detalheTexto.includes('a grade de tamanhos deste produto ainda não foi criada') && await page.evaluate(() => !!document.querySelector('[onclick*="App.navigate(\'catalogo\',\'ficha-tenis\')"]')));
+
+  // O mesmo produto, visto da listagem de Cadastros → Catálogo, ganha um
+  // selo de alerta pra ficar fácil de achar quem ainda precisa desse passo.
+  await page.evaluate(() => { App.navigate('catalogo'); });
+  await page.waitForTimeout(150);
+  listaTexto = await page.locator('#viewRoot').innerText();
+  // Nota: o badge tem text-transform:uppercase via CSS, então innerText()
+  // (que reflete o texto RENDERIZADO, não o do HTML original) devolve
+  // "CRIAR TAMANHOS" — daí o /i (mesmo padrão de outros badges neste arquivo).
+  check('Na listagem do Catálogo, o produto pendente mostra "tamanhos pendentes" e o selo "criar tamanhos"', /tamanhos pendentes/.test(listaTexto) && /criar tamanhos/i.test(listaTexto));
+
+  // Depois de ligar a variação, volta pra tela do Catálogo — a grade ainda
+  // NÃO existe (Fase 4/parte 39: ligar "Tem variação?" só liga a flag, sem
+  // criar nenhuma linha sozinho) — em vez da grade, aparece o seletor de
+  // modelo de tamanhos (Calçados/Roupas/Personalizado).
   await page.evaluate(() => { App.navigate('catalogo', 'ficha-tenis'); });
   await page.waitForTimeout(150);
   detalheTexto = await page.locator('#viewRoot').innerText();
-  check('Depois de ligar, a tela do Catálogo mostra "Estoque por tamanho"', detalheTexto.includes('Estoque por tamanho'));
+  check('Antes de escolher um modelo, a tela mostra "Tamanhos deste produto" (seletor), não a grade ainda', detalheTexto.includes('Tamanhos deste produto') && !detalheTexto.includes('Estoque por tamanho'));
+  const temSeletorPreset = await page.evaluate(() => !!document.getElementById('fi_presetTamanho_ficha-tenis'));
+  check('Existe o seletor de modelo de tamanhos (Calçados/Roupas/Personalizado)', temSeletorPreset);
+
+  // Escolhe o preset "Calçados" (33 a 44) — é o primeiro <option> da lista —
+  // e clica em "Criar grade de tamanhos".
+  await page.evaluate(() => { document.getElementById('fi_presetTamanho_ficha-tenis').value = 'calcados'; });
+  await page.evaluate(() => { criarGradeTamanhoCatalogo('ficha-tenis'); });
+  await page.waitForTimeout(150);
+  detalheTexto = await page.locator('#viewRoot').innerText();
+  check('Depois de criar a grade, a tela do Catálogo mostra "Estoque por tamanho"', detalheTexto.includes('Estoque por tamanho'));
   const qtdInputsTamanho = await page.evaluate(() => document.querySelectorAll('#viewRoot input[onchange*="salvarEstoqueVariacaoCatalogo"]').length);
-  check('A grade de tamanho tem exatamente 12 campos (33 a 44)', qtdInputsTamanho === 12);
-  check('Store já tem as 12 variações criadas (33 a 44)', await page.evaluate(() => {
-    const vs = Store.getFicha('ficha-tenis').variacoes.map(v=>v.tamanho).sort((a,b)=>a-b);
-    return JSON.stringify(vs) === JSON.stringify([33,34,35,36,37,38,39,40,41,42,43,44]);
+  check('A grade do preset "Calçados" tem exatamente 12 campos (33 a 44)', qtdInputsTamanho === 12);
+  check('Store já tem as 12 variações criadas, como TEXTO ("33".."44", nunca mais número)', await page.evaluate(() => {
+    const vs = Store.getFicha('ficha-tenis').variacoes.map(v=>v.tamanho).sort((a,b)=>Number(a)-Number(b));
+    return JSON.stringify(vs) === JSON.stringify(['33','34','35','36','37','38','39','40','41','42','43','44']) && Store.getFicha('ficha-tenis').variacoes.every(v=>typeof v.tamanho==='string');
   }));
 
-  // ---------- Editar um tamanho pela tela ----------
-  await page.evaluate(() => { salvarEstoqueVariacaoCatalogo('ficha-tenis', 38, '7'); });
+  // Fase 4/parte 42 — depois de criada a grade, tanto o aviso na ficha
+  // quanto o selo na listagem do Catálogo somem (o produto já tem tamanhos).
+  await page.evaluate(() => { App.navigate('fichas', 'ficha-tenis'); });
   await page.waitForTimeout(150);
-  check('Store reflete o estoque do tamanho 38 (7) depois de editar pela tela', await page.evaluate(() => Store.getFicha('ficha-tenis').variacoes.find(v=>v.tamanho===38).estoqueQtd === 7));
+  detalheTexto = await page.locator('#viewRoot').innerText();
+  check('Depois de criar a grade, o aviso de "grade ainda não foi criada" some da ficha', !detalheTexto.includes('a grade de tamanhos deste produto ainda não foi criada'));
+  await page.evaluate(() => { App.navigate('catalogo'); });
+  await page.waitForTimeout(150);
+  const listaTextoDepois = await page.locator('#viewRoot').innerText();
+  check('Depois de criar a grade, o selo "criar tamanhos" some da listagem do Catálogo', !/criar tamanhos/i.test(listaTextoDepois));
+  await page.evaluate(() => { App.navigate('catalogo', 'ficha-tenis'); });
+  await page.waitForTimeout(150);
+
+  // ---------- Editar um tamanho pela tela ----------
+  await page.evaluate(() => { salvarEstoqueVariacaoCatalogo('ficha-tenis', '38', '7'); });
+  await page.waitForTimeout(150);
+  check('Store reflete o estoque do tamanho 38 (7) depois de editar pela tela', await page.evaluate(() => Store.getFicha('ficha-tenis').variacoes.find(v=>v.tamanho==='38').estoqueQtd === 7));
   detalheTexto = await page.locator('#viewRoot').innerText();
   check('A tela mostra o estoque atual recalculado (7, soma dos tamanhos)', detalheTexto.includes('7'));
+
+  // ---------- Adicionar e remover uma linha avulsa (Fase 4/parte 39) ----------
+  await page.evaluate(() => {
+    document.getElementById('fi_novoTamanho_ficha-tenis').value = '45';
+    adicionarVariacaoTamanhoCatalogo('ficha-tenis');
+  });
+  await page.waitForTimeout(150);
+  check('Adicionar um tamanho novo (45) cria a linha na grade', await page.evaluate(() => Store.getFicha('ficha-tenis').variacoes.some(v=>v.tamanho==='45')));
+  detalheTexto = await page.locator('#viewRoot').innerText();
+  check('A tela passa a mostrar 13 campos de tamanho depois de adicionar', await page.evaluate(() => document.querySelectorAll('#viewRoot input[onchange*="salvarEstoqueVariacaoCatalogo"]').length) === 13);
+  const idVariacao45 = await page.evaluate(() => Store.getFicha('ficha-tenis').variacoes.find(v=>v.tamanho==='45').id);
+  await page.evaluate((id) => { removerVariacaoTamanhoCatalogo('ficha-tenis', id); }, idVariacao45);
+  await page.waitForTimeout(150);
+  check('Remover a linha do tamanho 45 tira ela da grade', await page.evaluate(() => !Store.getFicha('ficha-tenis').variacoes.some(v=>v.tamanho==='45')));
+  check('Volta a ter 12 campos depois de remover', await page.evaluate(() => document.querySelectorAll('#viewRoot input[onchange*="salvarEstoqueVariacaoCatalogo"]').length) === 12);
 
   // ---------- Catálogo online: checkbox + descrição ----------
   const checkboxCatalogoAntes = await page.evaluate(() => Store.getFicha('ficha-tenis').visivelCatalogo);

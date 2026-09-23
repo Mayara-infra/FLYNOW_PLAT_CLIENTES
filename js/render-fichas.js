@@ -408,7 +408,9 @@ function renderFichaDetalhe(root, id){
       </div>
 
       <div class="card-header" style="margin-top:20px;"><h2 style="font-size:15px;">Estoque</h2></div>
-      ${ficha.estoqueQtd==null ? `
+      ${ficha.estoqueQtd==null && ficha.temVariacao ? `
+        <div class="note-box info"><span class="icon">📏</span><span>"Tem variação de tamanho" está ligado, mas a grade de tamanhos deste produto ainda não foi criada — sem ela, não tem tamanho nem estoque pra aparecer em lugar nenhum (Vendas, Catálogo Online, aqui). <a onclick="App.navigate('catalogo','${ficha.id}')" style="cursor:pointer;font-weight:600;">Criar a grade de tamanhos agora</a>.</span></div>
+      ` : ficha.estoqueQtd==null ? `
         <p class="small-muted">Estoque não controlado para este produto. Você pode ativar em "Editar dados do produto".</p>
       ` : (()=>{
         const minimo = ficha.estoqueMinimo ?? ficha.estoqueReporEm;

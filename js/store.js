@@ -327,7 +327,7 @@ const Store = {
     }));
 
     estado.custosFixos = (custosRes.data || []).map(c=>({
-      id: c.id, categoria: c.categoria, descricao: c.descricao || '', valorMensal: Number(c.valor_mensal),
+      id: c.id, categoria: c.categoria, categoriaId: c.categoria_id || null, descricao: c.descricao || '', valorMensal: Number(c.valor_mensal),
       dataVencimento: c.data_vencimento || null
     }));
 
@@ -1282,10 +1282,15 @@ const Store = {
   /* ---------------- CUSTOS FIXOS ---------------- */
   addCustoFixo(dados){
     const id = uuidv4();
-    const item = { id, categoria: dados.categoria, descricao: dados.descricao||'', valorMensal: dados.valorMensal, dataVencimento: dados.dataVencimento || null };
+    // Fase 4/parte 42: categoriaId liga este custo fixo a uma categoria de
+    // saída de verdade (ver obterOuCriarCategoriaSaidaPorNome), pra somar
+    // automaticamente no "Planejado" dela em Planejado x Realizado — sem
+    // isso, custo fixo antigo (de antes desta entrega) continua funcionando
+    // igual, só sem o auto-preenchimento.
+    const item = { id, categoria: dados.categoria, categoriaId: dados.categoriaId || null, descricao: dados.descricao||'', valorMensal: dados.valorMensal, dataVencimento: dados.dataVencimento || null };
     this._state.custosFixos.push(item);
     _persistir(_sb().from('custos_fixos').insert({
-      id, company_id: this._companyId, categoria: item.categoria, descricao: item.descricao, valor_mensal: item.valorMensal, data_vencimento: item.dataVencimento
+      id, company_id: this._companyId, categoria: item.categoria, categoria_id: item.categoriaId, descricao: item.descricao, valor_mensal: item.valorMensal, data_vencimento: item.dataVencimento
     }), `custo fixo "${item.categoria}"`);
     return item;
   },
@@ -1294,7 +1299,7 @@ const Store = {
     if(!item) return null;
     Object.assign(item, dados);
     _persistir(_sb().from('custos_fixos').update({
-      categoria: item.categoria, descricao: item.descricao, valor_mensal: item.valorMensal, data_vencimento: item.dataVencimento || null
+      categoria: item.categoria, categoria_id: item.categoriaId || null, descricao: item.descricao, valor_mensal: item.valorMensal, data_vencimento: item.dataVencimento || null
     }).eq('id', id), `custo fixo "${item.categoria}"`);
     return item;
   },
@@ -1387,8 +1392,12 @@ const Store = {
     if(item && item.transferencia) return {erro:'Esta é uma categoria especial do sistema ("Transferência entre contas") e não pode ser excluída.'};
     const emUso = this._state.entradas.some(e=>e.categoriaId===id)
       || this._state.saidas.some(s=>s.categoriaId===id)
-      || this._state.planejado.some(p=>p.categoriaId===id);
-    if(emUso) return {erro:'Esta categoria está sendo usada em lançamentos ou no planejado e não pode ser removida. Remova ou reclassifique os lançamentos primeiro.'};
+      || this._state.planejado.some(p=>p.categoriaId===id)
+      // Fase 4/parte 42 — custo fixo linkado também conta como "em uso":
+      // apagar a categoria sem isso deixaria o custo fixo apontando pra
+      // uma categoria inexistente.
+      || (this._state.custosFixos||[]).some(c=>c.categoriaId===id);
+    if(emUso) return {erro:'Esta categoria está sendo usada em lançamentos, no planejado ou em um custo fixo e não pode ser removida. Remova ou reclassifique isso primeiro.'};
     this._state.categorias = this._state.categorias.filter(c=>c.id!==id);
     _persistir(_sb().from('categorias').delete().eq('id', id), `remoção da categoria "${item ? item.nome : ''}"`);
     return {ok:true};
@@ -1454,6 +1463,21 @@ const Store = {
     const existente = this._state.categorias.find(c=>c.tipo==='entrada' && c.nome.trim().toLowerCase()===alvo.toLowerCase());
     if(existente) return existente;
     return this.addCategoria({ nome: alvo, tipo:'entrada' });
+  },
+
+  /**
+   * Fase 4/parte 42 — mesmo espírito de obterOuCriarCategoriaEntradaPorNome
+   * acima, só que pra categoria de SAÍDA: usado pela tela de Custos Fixos,
+   * pra ligar cada custo fixo a uma categoria de saída de verdade (a mesma
+   * lista usada em Planejado x Realizado) em vez de um texto solto sem
+   * nenhuma relação com o resto do sistema.
+   */
+  obterOuCriarCategoriaSaidaPorNome(nome){
+    const alvo = (nome||'').trim();
+    if(!alvo) return null;
+    const existente = this._state.categorias.find(c=>c.tipo==='saida' && !c.transferencia && c.nome.trim().toLowerCase()===alvo.toLowerCase());
+    if(existente) return existente;
+    return this.addCategoria({ nome: alvo, tipo:'saida' });
   },
 
   /* ---------------- AJUSTE PÓS-7.3 — CATEGORIAS DE PRODUTO ---------------- */

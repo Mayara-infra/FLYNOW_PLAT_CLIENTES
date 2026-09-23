@@ -327,6 +327,63 @@ const testBody = `
   check('removeCategoria funciona para categoria sem nenhum lançamento/planejado', remocaoCatLivre.ok === true);
   check('categoria removida do banco falso', !__db.categorias.some(c=>c.id===catSemUso.id));
 
+  /* ----------------------------------------------------------------
+     Fase 4/parte 42 — Custos Fixos ligados a uma categoria de saída,
+     somando automaticamente no Planejado (pedido: "quero que quando eu
+     cadastre os custos fixos nas categorias, já puxe em planejado x
+     realizado... para não digitar novamente").
+  ---------------------------------------------------------------- */
+  check('obterOuCriarCategoriaSaidaPorNome reaproveita a categoria "Aluguel" já existente (mesmo nome, sem diferenciar caixa)', Store.obterOuCriarCategoriaSaidaPorNome('aluguel').id === catAluguel.id);
+
+  const custoFixoAluguel = Store.addCustoFixo({ categoria:'Aluguel', categoriaId: catAluguel.id, descricao:'', valorMensal: 425, dataVencimento: null });
+  await flush();
+  check('addCustoFixo grava categoria_id vinculado no banco falso', __db.custos_fixos.find(c=>c.id===custoFixoAluguel.id).categoria_id === catAluguel.id);
+
+  // catAluguel já tinha planejado manual de 1200 (definido lá em cima) — o
+  // custo fixo de 425 deve SOMAR em cima disso (mesma regra de cartão).
+  const pxrComCustoFixo = Calc.planejadoXRealizado(Store.get(), 8, 2026);
+  const linhaAluguelComCustoFixo = pxrComCustoFixo.find(l=>l.categoria.id===catAluguel.id);
+  check('planejadoXRealizado expõe previstoCustoFixo (425) separado do manual', Math.abs(linhaAluguelComCustoFixo.previstoCustoFixo - 425) < 0.001);
+  check('estimado soma manual (1200) + custo fixo (425) = 1625', Math.abs(linhaAluguelComCustoFixo.estimado - 1625) < 0.001);
+
+  // Custo fixo é recorrente — sem parcela de cartão nenhuma em dezembro, mas
+  // o custo fixo ainda soma igual (não é ligado a mês/ano nenhum).
+  const pxrDezembroComCustoFixo = Calc.planejadoXRealizado(Store.get(), 12, 2026);
+  const linhaAluguelDezembroCF = pxrDezembroComCustoFixo.find(l=>l.categoria.id===catAluguel.id);
+  check('custo fixo soma em QUALQUER mês (recorrente, não tem data) — dezembro também tem os 425', !!linhaAluguelDezembroCF && Math.abs(linhaAluguelDezembroCF.previstoCustoFixo - 425) < 0.001);
+
+  // Categoria nova, sem nenhum planejado manual nem cartão — só o custo fixo
+  // já deve fazer a categoria aparecer no comparativo (mesmo pedido já
+  // aplicado a Compras no Cartão, agora vale pra Custos Fixos também).
+  const catAgua = Store.obterOuCriarCategoriaSaidaPorNome('Água');
+  await flush();
+  check('obterOuCriarCategoriaSaidaPorNome cria a categoria "Água" (tipo saída) quando não existe ainda', __db.categorias.some(c=>c.id===catAgua.id && c.tipo==='saida'));
+  const custoFixoAgua = Store.addCustoFixo({ categoria: catAgua.nome, categoriaId: catAgua.id, descricao:'', valorMensal: 90, dataVencimento: null });
+  await flush();
+  const linhaAgua = Calc.planejadoXRealizado(Store.get(), 8, 2026).find(l=>l.categoria.id===catAgua.id);
+  check('categoria só com Custo Fixo (sem planejado manual nem lançamento) já aparece em Planejado x Realizado', !!linhaAgua && linhaAgua.estimadoManual===null && Math.abs(linhaAgua.estimado - 90) < 0.001);
+
+  // Editar o custo fixo pra outra categoria muda o vínculo corretamente.
+  Store.updateCustoFixo(custoFixoAgua.id, { categoria: catAluguel.nome, categoriaId: catAluguel.id, descricao:'', valorMensal: 90, dataVencimento: null });
+  await flush();
+  check('updateCustoFixo grava a troca de categoria_id no banco falso', __db.custos_fixos.find(c=>c.id===custoFixoAgua.id).categoria_id === catAluguel.id);
+  const linhaAguaSemCusto = Calc.planejadoXRealizado(Store.get(), 8, 2026).find(l=>l.categoria.id===catAgua.id);
+  check('depois de mudar de categoria, a categoria antiga (Água) some do comparativo (não tinha mais nada ligado a ela)', !linhaAguaSemCusto);
+  const linhaAluguelDoisCustos = Calc.planejadoXRealizado(Store.get(), 8, 2026).find(l=>l.categoria.id===catAluguel.id);
+  check('categoria nova (Aluguel) agora soma os DOIS custos fixos (425+90=515) além do manual (1200) = 1715', Math.abs(linhaAluguelDoisCustos.estimado - 1715) < 0.001);
+
+  // Categoria em uso por um Custo Fixo não pode ser excluída (mesma regra já
+  // aplicada a lançamentos/planejado).
+  const remocaoCatComCustoFixo = Store.removeCategoria(catAluguel.id);
+  check('removeCategoria bloqueia exclusão de categoria usada por um Custo Fixo', !!remocaoCatComCustoFixo.erro);
+
+  Store.removeCustoFixo(custoFixoAluguel.id);
+  Store.removeCustoFixo(custoFixoAgua.id);
+  await flush();
+  check('removeCustoFixo remove os dois custos fixos do banco falso', __db.custos_fixos.filter(c=>c.categoria_id===catAluguel.id).length === 0);
+  const linhaAluguelSemCustoFixo = Calc.planejadoXRealizado(Store.get(), 8, 2026).find(l=>l.categoria.id===catAluguel.id);
+  check('depois de remover os custos fixos, o estimado volta a ser só o manual (1200)', Math.abs(linhaAluguelSemCustoFixo.estimado - 1200) < 0.001 && linhaAluguelSemCustoFixo.previstoCustoFixo === 0);
+
   // ---------------- Etapa 3: clientes / vendas ----------------
   const clienteJoao = Store.addCliente({ nome:'João', telefone:'11999990000' });
   await flush();

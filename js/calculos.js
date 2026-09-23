@@ -464,6 +464,20 @@ const Calc = {
   },
 
   /**
+   * Fase 4/parte 42 — soma do valor mensal dos Custos Fixos vinculados a
+   * uma categoria de saída (Store.obterOuCriarCategoriaSaidaPorNome liga
+   * cada custo fixo a uma categoria de verdade). Diferente de uma parcela
+   * de cartão (que só vale num mês específico), um custo fixo é recorrente
+   * — o mesmo valor mensal vale pra qualquer mês/ano, então esta função não
+   * recebe mês/ano nenhum. Usado por planejadoXRealizado para "puxar"
+   * automaticamente o valor planejado da categoria, sem a usuária ter que
+   * digitar de novo o mesmo número que já cadastrou em Custos Fixos.
+   */
+  custosFixosPorCategoria(custosFixos, categoriaId){
+    return (custosFixos||[]).filter(c=>c.categoriaId===categoriaId).reduce((s,c)=>s+(Number(c.valorMensal)||0), 0);
+  },
+
+  /**
    * Ajuste 19, ponto 5 — pedido da usuária: "quero que os custos fixos
    * cadastrados seja usado automaticamente dentro das fichas técnicas,
    * que o valor já venha como indicação pra ser usado por produto."
@@ -617,6 +631,10 @@ const Calc = {
     entradasMes.forEach(e=>{ if(e.categoriaId) categoriasRelevantes.add(e.categoriaId); });
     saidasMes.forEach(s=>{ if(s.categoriaId) categoriasRelevantes.add(s.categoriaId); });
     parcelasCartaoMes.forEach(({compra})=>{ if(compra.categoriaId) categoriasRelevantes.add(compra.categoriaId); });
+    // Fase 4/parte 42 — pedido da usuária: um Custo Fixo vinculado a uma
+    // categoria já faz ela aparecer aqui, mesmo sem nenhum Planejado manual
+    // definido nem nenhuma Saída lançada ainda neste mês.
+    (state.custosFixos||[]).forEach(c=>{ if(c.categoriaId) categoriasRelevantes.add(c.categoriaId); });
 
     const linhas = [...categoriasRelevantes].map(categoriaId=>{
       const categoria = (state.categorias||[]).find(c=>c.id===categoriaId);
@@ -630,13 +648,19 @@ const Calc = {
       const previstoCartao = parcelasCartaoMes
         .filter(({compra})=>compra.categoriaId===categoriaId)
         .reduce((s,{parcela})=>s+(Number(parcela.valor)||0), 0);
-      const estimado = (estimadoManual!=null || previstoCartao>0) ? (estimadoManual||0) + previstoCartao : null;
+      // Fase 4/parte 42 — pedido da usuária: "quero que quando eu cadastre
+      // os custos fixos nas categorias, já puxe em planejado x realizado...
+      // para não digitar novamente". Custo fixo é recorrente (não tem
+      // mês/ano), então soma igual em qualquer mês, do mesmo jeito que
+      // previstoCartao já soma em cima do estimado manual.
+      const previstoCustoFixo = this.custosFixosPorCategoria(state.custosFixos, categoriaId);
+      const estimado = (estimadoManual!=null || previstoCartao>0 || previstoCustoFixo>0) ? (estimadoManual||0) + previstoCartao + previstoCustoFixo : null;
       const realizado = categoria.tipo==='entrada'
         ? this.somaLancamentos(entradasMes.filter(e=>e.categoriaId===categoriaId))
         : this.somaLancamentos(saidasMes.filter(s=>s.categoriaId===categoriaId));
       const diferenca = estimado!=null ? (realizado - estimado) : null;
       const diferencaPct = (estimado!=null && estimado>0) ? (diferenca/estimado)*100 : null;
-      return { categoria, estimado, estimadoManual, previstoCartao, realizado, diferenca, diferencaPct };
+      return { categoria, estimado, estimadoManual, previstoCartao, previstoCustoFixo, realizado, diferenca, diferencaPct };
     }).filter(Boolean);
 
     linhas.sort((a,b)=> a.categoria.tipo===b.categoria.tipo ? a.categoria.nome.localeCompare(b.categoria.nome) : (a.categoria.tipo==='entrada'?-1:1));

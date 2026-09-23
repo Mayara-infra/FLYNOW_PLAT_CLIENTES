@@ -1,7 +1,21 @@
 /* =====================================================================
    PRECIFICAÇÃO FLYNOW — Tela: Custos Fixos
+   ---------------------------------------------------------------------
+   Fase 4/parte 42 — pedido da usuária: "quero que quando eu cadastre os
+   custos fixos nas categorias, já puxe em planejado x realizado em lista
+   suspensa, para não digitar novamente e também nos custos fixos para
+   colocar só o valor." Até aqui, o campo "Categoria" era um texto livre
+   (com sugestões fixas em CATEGORIAS_CUSTO_FIXO_SUGESTOES, sem nenhuma
+   relação com o resto do sistema) — cadastrar "Aluguel" aqui e "Aluguel"
+   de novo em Planejado x Realizado eram duas coisas completamente
+   desligadas, obrigando a digitar/redigitar o mesmo valor duas vezes.
+   Agora o campo é uma lista suspensa de verdade com as categorias de
+   SAÍDA já cadastradas (Store.obterOuCriarCategoriaSaidaPorNome cria uma
+   nova na hora, se for preciso) — e o valor mensal de cada custo fixo
+   passa a somar automaticamente no "Planejado" da categoria vinculada,
+   em Planejado x Realizado, sem precisar definir esse valor de novo lá
+   (ver Calc.custosFixosPorCategoria e Calc.planejadoXRealizado).
    ===================================================================== */
-const CATEGORIAS_CUSTO_FIXO = ['Aluguel','Salários','Pró-labore','Energia','Internet','Contabilidade','Sistemas','Telefone','Água','Outros'];
 
 window._buscaCustosFixos = window._buscaCustosFixos || '';
 
@@ -74,15 +88,37 @@ function renderListaCustosFixos(){
 }
 
 function abrirFormCustoFixo(id){
-  const item = id ? Store.get().custosFixos.find(c=>c.id===id) : null;
+  const state = Store.get();
+  const item = id ? state.custosFixos.find(c=>c.id===id) : null;
+  const categoriasSaida = state.categorias.filter(c=>c.tipo==='saida' && !c.transferencia).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+  // Ficha já vinculada a uma categoria de verdade (categoriaId) usa ela
+  // direto. Custo fixo cadastrado ANTES desta entrega só tem o texto livre
+  // "categoria" — tenta achar uma categoria de saída já existente com o
+  // mesmo nome (sem diferenciar maiúsculas/acentos de caixa); se achar,
+  // pré-seleciona ela (e ao salvar de novo, mesmo sem mudar nada, o
+  // vínculo passa a existir); se não achar, cai em "+ Nova categoria" com
+  // o texto antigo já preenchido, pronto pra criar/ligar ao salvar.
+  let categoriaIdAtual = item ? item.categoriaId : null;
+  if(item && !categoriaIdAtual && item.categoria){
+    const achada = categoriasSaida.find(c=>c.nome.trim().toLowerCase()===item.categoria.trim().toLowerCase());
+    if(achada) categoriaIdAtual = achada.id;
+  }
   const html = `
     <button class="modal-close" onclick="Modal.closeCustom()">×</button>
     <h3>${item?'Editar':'Novo'} custo fixo</h3>
     <div class="form-grid single">
       <div class="field">
         <label>Categoria</label>
-        <input type="text" id="cf_categoria" list="listaCategoriasFixo" value="${item?escapeHtml(item.categoria):'Aluguel'}">
-        <datalist id="listaCategoriasFixo">${CATEGORIAS_CUSTO_FIXO.map(c=>`<option value="${c}">`).join('')}</datalist>
+        <select id="cf_categoriaSelect" onchange="_cfToggleNovaCategoria()">
+          ${categoriasSaida.map(c=>`<option value="${c.id}" ${categoriaIdAtual===c.id?'selected':''}>${escapeHtml(c.nome)}</option>`).join('')}
+          <option value="__nova__" ${!categoriaIdAtual?'selected':''}>+ Nova categoria de saída...</option>
+        </select>
+        <span class="help">Mesma lista de categorias de saída de Planejado x Realizado — o valor mensal deste custo fixo passa a somar automaticamente no planejado dela, sem digitar de novo lá.</span>
+      </div>
+      <div class="field" id="cf_novaCategoriaWrap" style="${categoriaIdAtual?'display:none;':''}">
+        <label>Nome da nova categoria de saída</label>
+        <input type="text" id="cf_categoriaNova" value="${item && !categoriaIdAtual ? escapeHtml(item.categoria) : ''}" placeholder="Ex: Aluguel">
+        <span class="error-msg">Informe o nome da categoria.</span>
       </div>
       <div class="field"><label>Descrição</label><input type="text" id="cf_descricao" value="${item?escapeHtml(item.descricao):''}" placeholder="Opcional"></div>
       <div class="field">
@@ -103,15 +139,31 @@ function abrirFormCustoFixo(id){
   `;
   Modal.openCustom(html);
 }
+/** Mostra/esconde o campo de texto pra criar uma categoria de saída nova, conforme o seletor de Categoria. */
+function _cfToggleNovaCategoria(){
+  const sel = document.getElementById('cf_categoriaSelect');
+  const wrap = document.getElementById('cf_novaCategoriaWrap');
+  if(wrap) wrap.style.display = (sel && sel.value==='__nova__') ? '' : 'none';
+}
 function salvarCustoFixo(id){
   const valor = numInput('cf_valor');
   if(valor<0 || document.getElementById('cf_valor').value===''){ setErro('cf_valor', true); showToast('Informe um valor válido.', 'erro'); return; }
+  const selecionado = document.getElementById('cf_categoriaSelect').value;
+  let categoriaObj;
+  if(selecionado==='__nova__'){
+    const nomeNovo = txtInput('cf_categoriaNova');
+    if(!nomeNovo){ setErro('cf_categoriaNova', true); showToast('Informe o nome da categoria.', 'erro'); return; }
+    categoriaObj = Store.obterOuCriarCategoriaSaidaPorNome(nomeNovo);
+  }else{
+    categoriaObj = Store.getCategoria(selecionado);
+  }
+  if(!categoriaObj){ showToast('Escolha ou crie uma categoria.', 'erro'); return; }
   const dataVencimento = document.getElementById('cf_dataVencimento').value || null;
-  const dados = { categoria: txtInput('cf_categoria')||'Outros', descricao: txtInput('cf_descricao'), valorMensal: valor, dataVencimento };
+  const dados = { categoria: categoriaObj.nome, categoriaId: categoriaObj.id, descricao: txtInput('cf_descricao'), valorMensal: valor, dataVencimento };
   if(id) Store.updateCustoFixo(id, dados); else Store.addCustoFixo(dados);
   Modal.closeCustom();
   App.rerender();
-  showToast('Custo fixo salvo.');
+  showToast('Custo fixo salvo — o valor já aparece automaticamente em Planejado x Realizado.');
 }
 function excluirCustoFixo(id){
   if(!confirmar('Excluir este custo fixo?')) return;

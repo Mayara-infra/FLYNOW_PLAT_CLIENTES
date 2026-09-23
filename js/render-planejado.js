@@ -40,7 +40,7 @@ function renderPlanejadoXRealizado(root){
             <tr>
               <td data-label="Categoria"><b>${escapeHtml(l.categoria.nome)}</b></td>
               <td data-label="Tipo"><span class="badge ${l.categoria.tipo==='entrada'?'badge-verde':'badge-erro'}">${l.categoria.tipo==='entrada'?'Entrada':'Saída'}</span></td>
-              <td data-label="Planejado" class="num">${l.estimado!=null ? `${fmtBRL(l.estimado)}${l.previstoCartao>0?`<div class="small-muted" style="font-size:11px;font-weight:400;">${l.estimadoManual?`${fmtBRL(l.estimadoManual)} manual + `:''}${fmtBRL(l.previstoCartao)} de cartão</div>`:''}` : '<span class="small-muted">não definido</span>'}</td>
+              <td data-label="Planejado" class="num">${l.estimado!=null ? `${fmtBRL(l.estimado)}${(l.previstoCartao>0||l.previstoCustoFixo>0)?`<div class="small-muted" style="font-size:11px;font-weight:400;">${l.estimadoManual?`${fmtBRL(l.estimadoManual)} manual + `:''}${[l.previstoCustoFixo>0?`${fmtBRL(l.previstoCustoFixo)} de custo fixo`:null, l.previstoCartao>0?`${fmtBRL(l.previstoCartao)} de cartão`:null].filter(Boolean).join(' + ')}</div>`:''}${(l.estimadoManual!=null && l.previstoCustoFixo>0)?`<div class="small-muted" style="font-size:11px;color:var(--erro);" title="Esta categoria tem um valor manual definido aqui E um Custo Fixo vinculado — os dois são somados. Se o valor manual já era o mesmo custo fixo digitado à mão, edite/apague o valor manual pra não contar em dobro.">⚠️ confira se não é contagem em dobro</div>`:''}` : '<span class="small-muted">não definido</span>'}</td>
               <td data-label="Realizado" class="num"><b>${fmtBRL(l.realizado)}</b></td>
               <td data-label="Diferença" class="num">${l.diferenca!=null ? `<span style="color:${_corDiferenca(l)};font-weight:700;">${l.diferenca>=0?'+':''}${fmtBRL(l.diferenca)}${l.diferencaPct!=null?` (${l.diferencaPct>=0?'+':''}${fmtPct(l.diferencaPct)})`:''}</span>` : '—'}</td>
               <td data-label="" style="text-align:right;"><button class="btn-icon" onclick="abrirFormPlanejado('${l.categoria.id}')">✏️</button></td>
@@ -143,7 +143,7 @@ function abrirFormPlanejado(categoriaId){
     <div class="form-grid single">
       <div class="field">
         <label>Categoria</label>
-        <select id="pxr_categoria" ${categoriaId?'disabled':''}>
+        <select id="pxr_categoria" ${categoriaId?'disabled':''} onchange="_pxrAtualizarNotaAutomatico()">
           ${state.categorias.filter(c=>!c.transferencia).map(c=>`<option value="${c.id}" ${categoriaId===c.id?'selected':''}>${escapeHtml(c.nome)} (${c.tipo==='entrada'?'entrada':'saída'})</option>`).join('')}
         </select>
         <!-- Ajuste 19, ponto 2 — "Transferência entre contas" não aparece
@@ -152,9 +152,10 @@ function abrirFormPlanejado(categoriaId){
 
       </div>
       <div class="field">
-        <label>Valor planejado <span class="req">*</span></label>
+        <label>Valor planejado (manual) <span class="req">*</span></label>
         <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="pxr_valor" value="${atual?atual.valorEstimado:''}" placeholder="0,00"></div>
         <span class="error-msg">Informe um valor válido (maior ou igual a zero).</span>
+        <span class="help" id="pxr_notaAutomatico"></span>
       </div>
     </div>
     <div class="modal-actions">
@@ -163,6 +164,33 @@ function abrirFormPlanejado(categoriaId){
     </div>
   `;
   Modal.openCustom(html);
+  _pxrAtualizarNotaAutomatico();
+}
+
+/**
+ * Fase 4/parte 42 — mostra, dentro do formulário de "Definir valor
+ * planejado", quanto já vem automaticamente de Custo Fixo/Compras no
+ * cartão pra categoria escolhida, pra deixar claro que o valor manual
+ * digitado aqui SOMA em cima disso (evita duplicar o mesmo número que já
+ * foi cadastrado em Custos Fixos).
+ */
+function _pxrAtualizarNotaAutomatico(){
+  const state = Store.get();
+  const { mes, ano } = window._filtroPlanejado;
+  const categoriaEl = document.getElementById('pxr_categoria');
+  const nota = document.getElementById('pxr_notaAutomatico');
+  if(!categoriaEl || !nota) return;
+  const categoriaId = categoriaEl.value;
+  const previstoCartao = Calc.parcelasCartaoNoMes(state.comprasCartao, mes, ano)
+    .filter(({compra})=>compra.categoriaId===categoriaId)
+    .reduce((s,{parcela})=>s+(Number(parcela.valor)||0), 0);
+  const previstoCustoFixo = Calc.custosFixosPorCategoria(state.custosFixos, categoriaId);
+  const partes = [];
+  if(previstoCustoFixo>0) partes.push(`${fmtBRL(previstoCustoFixo)} de Custo Fixo`);
+  if(previstoCartao>0) partes.push(`${fmtBRL(previstoCartao)} de cartão`);
+  nota.textContent = partes.length
+    ? `Este valor é somado automaticamente a ${partes.join(' + ')} já vinculado(s) a esta categoria — deixe em 0 se o planejado dela já vem só disso.`
+    : '';
 }
 function salvarPlanejado(){
   const categoriaId = document.getElementById('pxr_categoria').value;
