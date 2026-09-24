@@ -530,11 +530,13 @@ const Carrinho = {
     document.getElementById('catCarrinhoOverlay').style.display = 'none';
   },
   atualizarBadge(){
+    // O ícone do cabeçalho fica sempre visível, mesmo com o carrinho
+    // zerado (pedido da usuária) — só o número muda. O botão flutuante
+    // (FAB) do rodapé segue o mesmo total, pra nunca ficar dessincronizado.
     const total = carrinho.reduce((s,it)=>s+it.qtd, 0);
-    const btn = document.getElementById('catCarrinhoBtn');
-    const qtdEl = document.getElementById('catCarrinhoQtd');
-    qtdEl.textContent = total;
-    btn.style.display = total>0 ? 'flex' : 'none';
+    document.getElementById('catCarrinhoQtd').textContent = total;
+    const fabQtdEl = document.getElementById('catCarrinhoFabQtd');
+    if(fabQtdEl) fabQtdEl.textContent = total;
   },
   alterarQtd(chave, delta){
     const item = carrinho.find(it=>it.chave===chave);

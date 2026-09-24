@@ -7,7 +7,7 @@
 <meta name="description" content="Catálogo online — escolha os produtos e faça seu pedido pelo WhatsApp.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/catalogo-publico.css?v=5">
+<link rel="stylesheet" href="css/catalogo-publico.css?v=6">
 <!-- Página pública, sem login — não carrega o app inteiro (index.html), só o
      necessário: cliente Supabase (leitura pública via view, ver sql/028) e um
      punhado de helpers de formatação já usados no resto do sistema. -->
@@ -30,7 +30,7 @@
       <div class="cat-marca">Catálogo Online</div>
       <h1 id="catEmpresaNome">Carregando…</h1>
     </div>
-    <button id="catCarrinhoBtn" class="cat-carrinho-btn" style="display:none;" onclick="Carrinho.abrir()" aria-label="Ver carrinho">
+    <button id="catCarrinhoBtn" class="cat-carrinho-btn" onclick="Carrinho.abrir()" aria-label="Ver carrinho">
       🛒 <span id="catCarrinhoQtd" class="cat-carrinho-qtd">0</span>
     </button>
   </div>
@@ -87,6 +87,15 @@
 
 <div id="catToast" class="cat-toast"></div>
 
-<script src="js/catalogo-publico.js?v=7"></script>
+<!-- Botão flutuante do carrinho: o ícone do cabeçalho rola junto com a
+     página, então quando o cliente já desceu pra ver os produtos ele some
+     de vista — esta "bolinha" fica fixa no canto da tela o tempo todo,
+     acompanhando a rolagem, com o mesmo total de itens do ícone do topo. -->
+<button id="catCarrinhoFab" class="cat-carrinho-fab" onclick="Carrinho.abrir()" aria-label="Ver carrinho">
+  🛒
+  <span id="catCarrinhoFabQtd" class="cat-carrinho-fab-qtd">0</span>
+</button>
+
+<script src="js/catalogo-publico.js?v=8"></script>
 </body>
 </html>

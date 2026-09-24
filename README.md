@@ -1862,3 +1862,31 @@ A Mayara mandou 2 prints da tela de 4 Caixinhas mostrando a coluna "Descrição"
 
 - **`tests/test-caixinhas-excluir-lancamento-render.js`** (novo, Playwright): monta um lançamento com a MESMA descrição longa reportada pela usuária, numa tela de largura normal (não gigante), e confirma que (1) a tabela está dentro do wrapper de rolagem, (2) o botão de excluir existe e tem posição/tamanho visíveis, (3) o clique nele **realmente funciona** (o teste usa o clique de verdade do Playwright, que falha com timeout se o elemento estiver coberto/inacessível — o mesmo problema que a usuária relatou), removendo o lançamento certo do Store sem afetar os demais nem a Saída real vinculada a outro lançamento. 9/9 checks, nenhum erro de JS. **Confirmado que o teste realmente pega o bug:** rodado de propósito contra a versão SEM a correção, o clique estourou timeout com o erro exato `<div class="card">…</div> intercepts pointer events` — a mesma causa raiz relatada pela usuária — antes de restaurar a correção.
 - **Regressão completa** (todos os 67 arquivos de teste): 66 passando; a única falha (`tests/test-ui-smoke.js`) é a mesma pré-existente, sem relação com esta entrega.
+
+## 68. Catálogo Online — carrinho do cabeçalho sempre visível (mesmo zerado) + botão flutuante do carrinho no rodapé
+
+Pedido da Mayara: *"gostaria que além do carrinho em cima (que quero fixo mesmo zerado), ele ficasse volante em baixo, tipo uma bolinha que acompanhasse a página"*.
+
+**Causa do "sempre zerado sumia":** desde a Entrega 57 (redesenho da vitrine), o ícone do carrinho mora no cabeçalho e só aparece (`display:flex`) depois que o primeiro item é adicionado — com o carrinho vazio ele ficava com `display:none`, então o cliente só descobria que existe um carrinho depois de adicionar algo por outro caminho (o próprio card do produto). E como o cabeçalho não é fixo (`position:relative`, rola junto com a página), assim que o cliente descia pra ver mais produtos o ícone saía de vista de qualquer forma — não tinha como voltar ao carrinho sem rolar de volta ao topo.
+
+**Feito:**
+
+- **Ícone do cabeçalho sempre visível.** Continua no mesmo lugar de sempre, mas agora aparece desde que a página carrega, mostrando "0" — só o número muda conforme o carrinho enche/esvazia. Nunca mais some.
+- **Botão flutuante novo (FAB).** Uma "bolinha" 🛒 fixa no canto inferior direito da tela (`position:fixed`), com o mesmo número de itens do ícone do cabeçalho, sincronizados sempre juntos. Como é `fixed` (não rola com a página), fica acompanhando o cliente o tempo todo, mesmo depois de descer bastante na grade de produtos — clicar nela abre o mesmo painel do carrinho de sempre. Em telas pequenas, respeita a área "segura" do aparelho (notch/barra de gestos) com `env(safe-area-inset-bottom)`.
+- O aviso de "Adicionado ao carrinho." (toast) subiu um pouco no rodapé pra nunca ficar por cima da bolinha nova.
+
+**Por baixo do capô.**
+
+- **`catalogo.html`**: tirado o `style="display:none;"` inline do `#catCarrinhoBtn` (cabeçalho); novo `<button id="catCarrinhoFab">` no fim do `<body>` (fora do `<header>`, pra `position:fixed` valer relativo à tela inteira, não ao cabeçalho).
+- **`js/catalogo-publico.js`**: `Carrinho.atualizarBadge()` não esconde mais o botão do cabeçalho (`btn.style.display = total>0 ? 'flex' : 'none'` virou só atualizar o texto) e passou a atualizar também `#catCarrinhoFabQtd` com o mesmo total.
+- **`css/catalogo-publico.css`**: nova classe `.cat-carrinho-fab` (56px, redondo, sombra, `z-index:45` — fica abaixo do painel do carrinho e do modal de produto, que têm `z-index` 50+, então some sozinho atrás deles quando abertos) e `.cat-carrinho-fab-qtd` (badge branco, mesmo padrão visual do badge do cabeçalho). `.cat-toast` ganhou `bottom:88px` (antes 24px) e `max-width` pra nunca mais encostar na bolinha.
+
+### 68. Testes realizados
+
+- **`tests/test-catalogo-carrinho-flutuante-render.js`** (novo, 14 verificações): ícone do cabeçalho visível com "0" assim que a página carrega, sem esperar nenhum item; FAB existe, é `position:fixed` e também começa com "0"; adicionar 1 item atualiza os dois badges juntos para "1"; clicar no FAB abre o painel de sempre com o item certo dentro; remover o item volta os dois badges pra "0" **sem nenhum dos dois sumir da tela** (o ponto central do pedido). Nenhum erro de JS.
+- **Regressão completa** (todos os 68 arquivos de teste, incluindo o novo): 67 passando; a única falha (`tests/test-ui-smoke.js`) é a mesma pré-existente, sem relação com esta entrega.
+- Nenhum teste pré-existente precisou de ajuste — os ids/classes/funções do carrinho "clássico" (`#catCarrinhoBtn`, `#catCarrinhoQtd`, `Carrinho.abrir/fechar/atualizarBadge`) foram preservados de propósito; o FAB é só um segundo caminho pro mesmo painel.
+
+### 68. O que rodar
+
+Nenhum SQL novo — mudança só de tela (HTML/CSS/JS da vitrine pública). Basta subir os arquivos alterados: `catalogo.html`, `css/catalogo-publico.css`, `js/catalogo-publico.js`.

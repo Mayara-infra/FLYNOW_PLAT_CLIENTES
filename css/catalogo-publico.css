@@ -71,6 +71,28 @@ button{font-family:inherit;cursor:pointer;}
 .cat-carrinho-btn:hover{background:rgba(255,255,255,.26);}
 .cat-carrinho-qtd{background:#fff;color:var(--cat-azul-900);border-radius:20px;padding:1px 8px;font-size:12.5px;}
 
+/* Botão flutuante do carrinho (FAB) — fica fixo no canto inferior da tela
+   e acompanha a rolagem da página, complementando o ícone do cabeçalho
+   (que rola junto com o conteúdo e some de vista). Mesma badge de
+   quantidade, atualizada junto com a do topo em Carrinho.atualizarBadge(). */
+.cat-carrinho-fab{
+  position:fixed;right:18px;bottom:18px;z-index:45;
+  width:56px;height:56px;border-radius:50%;
+  background:var(--cat-azul-900);color:#fff;border:none;
+  font-size:24px;line-height:1;
+  display:flex;align-items:center;justify-content:center;
+  box-shadow:0 8px 22px rgba(33,31,51,.38);
+  transition:transform .15s ease,background .15s ease;
+}
+.cat-carrinho-fab:hover{background:var(--cat-acento-600);transform:translateY(-2px);}
+.cat-carrinho-fab-qtd{
+  position:absolute;top:-3px;right:-3px;
+  background:#fff;color:var(--cat-azul-900);
+  border-radius:20px;min-width:20px;height:20px;padding:0 5px;
+  font-size:11px;font-weight:700;line-height:20px;text-align:center;
+  box-shadow:0 1px 4px rgba(0,0,0,.22);
+}
+
 .cat-header-busca{position:relative;max-width:1180px;margin:16px auto 0;}
 .cat-busca-icone{position:absolute;left:14px;top:50%;transform:translateY(-50%);font-size:14px;opacity:.55;pointer-events:none;}
 .cat-busca-input{width:100%;border:none;border-radius:12px;padding:12px 14px 12px 38px;font-size:14px;font-family:inherit;background:#fff;box-shadow:0 6px 18px rgba(0,0,0,.16);}
@@ -162,7 +184,9 @@ button{font-family:inherit;cursor:pointer;}
 .cat-btn-whatsapp:disabled{background:#DEDCE8;color:var(--cat-texto-fraco);cursor:not-allowed;}
 .cat-aviso-whatsapp{color:var(--cat-alerta);font-size:12px;margin:8px 0 0;}
 
-.cat-toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);background:var(--cat-azul-900);color:#fff;padding:10px 18px;border-radius:24px;font-size:13.5px;font-weight:600;opacity:0;pointer-events:none;transition:.2s;z-index:60;}
+/* bottom:88px (24px de sempre + espaço da bolinha do carrinho) pra nunca
+   sobrepor o novo botão flutuante, que também mora no canto inferior. */
+.cat-toast{position:fixed;left:50%;bottom:88px;transform:translate(-50%,20px);background:var(--cat-azul-900);color:#fff;padding:10px 18px;max-width:calc(100% - 110px);text-align:center;border-radius:24px;font-size:13.5px;font-weight:600;opacity:0;pointer-events:none;transition:.2s;z-index:60;}
 .cat-toast.mostrar{opacity:1;transform:translate(-50%,0);}
 
 /* ---------------- Modal de detalhes do produto (Fase 4, parte 37) ---------------- */
@@ -200,4 +224,5 @@ button{font-family:inherit;cursor:pointer;}
   .cat-carrinho-painel{width:100%;height:auto;max-height:85vh;border-radius:18px 18px 0 0;}
   .cat-detalhe-overlay{padding:0;align-items:flex-end;}
   .cat-detalhe-painel{max-height:92vh;border-radius:18px 18px 0 0;}
+  .cat-carrinho-fab{right:14px;bottom:calc(14px + env(safe-area-inset-bottom,0px));}
 }
