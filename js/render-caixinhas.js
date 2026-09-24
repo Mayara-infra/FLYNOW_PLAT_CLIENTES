@@ -114,6 +114,7 @@ function renderCaixinhas(root){
           <div class="small-muted" style="margin-bottom:8px;">Entradas: ${fmtBRL(resumo.totalEntradas)} · Saídas: ${fmtBRL(resumo.totalSaidas)}</div>
           <button class="btn btn-secondary btn-sm" onclick="abrirRetiradaCaixinha('${c.tipo}')">− Registrar retirada</button>
           ${resumo.lancamentos.length===0 ? `<p class="small-muted" style="margin-top:10px;">Nenhum lançamento ainda.</p>` : `
+          <div style="overflow-x:auto;">
           <table class="data-table" style="margin-top:10px;">
             <thead><tr><th>Data</th><th>Tipo</th><th class="num">Valor</th><th>Descrição</th><th></th></tr></thead>
             <tbody>
@@ -122,12 +123,13 @@ function renderCaixinhas(root){
                   <td data-label="Data">${fmtData(l.data+'T00:00:00')}</td>
                   <td data-label="Tipo"><span class="badge ${l.tipo==='entrada'?'badge-verde':'badge-alerta'}">${l.tipo}</span></td>
                   <td data-label="Valor" class="num">${fmtBRL(l.valor)}</td>
-                  <td data-label="Descrição">${escapeHtml(l.descricao)||'—'}</td>
-                  <td data-label=""><button class="btn-icon" onclick="excluirLancamentoCaixinha('${l.id}')">🗑️</button></td>
+                  <td data-label="Descrição" style="max-width:220px;white-space:normal;word-break:break-word;">${escapeHtml(l.descricao)||'—'}</td>
+                  <td data-label=""><button class="btn-icon" onclick="excluirLancamentoCaixinha('${l.id}')" title="Excluir lançamento">🗑️</button></td>
                 </tr>
               `).join('')}
             </tbody>
           </table>
+          </div>
           ${resumo.lancamentos.length>10 ? `<p class="small-muted" style="margin-top:6px;">Mostrando os 10 mais recentes de ${resumo.lancamentos.length}.</p>` : ''}
           `}
         </div>
