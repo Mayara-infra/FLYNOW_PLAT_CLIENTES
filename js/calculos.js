@@ -612,9 +612,21 @@ const Calc = {
 
   /**
    * Monta a comparação Planejado x Realizado de um mês/ano, categoria a
-   * categoria. Para cada categoria com planejado OU com lançamentos
-   * naquele mês, calcula o realizado (soma real de entradas/saídas) e
-   * compara com o valor estimado cadastrado (quando existir).
+   * categoria.
+   *
+   * Pedido da usuária (Ajuste pós-69): "quero que no planejado e
+   * realizado já venha todos os custos na tabela em todos os meses, e
+   * fique somente para editar (...) resumindo todos os meses tenha
+   * todas as categorias somente para editar" — antes, uma categoria só
+   * aparecia aqui se tivesse um Planejado manual, algum lançamento
+   * naquele mês, uma parcela de cartão ou um Custo Fixo vinculado; sem
+   * nenhum desses, ela simplesmente sumia da tela, obrigando a usuária a
+   * "adicionar" a categoria de novo todo mês via "+ Definir valor
+   * planejado". Agora a lista é sempre TODAS as categorias cadastradas
+   * (menos "Transferência entre contas" — nunca conta como faturamento
+   * nem despesa, ver Ajuste 19), em qualquer mês: a tela vira só uma
+   * lista para EDITAR, nunca para adicionar uma categoria que já existe
+   * no cadastro.
    */
   planejadoXRealizado(state, mes, ano){
     const entradasMes = this.filtrarPorMes(state.entradas, mes, ano);
@@ -626,23 +638,14 @@ const Calc = {
     // somado na hora de montar esta tela — ver Calc.parcelasCartaoNoMes).
     const parcelasCartaoMes = this.parcelasCartaoNoMes(state.comprasCartao, mes, ano);
 
-    const categoriasRelevantes = new Set();
-    planejadoMes.forEach(p=>categoriasRelevantes.add(p.categoriaId));
-    entradasMes.forEach(e=>{ if(e.categoriaId) categoriasRelevantes.add(e.categoriaId); });
-    saidasMes.forEach(s=>{ if(s.categoriaId) categoriasRelevantes.add(s.categoriaId); });
-    parcelasCartaoMes.forEach(({compra})=>{ if(compra.categoriaId) categoriasRelevantes.add(compra.categoriaId); });
-    // Fase 4/parte 42 — pedido da usuária: um Custo Fixo vinculado a uma
-    // categoria já faz ela aparecer aqui, mesmo sem nenhum Planejado manual
-    // definido nem nenhuma Saída lançada ainda neste mês.
-    (state.custosFixos||[]).forEach(c=>{ if(c.categoriaId) categoriasRelevantes.add(c.categoriaId); });
+    // Ajuste 19, ponto 2 — "Transferência entre contas" nunca aparece
+    // aqui: como somaLancamentos já ignora esses lançamentos, o
+    // realizado desta categoria seria sempre R$0,00, uma linha confusa e
+    // sem sentido num comparativo planejado x realizado.
+    const categorias = (state.categorias||[]).filter(c=>!c.transferencia);
 
-    const linhas = [...categoriasRelevantes].map(categoriaId=>{
-      const categoria = (state.categorias||[]).find(c=>c.id===categoriaId);
-      // Ajuste 19, ponto 2 — "Transferência entre contas" nunca aparece
-      // aqui: como somaLancamentos já ignora esses lançamentos, o
-      // realizado desta categoria seria sempre R$0,00, uma linha
-      // confusa e sem sentido num comparativo planejado x realizado.
-      if(!categoria || categoria.transferencia) return null;
+    const linhas = categorias.map(categoria=>{
+      const categoriaId = categoria.id;
       const planejado = planejadoMes.find(p=>p.categoriaId===categoriaId);
       const estimadoManual = planejado ? Number(planejado.valorEstimado) : null;
       const previstoCartao = parcelasCartaoMes
@@ -661,9 +664,9 @@ const Calc = {
       const diferenca = estimado!=null ? (realizado - estimado) : null;
       const diferencaPct = (estimado!=null && estimado>0) ? (diferenca/estimado)*100 : null;
       return { categoria, estimado, estimadoManual, previstoCartao, previstoCustoFixo, realizado, diferenca, diferencaPct };
-    }).filter(Boolean);
+    });
 
-    linhas.sort((a,b)=> a.categoria.tipo===b.categoria.tipo ? a.categoria.nome.localeCompare(b.categoria.nome) : (a.categoria.tipo==='entrada'?-1:1));
+    linhas.sort((a,b)=> a.categoria.tipo===b.categoria.tipo ? a.categoria.nome.localeCompare(b.categoria.nome,'pt-BR',{sensitivity:'base'}) : (a.categoria.tipo==='entrada'?-1:1));
     return linhas;
   },
 

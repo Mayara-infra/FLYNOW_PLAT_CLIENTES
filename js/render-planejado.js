@@ -32,18 +32,19 @@ function renderPlanejadoXRealizado(root){
     ${!temCategorias ? `<div class="note-box info"><span class="icon">ℹ️</span><span>Cadastre categorias em <a href="#" onclick="App.navigate('categorias');return false;">Categorias</a> antes de definir valores planejados.</span></div>` : ''}
 
     <div class="card">
-      ${linhas.length===0 ? `<div class="empty-state"><div class="ic">📊</div><h3>Nada planejado ou lançado neste período</h3><p class="small-muted">Defina um valor planejado por categoria, ou cadastre entradas/saídas neste mês, para ver a comparação aqui.</p></div>` : `
+      ${linhas.length===0 ? `<div class="empty-state"><div class="ic">📊</div><h3>Nenhuma categoria cadastrada</h3><p class="small-muted">Cadastre categorias em <a href="#" onclick="App.navigate('categorias');return false;">Categorias</a> para começar a comparar planejado e realizado.</p></div>` : `
       <table class="data-table">
-        <thead><tr><th>Categoria</th><th>Tipo</th><th class="num">Planejado</th><th class="num">Realizado</th><th class="num">Diferença</th><th></th></tr></thead>
+        <thead><tr><th>Categoria</th><th>Tipo</th><th>Fixo/Variável</th><th class="num">Planejado</th><th class="num">Realizado</th><th class="num">Diferença</th><th></th></tr></thead>
         <tbody>
           ${linhas.map(l=>`
             <tr>
               <td data-label="Categoria"><b>${escapeHtml(l.categoria.nome)}</b></td>
               <td data-label="Tipo"><span class="badge ${l.categoria.tipo==='entrada'?'badge-verde':'badge-erro'}">${l.categoria.tipo==='entrada'?'Entrada':'Saída'}</span></td>
+              <td data-label="Fixo/Variável">${_pxrGrupoHtml(l.categoria)}</td>
               <td data-label="Planejado" class="num">${l.estimado!=null ? `${fmtBRL(l.estimado)}${(l.previstoCartao>0||l.previstoCustoFixo>0)?`<div class="small-muted" style="font-size:11px;font-weight:400;">${l.estimadoManual?`${fmtBRL(l.estimadoManual)} manual + `:''}${[l.previstoCustoFixo>0?`${fmtBRL(l.previstoCustoFixo)} de custo fixo`:null, l.previstoCartao>0?`${fmtBRL(l.previstoCartao)} de cartão`:null].filter(Boolean).join(' + ')}</div>`:''}${(l.estimadoManual!=null && l.previstoCustoFixo>0)?`<div class="small-muted" style="font-size:11px;color:var(--erro);" title="Esta categoria tem um valor manual definido aqui E um Custo Fixo vinculado — os dois são somados. Se o valor manual já era o mesmo custo fixo digitado à mão, edite/apague o valor manual pra não contar em dobro.">⚠️ confira se não é contagem em dobro</div>`:''}` : '<span class="small-muted">não definido</span>'}</td>
               <td data-label="Realizado" class="num"><b>${fmtBRL(l.realizado)}</b></td>
               <td data-label="Diferença" class="num">${l.diferenca!=null ? `<span style="color:${_corDiferenca(l)};font-weight:700;">${l.diferenca>=0?'+':''}${fmtBRL(l.diferenca)}${l.diferencaPct!=null?` (${l.diferencaPct>=0?'+':''}${fmtPct(l.diferencaPct)})`:''}</span>` : '—'}</td>
-              <td data-label="" style="text-align:right;"><button class="btn-icon" onclick="abrirFormPlanejado('${l.categoria.id}')">✏️</button></td>
+              <td data-label="" style="text-align:right;"><button class="btn-icon" title="Editar valor planejado" onclick="abrirFormPlanejado('${l.categoria.id}')">✏️</button></td>
             </tr>
           `).join('')}
         </tbody>
@@ -113,6 +114,20 @@ function renderCardComprasCartaoHtml(state, mes, ano){
   `;
 }
 
+/**
+ * Pedido da usuária: mostrar, em cada linha, se a categoria é um custo
+ * Fixo ou Variável — mesma classificação já cadastrada em Categorias
+ * (`categoria.grupo`, ver render-categorias.js/GRUPOS_CUSTO), nunca uma
+ * segunda classificação duplicada aqui. Só existe pra categorias de
+ * SAÍDA (Fixo/Variável é um conceito de despesa, não de faturamento) —
+ * uma categoria de entrada mostra "não se aplica", igual já acontece na
+ * tela de Categorias.
+ */
+function _pxrGrupoHtml(categoria){
+  if(categoria.tipo!=='saida') return '<span class="small-muted">não se aplica</span>';
+  if(!categoria.grupo) return '<span class="small-muted">não classificado</span>';
+  return `<span class="badge badge-neutro">${GRUPOS_CUSTO[categoria.grupo]||categoria.grupo}</span>`;
+}
 function _corDiferenca(l){
   // Para entradas, realizado maior que planejado é bom (verde); para saídas, é o contrário.
   const positivo = l.categoria.tipo==='entrada' ? l.diferenca>=0 : l.diferenca<=0;

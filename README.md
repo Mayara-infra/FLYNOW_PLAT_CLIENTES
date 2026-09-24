@@ -1908,3 +1908,32 @@ A Mayara mandou 2 prints do dropdown "O que foi vendido" da tela de Entradas, co
 ### 69. O que rodar
 
 Nenhum SQL novo — mudança só de lógica de tela. Basta subir o arquivo alterado: `js/render-vendas.js`.
+
+## 70. Planejado x Realizado — todas as categorias aparecem sempre, em todos os meses, com coluna Fixo/Variável
+
+A Mayara mandou um print da tela e pediu: *"quero que no planejado e realizado já venha todos os custos na tabela em todos os meses, e fique somente para editar, e que tenha a informação se é fixo ou variavel (de acordo com as categorias) e os fixos já fiquem os valores de acordo com o cadastrado nos custos fixos, assim eu não preciso todo mês ficar adicionando um por um."*
+
+**Causa:** desde a Fase 4/parte 42 (Custo Fixo já somava automaticamente no Planejado), uma categoria só aparecia nesta tela quando tinha pelo menos UM destes: um valor planejado manual definido, algum lançamento (entrada/saída) naquele mês, uma parcela de compra no cartão prevista, ou um Custo Fixo vinculado. Sem nenhum desses quatro, a categoria simplesmente não aparecia — cada mês novo, a Mayara tinha que clicar em "+ Definir valor planejado" categoria por categoria só pra ela voltar a aparecer na lista.
+
+**Feito:**
+
+- **Todas as categorias cadastradas aparecem sempre, em qualquer mês.** A tabela deixou de ser "só quem tem algo ligado" e virou uma lista fixa de todas as categorias (menos "Transferência entre contas", que nunca conta como faturamento nem despesa) — vira só uma lista pra **editar**, nunca mais pra "adicionar" uma categoria que já existe no cadastro. Categoria sem nada definido mostra "não definido" no Planejado (nunca inventa um valor).
+- **Nova coluna "Fixo/Variável"**, entre Tipo e Planejado — mostra a MESMA classificação já cadastrada em Categorias (o campo "Grupo": Fixo ou Variável), nunca uma segunda classificação duplicada. Só existe pra categorias de SAÍDA (é um conceito de despesa): mostra "Fixo", "Variável", ou "não classificado" quando a categoria de saída ainda não foi classificada lá em Categorias. Categoria de ENTRADA mostra "não se aplica".
+- **Custo Fixo continua puxando o valor automaticamente** (isso já funcionava desde a Fase 4/parte 42, e continua): uma categoria com um Custo Fixo vinculado já nasce com esse valor como Planejado, sem precisar digitar de novo — e continua editável pelo lápis (✏️) a qualquer momento, exatamente como pedido ("os fixos já fiquem os valores de acordo com o cadastrado nos custos fixos... mas que possa editar tbm").
+
+**Por baixo do capô.**
+
+- **`js/calculos.js`**, `Calc.planejadoXRealizado`: trocado o `Set` que só juntava categorias com planejado/lançamento/cartão/custo-fixo por, simplesmente, `state.categorias.filter(c=>!c.transferencia)` — todas as categorias, sempre. O resto do cálculo (estimado manual + previsto de cartão + previsto de custo fixo, realizado, diferença) não mudou nada; só passou a rodar pra TODA categoria, não só pras "relevantes". `.filter(Boolean)` no fim virou desnecessário (removido) — como agora vem direto de `state.categorias`, nunca existe uma linha sem categoria.
+- **`js/render-planejado.js`**: nova coluna "Fixo/Variável" na tabela, preenchida por `_pxrGrupoHtml` (nova função) — reaproveita `GRUPOS_CUSTO` já definido em `js/render-categorias.js` (mesmo mapa `{fixo:'Fixo', variavel:'Variável'}`, sem duplicar). Mensagem de "tabela vazia" trocada de "Nada planejado ou lançado neste período" pra "Nenhuma categoria cadastrada" (com link pra Categorias) — agora só aparece de fato quando a empresa não tem NENHUMA categoria cadastrada ainda, já que qualquer categoria existente sempre gera uma linha.
+- **`tests/test-store-mock.js`**: um check antigo assumia que uma categoria "sumia" do comparativo quando perdia o último vínculo (Custo Fixo reatribuído pra outra categoria) — esse comportamento era exatamente o que a Mayara pediu pra mudar, então o check foi atualizado pra confirmar o oposto: a categoria continua aparecendo, só que com o estimado voltando a "não definido".
+
+### 70. Testes realizados
+
+- **`tests/test-planejado-todas-categorias-fixo-variavel-render.js`** (novo, 15 verificações): num mês escolhido de propósito SEM nenhum lançamento/planejado/cartão, confirma que as 4 categorias cadastradas (2 de saída com Custo Fixo/sem, 1 de entrada) aparecem todas, sem nenhuma sumir; a categoria com Custo Fixo já vem com o valor certo como Planejado (com a quebra "de custo fixo"); a coluna Fixo/Variável mostra "Fixo"/"Variável"/"não classificado"/"não se aplica" corretamente conforme o grupo e o tipo de cada categoria; categoria sem nada definido mostra "não definido"; e uma categoria que "antes nem apareceria" (Gasolina, variável, zerada) já abre direto no formulário de EDITAR ao clicar no lápis, sem precisar de nenhum passo de "adicionar" antes. Nenhum erro de JS.
+- **`tests/test-store-mock.js`** (1 check atualizado): confirmado que uma categoria sem mais nenhum vínculo (Custo Fixo, planejado manual, lançamento) continua aparecendo em `Calc.planejadoXRealizado`, só que com `estimado`/`estimadoManual` nulos — não soma mais nada, mas nunca desaparece da lista.
+- Rodados também os testes já existentes que tocam esta tela (`test-ajuda-icone-render.js`, `test-custosfixos-planejado-categoria-render.js`, `test-ajuste19-transferencia-vencimento-rateio-store.js`, `test-etapa2-render.js`) — todos continuam passando sem nenhum ajuste, porque testavam categorias que JÁ apareciam (com dado vinculado), nunca a ausência de uma categoria.
+- **Regressão completa** (todos os 72 arquivos de teste, incluindo o novo): 71 passando; a única falha (`tests/test-ui-smoke.js`) é a mesma pré-existente, sem relação com esta entrega.
+
+### 70. O que rodar
+
+Nenhum SQL novo — mudança só de lógica e tela (usa os dados de Categorias e Custos Fixos que já existem). Basta subir os arquivos alterados: `js/calculos.js`, `js/render-planejado.js`.

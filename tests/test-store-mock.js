@@ -367,8 +367,13 @@ const testBody = `
   Store.updateCustoFixo(custoFixoAgua.id, { categoria: catAluguel.nome, categoriaId: catAluguel.id, descricao:'', valorMensal: 90, dataVencimento: null });
   await flush();
   check('updateCustoFixo grava a troca de categoria_id no banco falso', __db.custos_fixos.find(c=>c.id===custoFixoAgua.id).categoria_id === catAluguel.id);
+  // Ajuste pós-69 — pedido da usuária: TODA categoria cadastrada aparece
+  // sempre no comparativo, em qualquer mês, mesmo sem nada ligado a ela
+  // (a tela virou só uma lista pra editar, nunca "some" uma categoria que
+  // ainda existe no cadastro). "Água" continua aparecendo, só que agora
+  // sem nenhum estimado (volta a "não definido").
   const linhaAguaSemCusto = Calc.planejadoXRealizado(Store.get(), 8, 2026).find(l=>l.categoria.id===catAgua.id);
-  check('depois de mudar de categoria, a categoria antiga (Água) some do comparativo (não tinha mais nada ligado a ela)', !linhaAguaSemCusto);
+  check('depois de mudar de categoria, a categoria antiga (Água) continua no comparativo (nunca some — só edita), mas sem estimado (nada mais ligado a ela)', !!linhaAguaSemCusto && linhaAguaSemCusto.estimado===null && linhaAguaSemCusto.estimadoManual===null && linhaAguaSemCusto.previstoCustoFixo===0);
   const linhaAluguelDoisCustos = Calc.planejadoXRealizado(Store.get(), 8, 2026).find(l=>l.categoria.id===catAluguel.id);
   check('categoria nova (Aluguel) agora soma os DOIS custos fixos (425+90=515) além do manual (1200) = 1715', Math.abs(linhaAluguelDoisCustos.estimado - 1715) < 0.001);
 
