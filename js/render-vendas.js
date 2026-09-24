@@ -112,8 +112,14 @@ function confirmarRecebimentoVenda(id){
 function _lanc_htmlOpcoesItem(tipo, state){
   const lista = tipo==='servico' ? state.servicos : state.fichas;
   const rotuloVazio = tipo==='servico' ? '— Nenhum serviço específico —' : '— Nenhum produto específico —';
+  // Pedido da Mayara: a lista vinha na ordem em que os produtos/serviços
+  // foram cadastrados — com o catálogo crescendo, ficava difícil achar um
+  // item específico rolando a lista toda. Agora sempre em ordem alfabética
+  // (mesmo padrão de acentuação/maiúscula já usado em outras listas do
+  // sistema, ex.: Fichas Técnicas e Insumos).
+  const listaOrdenada = lista.slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR',{sensitivity:'base'}));
   return `<option value="">${rotuloVazio}</option>` +
-    lista.map(x=>`<option value="${x.id}" data-busca="${escapeHtml(x.nome.toLowerCase())}">${escapeHtml(x.nome)}</option>`).join('');
+    listaOrdenada.map(x=>`<option value="${x.id}" data-busca="${escapeHtml(x.nome.toLowerCase())}">${escapeHtml(x.nome)}</option>`).join('');
 }
 function abrirFormLancamento(){
   const state = Store.get();

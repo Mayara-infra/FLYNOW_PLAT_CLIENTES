@@ -1890,3 +1890,21 @@ Pedido da Mayara: *"gostaria que além do carrinho em cima (que quero fixo mesmo
 ### 68. O que rodar
 
 Nenhum SQL novo — mudança só de tela (HTML/CSS/JS da vitrine pública). Basta subir os arquivos alterados: `catalogo.html`, `css/catalogo-publico.css`, `js/catalogo-publico.js`.
+
+## 69. "Nova entrada" — lista de produtos/serviços em "O que foi vendido" passa a ficar em ordem alfabética
+
+A Mayara mandou 2 prints do dropdown "O que foi vendido" da tela de Entradas, com os tênis fora de ordem (ADIZERO BOSTON, ADIDAS CAMPUS TODO PRETO, ADIDAS CAMPUS VERDE, ADIDAS CAMPUS CINZA, ADIDAS CAMPUS BRANCO, ADIDAS SAMBA OFF, FILA..., NIKE..., OLIMPIKUS..., NEW BALANCE..., AIR FORCE... — a ordem em que cada produto foi cadastrado, não alfabética) e pediu: *"gostaria que os produtos ficasse em ordem alfabética"*.
+
+**Corrigido:** o seletor "O que foi vendido" (produto ou serviço) da tela "Nova entrada" agora sempre lista em ordem alfabética A→Z, ignorando acento e maiúscula/minúscula — mesmo padrão de ordenação já usado em outras listas do sistema (Fichas Técnicas, Insumos). A opção "— Nenhum produto específico —"/"— Nenhum serviço específico —" continua sempre em primeiro, antes de qualquer nome. Vale tanto pra lista de produtos quanto pra de serviços (o mesmo seletor troca de conteúdo ao alternar entre os dois).
+
+**Por baixo do capô.** `js/render-vendas.js`, função `_lanc_htmlOpcoesItem` (monta as `<option>` do campo `#lc_item`): antes mapeava `state.fichas`/`state.servicos` direto, na ordem que vinham do Store (= ordem de cadastro); agora ordena uma cópia da lista com `.sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR',{sensitivity:'base'}))` antes de montar as opções. Não mexe na ordem de nenhum outro lugar do sistema (Fichas Técnicas, catálogo online etc.) nem no Store — só na montagem deste dropdown específico.
+
+### 69. Testes realizados
+
+- **`tests/test-nova-entrada-item-ordem-alfabetica-render.js`** (novo, 6 verificações): reproduz os MESMOS nomes fora de ordem do print da usuária (18 tênis) como fixture e confirma que a lista de produtos sai em ordem alfabética A→Z, que a opção vazia continua em primeiro, e que a lista de serviços (ao trocar o tipo no mesmo seletor) também sai ordenada. Nenhum erro de JS.
+- Rodados também os testes já existentes que usam o campo `#lc_item` (`test-etapa3-render.js`, `test-etapa4-render.js`, `test-ajuste9-lista6-render.js`, `test-catalogo-online-venda-tamanho-render.js`, `test-cliente-entrada-produtoservico-render.js`, `test-etapa5-ajuste7-render.js`, `test-etapa7-2-render.js`, `test-etapa7-3-entrada-unica-render.js`) — todos continuam passando, porque selecionam item por `id`/texto, nunca por posição na lista.
+- **Regressão completa** (todos os 70 arquivos de teste, incluindo o novo): 69 passando; a única falha (`tests/test-ui-smoke.js`) é a mesma pré-existente, sem relação com esta entrega.
+
+### 69. O que rodar
+
+Nenhum SQL novo — mudança só de lógica de tela. Basta subir o arquivo alterado: `js/render-vendas.js`.
