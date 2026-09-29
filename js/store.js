@@ -1595,7 +1595,33 @@ const Store = {
   },
 
   /* ---------------- ETAPA 2: ENTRADAS ---------------- */
-  addEntrada(dados){
+  /**
+   * `opts.aguardar` (opcional): uma Promise que resolve com `{ok, error}"
+   * (o mesmo formato que _persistir devolve) — quando informada, a
+   * GRAVAÇÃO NO BANCO desta entrada só é disparada depois que essa Promise
+   * terminar, e só de fato acontece se ela tiver terminado com sucesso.
+   *
+   * Existe por causa de um bug real encontrado (não é só sobre a aba ser
+   * trocada): Store.addVenda cria a Venda e a Entrada vinculada (com
+   * `venda_id` apontando pra ela) e, sem isto, as DUAS gravações disparavam
+   * pro banco ao mesmo tempo, como duas requisições de rede concorrentes,
+   * SEM NENHUMA garantia de qual chega primeiro no Supabase. Como
+   * `entradas.venda_id` tem uma restrição de chave estrangeira pra
+   * `vendas.id` (sql/003), se a gravação da Entrada chegasse no banco antes
+   * da Venda terminar de ser gravada, o banco rejeitava a Entrada (violação
+   * de chave estrangeira — venda_id apontando pra uma venda que "ainda não
+   * existe" do ponto de vista do banco naquele instante) — só a Venda ficava
+   * salva, sobrando exatamente o padrão relatado pela usuária ("registro uma
+   * entrada e depois... some das entradas"), de forma consistente, não só
+   * quando a aba é trocada. `aguardar` faz a Entrada esperar a Venda
+   * REALMENTE terminar de gravar (não só o clique) antes de tentar gravar,
+   * eliminando essa corrida.
+   *
+   * O item ainda é criado e aparece no estado local IMEDIATAMENTE, como
+   * sempre (a tela não fica travada esperando) — só a gravação de verdade
+   * no banco é adiada.
+   */
+  addEntrada(dados, opts){
     const id = uuidv4();
     const item = {
       id, data: dados.data, valor: dados.valor, categoriaId: dados.categoriaId || null,
@@ -1629,13 +1655,23 @@ const Store = {
     // para excluir transferências entre contas de todo total financeiro.
     item.ehTransferencia = this._ehCategoriaTransferencia(item.categoriaId);
     this._state.entradas.unshift(item);
-    const escritaEntrada = _persistir(_sb().from('entradas').insert({
-      id, company_id: this._companyId, data: item.data, valor: item.valor, categoria_id: item.categoriaId,
-      descricao: item.descricao, forma_pagamento: item.formaPagamento, cliente_nome: item.clienteNome,
-      cliente_id: item.clienteId,
-      venda_id: item.vendaId, contrato_id: item.contratoId, parcela_contrato_id: item.parcelaContratoId,
-      taxas: item.taxas, desconto: item.desconto, referencia_externa: item.referenciaExterna
-    }), 'entrada');
+    const gate = (opts && opts.aguardar) ? Promise.resolve(opts.aguardar) : Promise.resolve({ ok:true, error:null });
+    const escritaEntrada = gate.then(resultadoAnterior => {
+      if(resultadoAnterior && resultadoAnterior.ok===false){
+        // A gravação da qual esta entrada dependia (a Venda) falhou — não
+        // adianta tentar gravar a Entrada (o venda_id não existe no banco,
+        // ia só falhar de novo por chave estrangeira). O erro já foi
+        // avisado pra usuária quando a Venda falhou; não repete o toast.
+        return { ok:false, error: resultadoAnterior.error };
+      }
+      return _persistir(_sb().from('entradas').insert({
+        id, company_id: this._companyId, data: item.data, valor: item.valor, categoria_id: item.categoriaId,
+        descricao: item.descricao, forma_pagamento: item.formaPagamento, cliente_nome: item.clienteNome,
+        cliente_id: item.clienteId,
+        venda_id: item.vendaId, contrato_id: item.contratoId, parcela_contrato_id: item.parcelaContratoId,
+        taxas: item.taxas, desconto: item.desconto, referencia_externa: item.referenciaExterna
+      }), 'entrada');
+    });
     // Promise "quando terminar de gravar de verdade no banco" — de propósito
     // NÃO-enumerável (não aparece em {...item}, Object.keys, JSON.stringify
     // nem é persistida em lugar nenhum): existe só pra quem chamou addEntrada
@@ -2234,6 +2270,12 @@ const Store = {
     let escritaEntrada = null;
     if(venda.status==='pago'){
       const cliente = venda.clienteId ? this.getCliente(venda.clienteId) : null;
+      // `{ aguardar: escritaVenda }` é o ponto principal da correção: a
+      // gravação da Entrada só é disparada pro banco depois que a Venda
+      // REALMENTE terminar de ser gravada (não só depois do clique) — ver o
+      // comentário grande em Store.addEntrada explicando a corrida de chave
+      // estrangeira que causava a perda da Entrada de forma consistente,
+      // não só quando a aba era trocada.
       const entradaGerada = this.addEntrada({
         data: venda.data, valor: venda.valorTotal, formaPagamento: venda.formaPagamento,
         clienteNome: venda.clienteNome || (cliente ? cliente.nome : ''),
@@ -2241,20 +2283,17 @@ const Store = {
         descricao: venda.descricao || `Venda${itens.length>1?` (${itens.length} itens)`:''}`,
         taxas: venda.taxas, desconto: venda.desconto,
         vendaId: id
-      });
+      }, { aguardar: escritaVenda });
       escritaEntrada = entradaGerada._prontoEscrita;
     }
     // Promise "quando terminar de gravar TUDO de verdade no banco" (venda +
     // itens + a Entrada vinculada, quando existir) — não-enumerável pelo
-    // mesmo motivo de addEntrada acima. Bug reportado pela usuária: em
-    // celular, se a aba for trocada (ex: WhatsApp) ou fechada bem depois de
-    // clicar em salvar, mas ANTES dessas gravações terminarem de verdade, a
-    // Venda tende a persistir (grava primeiro) e a Entrada vinculada se
-    // perde (grava depois, em paralelo) — sobra uma "venda sem entrada".
-    // salvarLancamento() em render-vendas.js agora espera essa promise antes
-    // de fechar o formulário e avisar "salvo com sucesso", pra reduzir (não
-    // elimina 100%, já que o navegador pode matar a aba a qualquer momento)
-    // a chance de isso voltar a acontecer.
+    // mesmo motivo de addEntrada acima. Usada por salvarLancamento() em
+    // render-vendas.js pra só fechar o formulário/avisar "salvo com
+    // sucesso" depois que as duas gravações realmente terminarem — reduz
+    // (mas não elimina 100%, já que o navegador pode matar a aba a qualquer
+    // momento) o risco de a pessoa trocar de aba/aplicativo bem no meio do
+    // salvamento.
     Object.defineProperty(venda, '_prontoEscrita', {
       value: Promise.all([escritaVenda, escritaEntrada].filter(Boolean)),
       enumerable:false, configurable:true

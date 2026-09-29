@@ -1974,3 +1974,27 @@ Não foi possível confirmar isso olhando os dados reais de produção (por segu
 ### 71. O que rodar
 
 Nenhum SQL novo — mudança só de lógica de gravação e tela. Basta subir os arquivos alterados: `js/store.js`, `js/render-entradas.js`, `js/render-vendas.js`.
+
+## 72. "Vendas sem entrada" — causa real encontrada: corrida de chave estrangeira entre a gravação da Venda e da Entrada (não era só sobre trocar de aba)
+
+A Mayara testou a entrega da parte 71 e mandou um print novo (1 venda sem entrada, "ADIZERO ADIOS PRO 3", registrada às 29/09) com o retorno: *"Fiz esse teste, consegui voltar aquelas mas registrei outra e ficou a mesma coisa, precisamos eliminar isso, registrar uma venda/entrada e não ir para esse aviso, somente se eu realmente excluir."* — ou seja, a parte 71 recuperou o histórico, mas o bug continuava acontecendo em vendas NOVAS, mesmo sem nenhuma troca de aba/aplicativo envolvida.
+
+**Isso apontou pra uma causa mais funda e mais simples do que a teoria da parte 71 (aba trocada).** Investigando de novo: `entradas.venda_id` tem uma restrição de chave estrangeira pra `vendas.id` no banco (`sql/003_etapa3_clientes_vendas.sql`). `Store.addVenda` sempre disparou as DUAS gravações — a Venda e a Entrada vinculada a ela — ao MESMO TEMPO, como duas requisições de rede concorrentes e independentes, sem nenhuma garantia de qual termina de gravar (commitar) primeiro no Postgres. A correção da parte 71 (esperar tudo terminar antes de fechar o formulário) reduzia a chance de perder a gravação por causa de troca de aba, mas **não mudava a ORDEM em que as duas gravações chegavam no banco** — se a gravação da Entrada chegasse e tentasse confirmar antes da Venda ainda estar comitada, o Postgres rejeitava a Entrada por violação de chave estrangeira (o `venda_id` "ainda não existe" do ponto de vista do banco naquele milissegundo) — e isso podia acontecer em QUALQUER venda nova, só pela variação normal de latência de rede entre as duas chamadas, sem relação nenhuma com o app ser trocado. É essa corrida que fazia a entrada nova continuar sumindo mesmo no teste da Mayara.
+
+**Corrigido na raiz:** a gravação da Entrada de uma venda (paga na hora, ou fiado recebida depois) agora só é DISPARADA pro banco depois que a gravação da Venda correspondente REALMENTE tiver terminado (confirmado, não só "clicado em salvar") — nunca mais em paralelo. Isso elimina a corrida de vez, não só reduz a janela de tempo em que ela podia acontecer. Se a gravação da Venda falhar por qualquer outro motivo, a Entrada nem chega a tentar gravar (evita um segundo erro confuso, redundante com o da Venda).
+
+**Também corrigido, importante:** o `index.html` usa um número de versão (`?v=NN`) nos links dos arquivos `.js`, especificamente pra forçar o navegador a buscar a versão nova em vez de uma cópia antiga guardada em cache — e a entrega da parte 71 **esqueceu de incluir o `index.html` com esse número atualizado**. Isso pode ter contribuído pro teste da Mayara não mostrar a correção: mesmo com o conteúdo de `js/store.js` atualizado no ar, o navegador (ou o cache do Vercel) podia continuar servindo a cópia antiga do arquivo, porque o link pedia o mesmo `?v=71` de antes. Desta vez o `index.html` está incluído no pacote, com a versão em `?v=72` — é importante subir ele junto com os `.js`, sempre que uma entrega disser pra isso.
+
+**Por baixo do capô.**
+
+- **`js/store.js`**: `Store.addEntrada(dados, opts)` ganhou um segundo parâmetro opcional, `opts.aguardar` — uma Promise (`{ok, error}`) que a gravação real desta entrada espera terminar (e só segue adiante se tiver dado certo) antes de disparar o `insert` no banco. Sem `opts.aguardar` (todo o resto do sistema que já chama `addEntrada` sem passar isso), o comportamento continua exatamente igual a antes: dispara na hora. `Store.addVenda` e `Store.marcarVendaRecebida` passam `{ aguardar: escritaVenda }` — a Promise da gravação da própria Venda — fechando a corrida.
+- **`index.html`**: todos os `?v=71` viraram `?v=72` (cache-busting).
+
+### 72. Testes realizados
+
+- **`tests/test-vendas-entrada-corrida-fk-store.js`** (novo, 12 verificações, contra um "banco falso" que simula de verdade a restrição de chave estrangeira do Postgres): com a gravação da Venda deliberadamente lenta (pior caso), confirma que a gravação da Entrada NUNCA é tentada antes da Venda terminar de confirmar — e que, depois de esperar, as duas terminam gravadas com sucesso, sem nenhum erro de chave estrangeira nem toast de erro; cobre também o recebimento de uma venda fiado (mesma proteção) e o caso da própria gravação da Venda falhar (a Entrada nunca chega a tentar, sem toast duplicado). Sem esta correção, este teste teria falhado sempre — é ele que prova que a corrida foi realmente eliminada, não só reduzida.
+- **Regressão completa** (todos os 72 arquivos de teste, incluindo o novo): 71 passando; a única falha (`tests/test-ui-smoke.js`) é a mesma pré-existente, sem relação com esta entrega.
+
+### 72. O que rodar
+
+Nenhum SQL novo. Suba os arquivos alterados: `js/store.js` e **`index.html`** (o número de versão mudou — sem ele, o navegador pode continuar usando arquivos antigos guardados em cache).
