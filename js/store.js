@@ -96,14 +96,23 @@ function _detalheErro(error){
 }
 
 function _persistir(promessa, contexto){
-  Promise.resolve(promessa).then(({error})=>{
+  // Retorna uma Promise que NUNCA rejeita (resolve sempre, com {ok, error}),
+  // pra quem quiser "esperar terminar de salvar" sem precisar de try/catch —
+  // usado por fluxos críticos (ex: Nova entrada/venda) que preferem só
+  // confirmar sucesso pro usuário depois que a gravação de verdade terminou,
+  // reduzindo a chance de perder a gravação se a aba for trocada/fechada
+  // logo depois de clicar em salvar.
+  return Promise.resolve(promessa).then(({error})=>{
     if(error){
       console.error(`[Store] Falha ao salvar (${contexto}):`, error);
       showToast(`Não foi possível salvar "${contexto}" no banco de dados${_detalheErro(error)}. Verifique sua conexão e tente novamente.`, 'erro');
+      return { ok:false, error };
     }
+    return { ok:true, error:null };
   }).catch(e=>{
     console.error(`[Store] Falha ao salvar (${contexto}):`, e);
     showToast(`Não foi possível salvar "${contexto}" no banco de dados${_detalheErro(e)}. Verifique sua conexão e tente novamente.`, 'erro');
+    return { ok:false, error:e };
   });
 }
 
@@ -1620,13 +1629,20 @@ const Store = {
     // para excluir transferências entre contas de todo total financeiro.
     item.ehTransferencia = this._ehCategoriaTransferencia(item.categoriaId);
     this._state.entradas.unshift(item);
-    _persistir(_sb().from('entradas').insert({
+    const escritaEntrada = _persistir(_sb().from('entradas').insert({
       id, company_id: this._companyId, data: item.data, valor: item.valor, categoria_id: item.categoriaId,
       descricao: item.descricao, forma_pagamento: item.formaPagamento, cliente_nome: item.clienteNome,
       cliente_id: item.clienteId,
       venda_id: item.vendaId, contrato_id: item.contratoId, parcela_contrato_id: item.parcelaContratoId,
       taxas: item.taxas, desconto: item.desconto, referencia_externa: item.referenciaExterna
     }), 'entrada');
+    // Promise "quando terminar de gravar de verdade no banco" — de propósito
+    // NÃO-enumerável (não aparece em {...item}, Object.keys, JSON.stringify
+    // nem é persistida em lugar nenhum): existe só pra quem chamou addEntrada
+    // poder, opcionalmente, "esperar terminar de salvar" antes de confirmar
+    // sucesso pro usuário (ver salvarLancamento em render-vendas.js). Nunca
+    // rejeita — resolve sempre com {ok, error}.
+    Object.defineProperty(item, '_prontoEscrita', { value: escritaEntrada, enumerable:false, configurable:true });
     return item;
   },
   getEntrada(id){
@@ -2175,7 +2191,7 @@ const Store = {
         quantidade: it.quantidade, preco_unitario: it.precoUnitario, tamanho: it.tamanho
       })));
     });
-    _persistir(escrita, 'venda');
+    const escritaVenda = _persistir(escrita, 'venda');
 
     // Desconta estoque dos produtos vendidos (soma por ficha+tamanho, caso
     // o mesmo produto/tamanho apareça em mais de uma linha da venda).
@@ -2215,9 +2231,10 @@ const Store = {
       }
     });
 
+    let escritaEntrada = null;
     if(venda.status==='pago'){
       const cliente = venda.clienteId ? this.getCliente(venda.clienteId) : null;
-      this.addEntrada({
+      const entradaGerada = this.addEntrada({
         data: venda.data, valor: venda.valorTotal, formaPagamento: venda.formaPagamento,
         clienteNome: venda.clienteNome || (cliente ? cliente.nome : ''),
         categoriaId: venda.categoriaId,
@@ -2225,7 +2242,23 @@ const Store = {
         taxas: venda.taxas, desconto: venda.desconto,
         vendaId: id
       });
+      escritaEntrada = entradaGerada._prontoEscrita;
     }
+    // Promise "quando terminar de gravar TUDO de verdade no banco" (venda +
+    // itens + a Entrada vinculada, quando existir) — não-enumerável pelo
+    // mesmo motivo de addEntrada acima. Bug reportado pela usuária: em
+    // celular, se a aba for trocada (ex: WhatsApp) ou fechada bem depois de
+    // clicar em salvar, mas ANTES dessas gravações terminarem de verdade, a
+    // Venda tende a persistir (grava primeiro) e a Entrada vinculada se
+    // perde (grava depois, em paralelo) — sobra uma "venda sem entrada".
+    // salvarLancamento() em render-vendas.js agora espera essa promise antes
+    // de fechar o formulário e avisar "salvo com sucesso", pra reduzir (não
+    // elimina 100%, já que o navegador pode matar a aba a qualquer momento)
+    // a chance de isso voltar a acontecer.
+    Object.defineProperty(venda, '_prontoEscrita', {
+      value: Promise.all([escritaVenda, escritaEntrada].filter(Boolean)),
+      enumerable:false, configurable:true
+    });
     return venda;
   },
   getVenda(id){
@@ -2236,9 +2269,9 @@ const Store = {
     const venda = this.getVenda(id);
     if(!venda || venda.status==='pago') return null;
     venda.status = 'pago';
-    _persistir(_sb().from('vendas').update({ status:'pago' }).eq('id', id), 'venda (recebimento)');
+    const escritaVenda = _persistir(_sb().from('vendas').update({ status:'pago' }).eq('id', id), 'venda (recebimento)');
     const cliente = venda.clienteId ? this.getCliente(venda.clienteId) : null;
-    this.addEntrada({
+    const entradaGerada = this.addEntrada({
       data: dataRecebimento || new Date().toISOString().substring(0,10),
       valor: venda.valorTotal, formaPagamento: venda.formaPagamento,
       clienteNome: venda.clienteNome || (cliente ? cliente.nome : ''),
@@ -2246,6 +2279,11 @@ const Store = {
       descricao: venda.descricao || `Recebimento de venda fiado`,
       taxas: venda.taxas, desconto: venda.desconto,
       vendaId: id
+    });
+    // Mesmo padrão não-enumerável de addVenda/addEntrada — ver comentário lá.
+    Object.defineProperty(venda, '_prontoEscrita', {
+      value: Promise.all([escritaVenda, entradaGerada._prontoEscrita]),
+      enumerable:false, configurable:true
     });
     return venda;
   },
@@ -2313,6 +2351,42 @@ const Store = {
   listarVendasOrfas(){
     const idsComEntrada = new Set(this._state.entradas.filter(e=>e.vendaId).map(e=>e.vendaId));
     return this._state.vendas.filter(v=>v.status==='pago' && !idsComEntrada.has(v.id));
+  },
+  /**
+   * Pedido da usuária (bug real, não histórico — "meus clientes estão
+   * reclamando que registram uma entrada e depois... some das entradas"):
+   * recria a Entrada que faltou pra uma venda órfã, usando os dados da
+   * PRÓPRIA venda (data, valor, forma de pagamento, cliente, categoria,
+   * descrição) — igual ao que addVenda faria no momento em que a venda foi
+   * registrada, se a gravação da Entrada não tivesse se perdido.
+   *
+   * De propósito é uma ação EXPLÍCITA (botão "Registrar a entrada que
+   * faltou" em js/render-entradas.js), nunca automática/silenciosa: uma
+   * venda pode estar "sem entrada" também porque alguém decidiu excluir só
+   * a entrada de propósito em algum momento antes da correção em cascata
+   * existir — recriar sozinho, sem confirmação, arriscaria reviver dinheiro
+   * que a usuária já tinha decidido remover, ou (com duas pessoas usando o
+   * sistema ao mesmo tempo) criar a mesma entrada em duplicidade.
+   *
+   * Protegida contra duplicidade mesmo assim: se a venda já tiver ganho uma
+   * Entrada entre a tela carregar e o clique (outro dispositivo, ou clique
+   * duplo), não faz nada e devolve null em vez de criar duas.
+   */
+  recuperarEntradaDeVenda(vendaId){
+    const venda = this.getVenda(vendaId);
+    if(!venda || venda.status!=='pago') return null;
+    const jaTemEntrada = this._state.entradas.some(e=>e.vendaId===vendaId);
+    if(jaTemEntrada) return null;
+    const cliente = venda.clienteId ? this.getCliente(venda.clienteId) : null;
+    return this.addEntrada({
+      data: venda.data, valor: venda.valorTotal, formaPagamento: venda.formaPagamento,
+      clienteNome: venda.clienteNome || (cliente ? cliente.nome : ''),
+      clienteId: venda.clienteId || null,
+      categoriaId: venda.categoriaId,
+      descricao: venda.descricao || `Venda${venda.itens.length>1?` (${venda.itens.length} itens)`:''} (entrada recuperada)`,
+      taxas: venda.taxas, desconto: venda.desconto,
+      vendaId
+    });
   },
 
   /* ---------------- ETAPA 4: SERVIÇOS ---------------- */

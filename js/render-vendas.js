@@ -70,9 +70,14 @@ function _precoSugeridoOuAtual(ficha){
   return r.erro ? 0 : Calc.arredonda(r.preco);
 }
 
-function confirmarRecebimentoVenda(id){
+async function confirmarRecebimentoVenda(id){
   if(!confirmar('Confirmar recebimento desta venda? Isso vai gerar a entrada financeira correspondente com a data de hoje.')) return;
-  Store.marcarVendaRecebida(id);
+  const venda = Store.marcarVendaRecebida(id);
+  // Espera a gravação de verdade terminar antes de avisar "confirmado" —
+  // mesmo motivo do salvarLancamento() em Nova entrada (ver comentário lá):
+  // reduz o risco de a pessoa trocar de aba logo depois de confirmar e a
+  // Entrada gerada se perder no meio do caminho.
+  if(venda && venda._prontoEscrita) await venda._prontoEscrita;
   App.rerender();
   showToast('Recebimento confirmado.');
 }
@@ -191,7 +196,7 @@ function abrirFormLancamento(){
     <div id="lc_avisoEstoque"></div>
     <div class="modal-actions">
       <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
-      <button class="btn btn-primary" onclick="salvarLancamento()">Salvar</button>
+      <button class="btn btn-primary" id="lc_btnSalvar" onclick="salvarLancamento()">Salvar</button>
     </div>
   `;
   Modal.openCustom(html);
@@ -324,7 +329,7 @@ function _lanc_recalcularValor(){
     }
   }
 }
-function salvarLancamento(){
+async function salvarLancamento(){
   const state = Store.get();
   const data = document.getElementById('lc_data').value;
   const valor = numInput('lc_valor');
@@ -371,13 +376,23 @@ function salvarLancamento(){
     // por isso reconstruímos o preço unitário efetivo a partir dele, em vez de aplicar
     // o desconto uma segunda vez dentro de Store.addVenda.
     const precoUnitarioEfetivo = quantidade>0 ? valor/quantidade : 0;
-    Store.addVenda({
+    const venda = Store.addVenda({
       data, clienteId, clienteNome: clienteSelecionado ? clienteSelecionado.nome : '', categoriaId, descricao: descricao || nomeItem, formaPagamento, status,
       taxas, desconto,
       itens: [ehServico
         ? { tipo:'servico', servicoId: itemId, quantidade, precoUnitario: precoUnitarioEfetivo }
         : { tipo:'produto', fichaId: itemId, quantidade, precoUnitario: precoUnitarioEfetivo, tamanho }]
     });
+    // A venda (e a entrada vinculada, quando status='pago') já foi lançada
+    // no estado local — mas SÓ fechamos o formulário/confirmamos sucesso
+    // depois que a gravação de verdade no banco terminar (_prontoEscrita).
+    // Bug reportado pela usuária: sem esperar isso, o formulário fechava na
+    // hora e a pessoa trocava de aba (WhatsApp, etc.) antes da gravação da
+    // Entrada terminar de verdade — a entrada se perdia, sobrando uma
+    // "venda sem entrada" (ver Store.listarVendasOrfas). Esperar aqui não
+    // trava nada perceptível (é sempre rápido) e reduz bastante o risco.
+    _lancDesativarBotaoSalvar(true);
+    await venda._prontoEscrita;
     Modal.closeCustom();
     App.rerender();
     if(avisoEstoqueTamanho){
@@ -386,9 +401,21 @@ function salvarLancamento(){
       showToast(status==='pago' ? 'Entrada registrada' + (ehServico?'.':' e estoque atualizado.') : 'Registrado como fiado (a receber).');
     }
   }else{
-    Store.addEntrada({ data, valor, categoriaId, formaPagamento, clienteId, clienteNome: clienteSelecionado ? clienteSelecionado.nome : '', descricao, taxas, desconto });
+    const entrada = Store.addEntrada({ data, valor, categoriaId, formaPagamento, clienteId, clienteNome: clienteSelecionado ? clienteSelecionado.nome : '', descricao, taxas, desconto });
+    _lancDesativarBotaoSalvar(true);
+    await entrada._prontoEscrita;
     Modal.closeCustom();
     App.rerender();
     showToast('Entrada salva.');
   }
+}
+
+/** Desabilita o botão "Salvar" do formulário de Nova entrada enquanto espera
+ * a gravação de verdade terminar no banco — evita clique duplo criando duas
+ * vendas/entradas enquanto a primeira ainda está sendo salva. Ignora
+ * silenciosamente se o botão não existir mais na tela (ex: modal já foi
+ * fechado por outro caminho). */
+function _lancDesativarBotaoSalvar(desativado){
+  const btn = document.getElementById('lc_btnSalvar');
+  if(btn) btn.disabled = !!desativado;
 }

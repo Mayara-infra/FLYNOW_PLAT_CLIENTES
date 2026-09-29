@@ -44,12 +44,19 @@ function renderEntradas(root){
   const vendasFiadoPendentes = vendasMes.filter(v=>v.status==='fiado').sort((a,b)=>b.data.localeCompare(a.data));
 
   // Pedido da usuária (continuação de "eu preciso que o sistema entenda se
-  // eu apago uma entrada... ele suma de tudo"): vendas cuja Entrada já foi
-  // excluída antes de existir a exclusão em cascata (ver Store.removeEntrada)
-  // ficam "órfãs" pra sempre, e continuam travando a exclusão do produto e
-  // contando em "Produtos mais vendidos" — ver Store.listarVendasOrfas. Não
-  // é filtrado por mês (o problema pode estar em qualquer período, e ela
-  // precisa achar sem ter que caçar mês a mês).
+  // eu apago uma entrada... ele suma de tudo", e depois "meus clientes estão
+  // reclamando que registram uma entrada e depois... some das entradas"):
+  // vendas sem nenhuma Entrada vinculada têm DUAS causas possíveis — (a)
+  // debug antigo: a Entrada foi excluída antes de existir a exclusão em
+  // cascata (ver Store.removeEntrada), ou (b) bug real e atual: a gravação
+  // da Entrada se perdeu (ex: aba trocada/fechada logo após salvar, antes da
+  // gravação terminar — ver Store.addVenda/_prontoEscrita). Não dá pra saber
+  // qual dos dois casos é só olhando os dados, então a tela oferece as DUAS
+  // ações lado a lado: recriar a Entrada que faltou (o caminho certo quando
+  // o dinheiro foi recebido de verdade) ou excluir a venda (quando ela não
+  // devia existir mesmo). Store.listarVendasOrfas não filtra por mês (o
+  // problema pode estar em qualquer período, e ela precisa achar sem ter que
+  // caçar mês a mês).
   const vendasOrfas = Store.listarVendasOrfas().sort((a,b)=>b.data.localeCompare(a.data));
 
   root.innerHTML = `
@@ -57,12 +64,15 @@ function renderEntradas(root){
     <div class="note-box warn" style="margin-bottom:16px;align-items:flex-start;">
       <span class="icon">⚠️</span>
       <div style="flex:1;">
-        <strong>${vendasOrfas.length} venda(s) sem nenhuma entrada vinculada.</strong> Provavelmente a Entrada delas foi excluída antes de existir a exclusão em cascata — elas continuam contando em "Produtos mais vendidos" e podem travar a exclusão do produto. Confira e remova as que não fazem mais sentido:
+        <strong>${vendasOrfas.length} venda(s) sem nenhuma entrada vinculada.</strong> Isso pode significar que o dinheiro foi recebido mas o registro da entrada se perdeu (ex: o celular saiu do app — WhatsApp, etc. — bem na hora de salvar). Se a venda foi paga de verdade, use "💾 Registrar a entrada que faltou" pra recuperar; só use "🗑️ Excluir venda" se ela não devia existir:
         <div style="margin-top:10px;display:flex;flex-direction:column;gap:6px;" id="ent_listaVendasOrfas">
           ${vendasOrfas.map(v=>`
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:#fff;border-radius:8px;padding:8px 10px;">
               <span>${fmtData(v.data+'T00:00:00')} — ${escapeHtml(_ent_resumoItensVenda(v, state))} — ${fmtBRL(v.valorTotal)}</span>
-              <button class="btn btn-ghost btn-sm" onclick="excluirVendaOrfa('${v.id}')">🗑️ Excluir venda</button>
+              <span style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="btn btn-primary btn-sm" onclick="recuperarEntradaDeVendaOrfa('${v.id}')">💾 Registrar a entrada que faltou</button>
+                <button class="btn btn-ghost btn-sm" onclick="excluirVendaOrfa('${v.id}')">🗑️ Excluir venda</button>
+              </span>
             </div>
           `).join('')}
         </div>
@@ -286,6 +296,28 @@ function _ent_resumoItensVenda(venda, state){
 /** Exclui uma venda órfã (sem nenhuma Entrada vinculada) direto da tela de
  * Entradas — mesmo Store.removeVenda de sempre (devolve estoque, some do
  * histórico e de "Produtos mais vendidos"). */
+/**
+ * Recupera a Entrada que faltou pra uma venda órfã — usa os próprios dados
+ * da venda (data, valor, forma de pagamento, cliente, categoria, descrição)
+ * pra recriar a entrada exatamente como Store.addVenda teria criado no
+ * momento em que a venda foi registrada. É a ação recomendada quando o
+ * dinheiro FOI recebido de verdade (o caso mais comum reportado: "registro
+ * uma entrada e depois... some das entradas").
+ */
+function recuperarEntradaDeVendaOrfa(id){
+  const venda = Store.getVenda(id);
+  if(!venda) return;
+  if(!confirmar(`Registrar a entrada de ${fmtBRL(venda.valorTotal)} (${fmtData(venda.data+'T00:00:00')}) referente a esta venda? Use isso só se o dinheiro dela foi mesmo recebido — a entrada volta a contar nos totais de caixa.`)) return;
+  const nova = Store.recuperarEntradaDeVenda(id);
+  if(!nova){
+    showToast('Esta venda já tem uma entrada vinculada — nada foi alterado.', 'erro');
+    App.rerender();
+    return;
+  }
+  App.rerender();
+  showToast('Entrada registrada — a venda voltou a ter o dinheiro contado no caixa.');
+}
+
 function excluirVendaOrfa(id){
   const venda = Store.getVenda(id);
   if(!venda) return;
