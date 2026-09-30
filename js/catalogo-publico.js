@@ -14,7 +14,16 @@
    WhatsApp da loja.
    ===================================================================== */
 
-let CATALOGO = { slug: null, empresaNome: '', whatsapp: '', logoUrl: null, corPrimaria: null, corSecundaria: null, produtos: [] };
+let CATALOGO = { slug: null, empresaNome: '', slogan: '', whatsapp: '', logoUrl: null, logoPosX: 50, logoPosY: 50, logoEscala: 1, corPrimaria: null, corSecundaria: null, produtos: [], fretes: [], permiteRetirada: true };
+// Fase 4, parte 75 — escolha de localidade/frete do cliente. Vive só na
+// memória da própria aba, mesmo princípio do carrinho (ver comentário no
+// topo do arquivo): nada é gravado no banco nem em localStorage.
+// { tipo: 'entrega'|'retirada', localidade: string|null, valor: number } ou null (ainda não escolheu).
+let _catFreteEscolhido = null;
+// true depois que o cliente clica no "✕" do aviso flutuante sem escolher
+// nada — impede o aviso de reaparecer sozinho a cada render; o cliente
+// ainda pode abrir de novo pelo link "escolher localidade" no carrinho.
+let _catFreteWidgetDispensado = false;
 let _catFiltroCategoria = null;
 let _catFiltroTamanho = null;
 // Fase 4, parte 46 — redesenho da vitrine (busca, ordenação, sidebar de
@@ -25,6 +34,10 @@ let _catFiltroBusca = '';
 let _catOrdenacao = 'padrao'; // 'padrao' | 'menor-preco' | 'maior-preco' | 'nome-az'
 let _catSidebarAberta = false;
 let _catSelecaoTamanho = {}; // { [fichaId]: tamanho escolhido no card, antes de adicionar ao carrinho }
+// Cores por produto (Fase 4, parte 76, ver sql/039) — { [fichaId]: corId
+// escolhida no card, antes de escolher o tamanho daquela cor (cada cor tem
+// sua própria grade de tamanhos/estoque, totalmente independente).
+let _catSelecaoCor = {};
 let _catDetalheAberto = null; // fichaId do produto com o modal de detalhes aberto agora (ou null)
 let _catFotoAtivaIndex = 0; // índice da foto em destaque na galeria do modal de detalhes
 let carrinho = []; // [{ chave, fichaId, nome, preco, tamanho, qtd, fotoUrl }]
@@ -110,6 +123,10 @@ function _catMostrarErro(msg){
 
 async function iniciarCatalogo(){
   const slug = (_catQueryParam('empresa') || '').trim();
+  // Fase 4, parte 75 — cada carregamento do catálogo começa "zerado": sem
+  // localidade escolhida e sem o aviso ter sido dispensado ainda.
+  _catFreteEscolhido = null;
+  _catFreteWidgetDispensado = false;
 
   if(!_catConfigurado()){
     _catMostrarErro('Catálogo indisponível no momento. Tente novamente mais tarde.');
@@ -134,10 +151,18 @@ async function iniciarCatalogo(){
 
   CATALOGO.slug = slug;
   CATALOGO.empresaNome = data[0].empresa_nome || '';
+  CATALOGO.slogan = data[0].slogan || '';
   CATALOGO.whatsapp = (data[0].whatsapp || '').replace(/\D+/g,'');
   CATALOGO.logoUrl = data[0].logo_url || null;
+  CATALOGO.logoPosX = data[0].logo_pos_x!=null ? Number(data[0].logo_pos_x) : 50;
+  CATALOGO.logoPosY = data[0].logo_pos_y!=null ? Number(data[0].logo_pos_y) : 50;
+  CATALOGO.logoEscala = data[0].logo_escala!=null ? Number(data[0].logo_escala) : 1;
   CATALOGO.corPrimaria = data[0].cor_primaria || null;
   CATALOGO.corSecundaria = data[0].cor_secundaria || null;
+  // Fase 4, parte 75 — se a empresa nunca configurou essa coluna (catálogo
+  // criado antes da migração), assume o padrão (permite retirada), nunca
+  // esconde a opção por engano.
+  CATALOGO.permiteRetirada = data[0].permite_retirada==null ? true : !!data[0].permite_retirada;
   CATALOGO.produtos = data.map(p=>({
     id: p.produto_id,
     nome: p.produto_nome,
@@ -145,8 +170,14 @@ async function iniciarCatalogo(){
     descricao: p.descricao || '',
     preco: Number(p.preco)||0,
     temVariacao: !!p.tem_variacao,
+    // Cores por produto (Fase 4, parte 76, ver sql/039): quando temCor=true,
+    // "tamanhos" (acima) vem null da view — a grade de tamanho fica sempre
+    // dentro de cada cor (c.tamanhos), nunca uma grade "sem cor" ao mesmo
+    // tempo (mesmo princípio já usado entre tem_variacao true/false).
+    temCor: !!p.tem_cor,
     disponivel: p.disponivel,
     tamanhos: p.tamanhos || [],
+    cores: (p.cores || []).map(c=>({ id: c.id, nome: c.nome, hex: c.hex || '#CCCCCC', tamanhos: c.tamanhos || [] })),
     fotos: p.fotos || [],
     // Fase 4, parte 46 — ver sql/035. Controla só a faixa de "Destaques".
     destaque: !!p.destaque
@@ -154,9 +185,101 @@ async function iniciarCatalogo(){
 
   document.title = `${CATALOGO.empresaNome} — Catálogo Online`;
   document.getElementById('catEmpresaNome').textContent = CATALOGO.empresaNome;
+  const sloganEl = document.getElementById('catSlogan');
+  if(sloganEl){
+    if(CATALOGO.slogan){ sloganEl.textContent = CATALOGO.slogan; sloganEl.style.display = ''; }
+    else { sloganEl.style.display = 'none'; }
+  }
   _catAplicarBranding();
 
   renderCatalogoRaiz();
+  await _catCarregarFretes();
+}
+
+/** Fase 4, parte 75 — carrega as localidades/valores de frete cadastrados
+ * pela empresa (view separada dos produtos, ver sql/038) e, se houver
+ * algo pra o cliente escolher (frete cadastrado ou retirada habilitada),
+ * mostra o aviso flutuante. Uma falha aqui nunca trava o catálogo — o
+ * cliente já está vendo os produtos normalmente; frete é um extra. */
+async function _catCarregarFretes(){
+  try{
+    const { data, error } = await _catSb().from('vw_catalogo_fretes_publico').select('*').eq('slug', CATALOGO.slug);
+    if(error){ console.error('[Catálogo] erro ao carregar fretes', error); return; }
+    CATALOGO.fretes = (data||[]).map(f=>({ id: f.frete_id, localidade: f.localidade, valor: Number(f.valor)||0 }));
+  }catch(e){
+    console.error('[Catálogo] erro ao carregar fretes', e);
+  }
+  _catMostrarFreteWidgetSeNecessario();
+}
+
+/** Verdadeiro se há algo pra o cliente escolher (ao menos um frete
+ * cadastrado, ou a opção de retirar na loja ligada) — se a empresa não
+ * configurou nada disso ainda, nem o aviso flutuante nem a linha de
+ * frete no carrinho aparecem (nunca mostra uma escolha vazia). */
+function _catFreteDisponivel(){
+  return (CATALOGO.fretes && CATALOGO.fretes.length>0) || !!CATALOGO.permiteRetirada;
+}
+
+function _catPopularFreteSelect(){
+  const select = document.getElementById('catFreteSelect');
+  if(!select) return;
+  const opcoes = [`<option value="">Selecione...</option>`];
+  if(CATALOGO.permiteRetirada) opcoes.push(`<option value="retirada">Retirar na loja (sem custo)</option>`);
+  (CATALOGO.fretes||[]).forEach(f=>{
+    opcoes.push(`<option value="frete:${escapeHtml(f.id)}">${escapeHtml(f.localidade)} — R$ ${fmtNum(f.valor,2)}</option>`);
+  });
+  select.innerHTML = opcoes.join('');
+}
+
+/** Mostra o aviso flutuante sozinho, uma vez, quando a página carrega —
+ * só se houver algo pra escolher e o cliente ainda não tiver respondido
+ * nem fechado o aviso nesta visita (pedido da usuária: "flutuante, mas
+ * dá pra fechar/ignorar"). */
+function _catMostrarFreteWidgetSeNecessario(){
+  if(!_catFreteDisponivel() || _catFreteEscolhido || _catFreteWidgetDispensado) return;
+  _catAbrirFreteWidget();
+}
+
+/** Abre o aviso flutuante — tanto na primeira vez (automático) quanto
+ * quando o cliente clica em "escolher localidade"/"alterar" no carrinho. */
+function _catAbrirFreteWidget(){
+  if(!_catFreteDisponivel()) return;
+  _catPopularFreteSelect();
+  const select = document.getElementById('catFreteSelect');
+  if(select && _catFreteEscolhido){
+    select.value = _catFreteEscolhido.tipo==='retirada' ? 'retirada' : `frete:${_catFreteEscolhido.id}`;
+  }
+  const widget = document.getElementById('catFreteWidget');
+  if(widget) widget.style.display = 'block';
+}
+
+/** "✕" do aviso — fecha sem escolher nada. Pedido da usuária: nunca
+ * bloqueia a navegação, e não some pra sempre — o cliente ainda consegue
+ * reabrir pelo carrinho quando quiser. */
+function _catFecharFreteWidget(){
+  _catFreteWidgetDispensado = true;
+  const widget = document.getElementById('catFreteWidget');
+  if(widget) widget.style.display = 'none';
+}
+
+/** Confirma a escolha do select (localidade cadastrada ou "retirar na
+ * loja") e atualiza carrinho/badge na hora, se o painel já estiver aberto. */
+function _catConfirmarFrete(){
+  const select = document.getElementById('catFreteSelect');
+  const valor = select ? select.value : '';
+  if(!valor){ catToast('Escolha uma opção antes de confirmar.'); return; }
+  if(valor==='retirada'){
+    _catFreteEscolhido = { tipo:'retirada', localidade:null, valor:0 };
+  }else{
+    const freteId = valor.replace(/^frete:/, '');
+    const frete = (CATALOGO.fretes||[]).find(f=>f.id===freteId);
+    if(!frete) return;
+    _catFreteEscolhido = { tipo:'entrega', localidade: frete.localidade, id: frete.id, valor: frete.valor };
+  }
+  const widget = document.getElementById('catFreteWidget');
+  if(widget) widget.style.display = 'none';
+  catToast(_catFreteEscolhido.tipo==='retirada' ? 'Retirada na loja selecionada.' : `Entrega em ${_catFreteEscolhido.localidade} selecionada.`);
+  if(document.getElementById('catCarrinhoOverlay').style.display !== 'none') Carrinho.renderItens();
 }
 
 /** Aplica a logo e as cores personalizadas da empresa (Fase 4, parte 37) — se
@@ -167,6 +290,13 @@ function _catAplicarBranding(){
   if(CATALOGO.logoUrl){
     logo.src = CATALOGO.logoUrl;
     logo.style.display = '';
+    // Encaixe da logo (Fase 4, parte 74) — posição/zoom ajustados pela
+    // empresa em Cadastros → Catálogo → Configurações da vitrine, pra
+    // caber direito na moldura bem maior (ver .cat-logo em
+    // css/catalogo-publico.css). Padrão (50/50, escala 1) reproduz
+    // exatamente o comportamento de antes (imagem centralizada, sem zoom).
+    logo.style.objectPosition = `${CATALOGO.logoPosX}% ${CATALOGO.logoPosY}%`;
+    logo.style.transform = `scale(${CATALOGO.logoEscala})`;
   }
   const raiz = document.documentElement;
   if(CATALOGO.corPrimaria) raiz.style.setProperty('--cat-azul-900', CATALOGO.corPrimaria);
@@ -188,13 +318,19 @@ function _catFiltrosHtml(){
   // pra ordenar com subtração numérica; usa a "ordem" que já vem da view
   // (vw_catalogo_publico), guardando a primeira ordem vista pra cada rótulo.
   const tamanhoOrdemMap = new Map();
-  CATALOGO.produtos.forEach(p=>(p.tamanhos||[]).forEach(t=>{
-    // Chave do Map sempre como texto (ver _catTamanhoEq) — pra "41" de um
-    // produto e "41" (número) de outro nunca virarem duas entradas
-    // diferentes no filtro por engano.
-    const chave = String(t.tamanho);
-    if(t.disponivel && !tamanhoOrdemMap.has(chave)) tamanhoOrdemMap.set(chave, t.ordem||0);
-  }));
+  CATALOGO.produtos.forEach(p=>{
+    // Cores por produto (Fase 4, parte 76): a grade de tamanho fica dentro
+    // de cada cor, não em p.tamanhos (que vem null quando temCor=true) — o
+    // filtro do topo continua enxergando todos os tamanhos, de qualquer cor.
+    const listaTamanhos = p.temCor ? (p.cores||[]).flatMap(c=>c.tamanhos||[]) : (p.tamanhos||[]);
+    listaTamanhos.forEach(t=>{
+      // Chave do Map sempre como texto (ver _catTamanhoEq) — pra "41" de um
+      // produto e "41" (número) de outro nunca virarem duas entradas
+      // diferentes no filtro por engano.
+      const chave = String(t.tamanho);
+      if(t.disponivel && !tamanhoOrdemMap.has(chave)) tamanhoOrdemMap.set(chave, t.ordem||0);
+    });
+  });
   const tamanhos = [...tamanhoOrdemMap.keys()].sort((a,b)=>tamanhoOrdemMap.get(a)-tamanhoOrdemMap.get(b));
 
   const filtroCategoriaHtml = categorias.length>1 ? `
@@ -287,7 +423,9 @@ function renderGrid(){
   const contagem = document.getElementById('catContagem');
   let lista = CATALOGO.produtos;
   if(_catFiltroCategoria) lista = lista.filter(p=>p.categoria===_catFiltroCategoria);
-  if(_catFiltroTamanho!=null) lista = lista.filter(p=>p.temVariacao && (p.tamanhos||[]).some(t=>_catTamanhoEq(t.tamanho,_catFiltroTamanho) && t.disponivel));
+  if(_catFiltroTamanho!=null) lista = lista.filter(p=>p.temCor
+    ? (p.cores||[]).some(c=>(c.tamanhos||[]).some(t=>_catTamanhoEq(t.tamanho,_catFiltroTamanho) && t.disponivel))
+    : (p.temVariacao && (p.tamanhos||[]).some(t=>_catTamanhoEq(t.tamanho,_catFiltroTamanho) && t.disponivel)));
   // Fase 4, parte 46 — busca por nome/descrição (ignora acento/maiúscula,
   // mesmo helper "semAcento" já usado no resto do sistema, ver js/utils.js).
   if(_catFiltroBusca.trim()){
@@ -361,12 +499,20 @@ function _catFecharSidebar(){
  * pro filtro de categoria, acima), porque um "${t.tamanho}" sem aspas ao
  * redor quebraria o JavaScript gerado assim que o rótulo deixasse de ser um
  * número (ex: "P" viraria uma referência a uma variável inexistente). */
-function _catTamanhosHtml(p, prefixoId){
+/**
+ * `tamanhosOverride` (Fase 4, parte 76, ver sql/039) — opcional. Sem ele,
+ * usa `p.tamanhos` (produto sem cor, comportamento de sempre). Com ele,
+ * desenha a grade de tamanho de UMA COR específica (produto com
+ * `temCor=true` — ver `_catCoresEtamanhoHtml`), reaproveitando exatamente a
+ * mesma lógica de chip disponível/esgotado/selecionado.
+ */
+function _catTamanhosHtml(p, prefixoId, tamanhosOverride){
+  const tamanhosLista = tamanhosOverride || p.tamanhos || [];
   const selecionado = _catSelecaoTamanho[p.id];
-  const temAlgumDisponivel = (p.tamanhos||[]).some(t=>t.disponivel);
+  const temAlgumDisponivel = tamanhosLista.some(t=>t.disponivel);
   return `
     <div class="cat-tamanhos" data-ficha="${p.id}">
-      ${(p.tamanhos||[]).map(t=>`
+      ${tamanhosLista.map(t=>`
         <button type="button"
           class="cat-tamanho-chip ${t.disponivel?'':'esgotado'} ${_catTamanhoEq(selecionado,t.tamanho)?'selecionado':''}"
           ${t.disponivel?'':'disabled'}
@@ -378,7 +524,73 @@ function _catTamanhosHtml(p, prefixoId){
   `;
 }
 
+/**
+ * Cores por produto (Fase 4, parte 76, ver sql/039) — desenha as "bolinhas"
+ * de cor (pedido da usuária) de um produto com `temCor=true`. Uma cor sem
+ * NENHUM tamanho disponível fica desabilitada (mesmo tratamento visual dos
+ * chips de tamanho esgotados) — mas continua aparecendo, nunca some, pra o
+ * cliente ver que a cor existe mesmo esgotada.
+ */
+function _catCoresHtml(p, prefixoId){
+  const selecionada = _catSelecaoCor[p.id];
+  return `
+    <div class="cat-cores" data-ficha="${p.id}">
+      ${(p.cores||[]).map(c=>{
+        const disponivel = (c.tamanhos||[]).some(t=>t.disponivel);
+        return `<button type="button"
+          class="cat-cor-bolinha ${disponivel?'':'esgotado'} ${selecionada===c.id?'selecionada':''}"
+          style="background-color:${escapeHtml(c.hex||'#CCCCCC')}"
+          ${disponivel?'':'disabled'}
+          title="${escapeHtml(c.nome)}${disponivel?'':' (esgotado)'}"
+          aria-label="${escapeHtml(c.nome)}"
+          onclick="event.stopPropagation();_catSelecionarCor('${p.id}', '${c.id}')"
+          id="${prefixoId}-${p.id}-${c.id}"></button>`;
+      }).join('')}
+    </div>
+    ${selecionada ? `<div class="cat-cor-nome-selecionada">${escapeHtml((p.cores||[]).find(c=>c.id===selecionada)?.nome || '')}</div>` : ''}
+  `;
+}
+
+/** Junta as bolinhas de cor com a grade de tamanho da cor escolhida (Fase 4,
+ * parte 76) — usada tanto no card da grade quanto no modal de detalhes,
+ * pra nunca duplicar essa lógica em dois lugares (ver _catCardHtml/
+ * _catRenderDetalheConteudo). Escolher uma cor nova sempre limpa o tamanho
+ * escolhido antes (ver _catSelecionarCor) — os tamanhos de cada cor são
+ * independentes, um rótulo escolhido numa cor não faz sentido na outra. */
+function _catCoresEtamanhoHtml(p, prefixoTamanho, prefixoCor){
+  const corSelecionadaId = _catSelecaoCor[p.id];
+  const corSelecionada = corSelecionadaId ? (p.cores||[]).find(c=>c.id===corSelecionadaId) : null;
+  const temAlgumDisponivel = (p.cores||[]).some(c=>(c.tamanhos||[]).some(t=>t.disponivel));
+  return `
+    ${_catCoresHtml(p, prefixoCor)}
+    ${corSelecionada ? _catTamanhosHtml(p, prefixoTamanho, corSelecionada.tamanhos) : '<p class="cat-esgotado-msg cat-escolha-cor-msg">Escolha a cor para ver os tamanhos</p>'}
+    ${!temAlgumDisponivel ? '<p class="cat-esgotado-msg">Esgotado em todas as cores</p>' : ''}
+  `;
+}
+
+/** Cores por produto (Fase 4, parte 76) — escolher uma cor nova reseta o
+ * tamanho escolhido (grades independentes por cor) e re-renderiza tanto a
+ * grade principal quanto os Destaques/modal, mesmo padrão de
+ * _catSelecionarTamanho. */
+function _catSelecionarCor(fichaId, corId){
+  _catSelecaoCor[fichaId] = corId;
+  _catSelecaoTamanho[fichaId] = null;
+  renderGrid();
+  renderDestaques();
+  if(_catDetalheAberto===fichaId) _catRenderDetalheConteudo(fichaId);
+}
+
 function _catBotaoAddHtml(p, idPrefixo){
+  if(p.temCor){
+    // Cores por produto (Fase 4, parte 76): só pode adicionar depois de
+    // escolher COR e TAMANHO (ambos, nessa ordem — ver _catCoresEtamanhoHtml).
+    const corId = _catSelecaoCor[p.id];
+    const cor = corId ? (p.cores||[]).find(c=>c.id===corId) : null;
+    const tamanho = _catSelecaoTamanho[p.id];
+    const temAlgumDisponivel = (p.cores||[]).some(c=>(c.tamanhos||[]).some(t=>t.disponivel));
+    const podeAdicionar = !!cor && tamanho!=null;
+    return `<button type="button" class="cat-btn-add" id="${idPrefixo}-${p.id}" ${podeAdicionar?'':'disabled'} onclick="event.stopPropagation();adicionarAoCarrinho('${p.id}')">${temAlgumDisponivel ? 'Adicionar ao carrinho' : 'Esgotado'}</button>`;
+  }
   if(p.temVariacao){
     const selecionado = _catSelecaoTamanho[p.id];
     const temAlgumDisponivel = (p.tamanhos||[]).some(t=>t.disponivel);
@@ -399,6 +611,7 @@ function _catCardHtml(p, variante){
   const ehDestaque = variante==='destaque';
   const prefixoCard = ehDestaque ? 'cat-destaque-produto' : 'cat-produto';
   const prefixoTamanho = ehDestaque ? 'cat-destaque-tamanho' : 'cat-tamanho';
+  const prefixoCor = ehDestaque ? 'cat-destaque-cor' : 'cat-cor';
   const prefixoAdd = ehDestaque ? 'cat-destaque-add' : 'cat-add';
 
   const foto = _catFotoCapa(p);
@@ -411,7 +624,7 @@ function _catCardHtml(p, variante){
   // botão "Adicionar ao carrinho" — quem quiser comprar clica no card e
   // escolhe o tamanho no modal de detalhes, que já tem os dois). O card da
   // grade principal continua exatamente como sempre (com tamanho e botão).
-  const disponibilidadeHtml = ehDestaque ? '' : (p.temVariacao ? _catTamanhosHtml(p, prefixoTamanho) : (p.disponivel ? '' : `<p class="cat-esgotado-msg">Esgotado</p>`));
+  const disponibilidadeHtml = ehDestaque ? '' : (p.temCor ? _catCoresEtamanhoHtml(p, prefixoTamanho, prefixoCor) : (p.temVariacao ? _catTamanhosHtml(p, prefixoTamanho) : (p.disponivel ? '' : `<p class="cat-esgotado-msg">Esgotado</p>`)));
   const botaoHtml = ehDestaque ? '' : _catBotaoAddHtml(p, prefixoAdd);
 
   // O card inteiro abre o modal de detalhes (galeria de fotos + descrição
@@ -476,7 +689,7 @@ function _catRenderDetalheConteudo(fichaId){
       ${fotos.map((f,i)=>`<img src="${escapeHtml(f.url)}" alt="" class="cat-detalhe-miniatura ${i===_catFotoAtivaIndex?'ativa':''}" onclick="_catTrocarFotoDetalhe(${i})">`).join('')}
     </div>` : '';
 
-  const disponibilidadeHtml = p.temVariacao ? _catTamanhosHtml(p, 'cat-modal-tamanho') : (p.disponivel ? '' : `<p class="cat-esgotado-msg">Esgotado</p>`);
+  const disponibilidadeHtml = p.temCor ? _catCoresEtamanhoHtml(p, 'cat-modal-tamanho', 'cat-modal-cor') : (p.temVariacao ? _catTamanhosHtml(p, 'cat-modal-tamanho') : (p.disponivel ? '' : `<p class="cat-esgotado-msg">Esgotado</p>`));
   const botaoHtml = _catBotaoAddHtml(p, 'cat-modal-add');
 
   conteudo.innerHTML = `
@@ -497,7 +710,23 @@ function adicionarAoCarrinho(fichaId){
   if(!produto) return;
 
   let tamanho = null;
-  if(produto.temVariacao){
+  let corId = null;
+  let corNome = null;
+  // Cores por produto (Fase 4, parte 76, ver sql/039): exige escolher a
+  // COR antes do tamanho — cada cor tem sua própria grade/estoque,
+  // totalmente independente (mesmo princípio de exigir o tamanho num
+  // produto com temVariacao, abaixo).
+  if(produto.temCor){
+    corId = _catSelecaoCor[fichaId];
+    if(corId==null){ catToast('Escolha a cor antes de adicionar.'); return; }
+    const cor = (produto.cores||[]).find(c=>c.id===corId);
+    if(!cor) return;
+    corNome = cor.nome;
+    tamanho = _catSelecaoTamanho[fichaId];
+    if(tamanho==null){ catToast('Escolha o tamanho antes de adicionar.'); return; }
+    const infoTamanho = (cor.tamanhos||[]).find(t=>_catTamanhoEq(t.tamanho,tamanho));
+    if(!infoTamanho || !infoTamanho.disponivel){ catToast('Esse tamanho está esgotado.'); return; }
+  }else if(produto.temVariacao){
     tamanho = _catSelecaoTamanho[fichaId];
     if(tamanho==null){ catToast('Escolha o tamanho antes de adicionar.'); return; }
     const infoTamanho = (produto.tamanhos||[]).find(t=>_catTamanhoEq(t.tamanho,tamanho));
@@ -506,12 +735,16 @@ function adicionarAoCarrinho(fichaId){
     catToast('Este produto está esgotado.'); return;
   }
 
-  const chave = fichaId + '|' + (tamanho!=null ? tamanho : '');
+  // Formato de sempre pra produto sem cor ("fichaId|tamanho", tamanho vazio
+  // quando não tem variação) — só ganha um segmento extra de cor quando o
+  // produto realmente tem (nunca muda a "chave" de um produto sem cor, que
+  // tests/ids antigos dependem — ver id="cat-carrinho-item-${chave}").
+  const chave = fichaId + '|' + (corId ? corId + '|' : '') + (tamanho!=null ? tamanho : '');
   const existente = carrinho.find(it=>it.chave===chave);
   if(existente){
     existente.qtd += 1;
   }else{
-    carrinho.push({ chave, fichaId, nome: produto.nome, preco: produto.preco, tamanho, qtd: 1, fotoUrl: _catFotoCapa(produto) });
+    carrinho.push({ chave, fichaId, nome: produto.nome, preco: produto.preco, tamanho, corId, corNome, qtd: 1, fotoUrl: _catFotoCapa(produto) });
   }
 
   catToast('Adicionado ao carrinho.');
@@ -564,7 +797,7 @@ const Carrinho = {
         return `
         <div class="cat-carrinho-item" id="cat-carrinho-item-${escapeHtml(it.chave)}">
           <div class="cat-carrinho-item-info">
-            <div class="cat-carrinho-item-nome">${escapeHtml(it.nome)}${it.tamanho!=null?` <span class="cat-carrinho-item-tam">tam. ${escapeHtml(it.tamanho)}</span>`:''}</div>
+            <div class="cat-carrinho-item-nome">${escapeHtml(it.nome)}${it.corNome?` <span class="cat-carrinho-item-tam">cor: ${escapeHtml(it.corNome)}</span>`:''}${it.tamanho!=null?` <span class="cat-carrinho-item-tam">tam. ${escapeHtml(it.tamanho)}</span>`:''}</div>
             <div class="cat-carrinho-item-preco">R$ ${fmtNum(it.preco*it.qtd,2)}</div>
           </div>
           <div class="cat-carrinho-item-qtd">
@@ -576,17 +809,47 @@ const Carrinho = {
         </div>
       `;}).join('');
     }
-    const total = carrinho.reduce((s,it)=>s+it.preco*it.qtd, 0);
-    document.getElementById('catCarrinhoTotal').textContent = `R$ ${fmtNum(total,2)}`;
+    const subtotal = carrinho.reduce((s,it)=>s+it.preco*it.qtd, 0);
+    // Fase 4, parte 75 — linha de entrega/retirada acima do total, com o
+    // valor do frete já somado quando o cliente escolheu uma localidade.
+    const freteWrap = document.getElementById('catCarrinhoFrete');
+    if(freteWrap){
+      if(!_catFreteDisponivel()){
+        freteWrap.innerHTML = '';
+      }else if(!_catFreteEscolhido){
+        freteWrap.innerHTML = `<span>Entrega</span><span><a href="#" onclick="_catAbrirFreteWidget();return false;">Escolher localidade</a></span>`;
+      }else if(_catFreteEscolhido.tipo==='retirada'){
+        freteWrap.innerHTML = `<span>Retirar na loja</span><span>Sem custo <a href="#" onclick="_catAbrirFreteWidget();return false;">alterar</a></span>`;
+      }else{
+        freteWrap.innerHTML = `<span>Entrega: ${escapeHtml(_catFreteEscolhido.localidade)}</span><span>R$ ${fmtNum(_catFreteEscolhido.valor,2)} <a href="#" onclick="_catAbrirFreteWidget();return false;">alterar</a></span>`;
+      }
+    }
+    const totalComFrete = subtotal + (_catFreteEscolhido && _catFreteEscolhido.tipo==='entrega' ? _catFreteEscolhido.valor : 0);
+    document.getElementById('catCarrinhoTotal').textContent = `R$ ${fmtNum(totalComFrete,2)}`;
     document.getElementById('catBtnPedido').disabled = carrinho.length===0;
   },
   montarMensagem(){
     const linhas = carrinho.map(it=>{
+      const cor = it.corNome ? ` (cor: ${it.corNome})` : '';
       const tam = it.tamanho!=null ? ` (tam. ${it.tamanho})` : '';
-      return `• ${it.qtd}x ${it.nome}${tam} — R$ ${fmtNum(it.preco*it.qtd,2)}`;
+      return `• ${it.qtd}x ${it.nome}${cor}${tam} — R$ ${fmtNum(it.preco*it.qtd,2)}`;
     });
-    const total = carrinho.reduce((s,it)=>s+it.preco*it.qtd, 0);
-    return `Olá! Vim pelo catálogo online${CATALOGO.empresaNome?` da ${CATALOGO.empresaNome}`:''} e gostaria de fazer este pedido:\n\n${linhas.join('\n')}\n\nTotal: R$ ${fmtNum(total,2)}`;
+    const subtotal = carrinho.reduce((s,it)=>s+it.preco*it.qtd, 0);
+    // Fase 4, parte 75 — pedido da usuária: "quando for para wpp ela já vá
+    // dizendo onde entregar (e tenha também a opção de retirada em loja)".
+    // Se o cliente não escolheu nada (fechou o aviso sem responder), a
+    // mensagem simplesmente não menciona entrega — nunca inventa um dado
+    // que o cliente não informou.
+    let linhaEntrega = '';
+    let freteValor = 0;
+    if(_catFreteEscolhido && _catFreteEscolhido.tipo==='retirada'){
+      linhaEntrega = '\nRetirada: na loja';
+    }else if(_catFreteEscolhido && _catFreteEscolhido.tipo==='entrega'){
+      linhaEntrega = `\nEntrega: ${_catFreteEscolhido.localidade} (frete R$ ${fmtNum(_catFreteEscolhido.valor,2)})`;
+      freteValor = _catFreteEscolhido.valor;
+    }
+    const total = subtotal + freteValor;
+    return `Olá! Vim pelo catálogo online${CATALOGO.empresaNome?` da ${CATALOGO.empresaNome}`:''} e gostaria de fazer este pedido:\n\n${linhas.join('\n')}${linhaEntrega}\n\nTotal: R$ ${fmtNum(total,2)}`;
   },
   fazerPedido(){
     if(carrinho.length===0) return;

@@ -207,6 +207,7 @@ const TITULOS = {
   'relatorios':['Relatórios','Relatório profissional pronto para exportar'],
   'config':['Configurações','Dados da empresa e opções do sistema'],
   'catalogo':['Catálogo Online','Fotos, tamanhos, estoque e visibilidade dos produtos que aparecem na vitrine pública'],
+  'catalogoMesclarCores':['Juntar produtos em cores','Transforme produtos hoje cadastrados em separado por cor num único produto com cores'],
   // Etapa 6.1 — Admin Flynow (área exclusiva da equipe FLYNOW)
   'admin':['Admin Flynow','Painel administrativo exclusivo da equipe FLYNOW'],
   'admin-empresas':['Empresas','Empresas clientes cadastradas no FLYNOW GESTÃO'],
@@ -460,6 +461,8 @@ const App = {
         case 'config': renderConfig(root); break;
         // ---------------- Fase 4, parte 37 — Catálogo Online (tela própria) ----------------
         case 'catalogo': param ? renderCatalogoProduto(root, param) : renderCatalogo(root); break;
+        // Fase 4, parte 76 — ferramenta de juntar produtos em cores.
+        case 'catalogoMesclarCores': renderCatalogoMesclarCores(root, param); break;
         // ---------------- Etapa 6.2 — Usuários da empresa (Gerente) ----------------
         case 'usuarios': this._entrarAreaGerente(root, ()=>renderUsuarios(root)); break;
         // ---------------- Etapa 6.1 — Admin Flynow ----------------

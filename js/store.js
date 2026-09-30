@@ -31,6 +31,10 @@ function estadoPadrao(){
       catalogoAtivo: false, catalogoSlug: null, whatsappCatalogo: '',
       // Catálogo Online — logo e cores personalizadas da vitrine (Fase 4, parte 37, ver sql/029).
       catalogoLogoUrl: null, catalogoLogoStoragePath: null, catalogoCorPrimaria: null, catalogoCorSecundaria: null,
+      // Catálogo Online — frase (slogan) abaixo do nome + encaixe (posição/zoom) da logo maior (Fase 4, parte 74, ver sql/037).
+      catalogoSlogan: null, catalogoLogoPosX: 50, catalogoLogoPosY: 50, catalogoLogoEscala: 1,
+      // Catálogo Online — permitir "retirar na loja" na vitrine pública (Fase 4, parte 75, ver sql/038). Localidades/valores de frete ficam em estado.fretes, não aqui.
+      catalogoPermiteRetirada: true,
       // Personalizar menu — rotas que a empresa escolheu ocultar da barra lateral (Fase 4, parte 48, ver sql/036).
       abasOcultas: [] },
     insumos: [],
@@ -40,6 +44,8 @@ function estadoPadrao(){
     notificacoes: [],
     // Etapa 2
     categorias: [],
+    // Catálogo Online — frete por localidade (Fase 4, parte 75, ver sql/038).
+    fretes: [],
     // Ajuste pós-7.3 — categorias de PRODUTO (separadas das financeiras acima),
     // usadas como lista suspensa ao cadastrar uma ficha técnica.
     categoriasProduto: [],
@@ -143,6 +149,8 @@ const Store = {
     if(!this._state.combos) this._state.combos = [];
     if(!this._state.cartoes) this._state.cartoes = [];
     if(!this._state.comprasCartao) this._state.comprasCartao = [];
+    if(!this._state.fretes) this._state.fretes = [];
+    if(this._state.meta.catalogoPermiteRetirada==null) this._state.meta.catalogoPermiteRetirada = true;
     // Ajuste 19, ponto 2 — recalculado a cada leitura (nunca persistido)
     // para nunca depender de passar por addEntrada/updateEntrada: cobre
     // também um estado montado à mão (testes) ou qualquer forma futura de
@@ -157,8 +165,8 @@ const Store = {
     const sb = _sb();
     const estado = estadoPadrao();
 
-    const [empresaRes, insumosRes, histRes, itensPreparoRes, fichasRes, itensRes, custosRes, taxasRes, notifRes, categoriasRes, categoriasProdutoRes, entradasRes, saidasRes, planejadoRes, clientesRes, vendasRes, vendasItensRes, servicosRes, servicosItensRes, metasRes, reservasRes, contratosRes, contratosParcelasRes, caixinhasRes, caixinhasLancamentosRes, usuariosEmpresaRes, lojasRes, movimentosEstoqueRes, combosRes, combosItensRes, cartoesRes, comprasCartaoRes, fichasVariacoesRes, fichasFotosRes] = await Promise.all([
-      sb.from('companies').select('nome, faturamento_medio_mensal, segmento_negocio, saldo_inicial_caixa, saldo_inicial_data, catalogo_ativo, catalogo_slug, whatsapp_catalogo, catalogo_logo_url, catalogo_logo_storage_path, catalogo_cor_primaria, catalogo_cor_secundaria, abas_ocultas').eq('id', companyId).single(),
+    const [empresaRes, insumosRes, histRes, itensPreparoRes, fichasRes, itensRes, custosRes, taxasRes, notifRes, categoriasRes, categoriasProdutoRes, entradasRes, saidasRes, planejadoRes, clientesRes, vendasRes, vendasItensRes, servicosRes, servicosItensRes, metasRes, reservasRes, contratosRes, contratosParcelasRes, caixinhasRes, caixinhasLancamentosRes, usuariosEmpresaRes, lojasRes, movimentosEstoqueRes, combosRes, combosItensRes, cartoesRes, comprasCartaoRes, fichasVariacoesRes, fichasFotosRes, fretesRes, fichasCoresRes] = await Promise.all([
+      sb.from('companies').select('nome, faturamento_medio_mensal, segmento_negocio, saldo_inicial_caixa, saldo_inicial_data, catalogo_ativo, catalogo_slug, whatsapp_catalogo, catalogo_logo_url, catalogo_logo_storage_path, catalogo_cor_primaria, catalogo_cor_secundaria, catalogo_slogan, catalogo_logo_pos_x, catalogo_logo_pos_y, catalogo_logo_escala, catalogo_permite_retirada, abas_ocultas').eq('id', companyId).single(),
       sb.from('insumos').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
       sb.from('insumos_historico_precos').select('*').eq('company_id', companyId).order('data', {ascending:true}),
       sb.from('insumos_itens_preparo').select('*').eq('company_id', companyId),
@@ -192,7 +200,11 @@ const Store = {
       sb.from('compras_cartao').select('*').eq('company_id', companyId).order('data_compra', {ascending:false}),
       // Catálogo Online — ver sql/025.
       sb.from('fichas_tecnicas_variacoes').select('*').eq('company_id', companyId),
-      sb.from('fichas_tecnicas_fotos').select('*').eq('company_id', companyId).order('ordem', {ascending:true})
+      sb.from('fichas_tecnicas_fotos').select('*').eq('company_id', companyId).order('ordem', {ascending:true}),
+      // Catálogo Online — frete por localidade (Fase 4, parte 75, ver sql/038).
+      sb.from('fretes').select('*').eq('company_id', companyId).order('localidade', {ascending:true}),
+      // Catálogo Online — cores por produto (Fase 4, parte 76, ver sql/039).
+      sb.from('fichas_tecnicas_cores').select('*').eq('company_id', companyId).order('ordem', {ascending:true})
     ]);
 
     if(empresaRes.data){
@@ -210,6 +222,13 @@ const Store = {
       estado.meta.catalogoLogoStoragePath = empresaRes.data.catalogo_logo_storage_path || null;
       estado.meta.catalogoCorPrimaria = empresaRes.data.catalogo_cor_primaria || null;
       estado.meta.catalogoCorSecundaria = empresaRes.data.catalogo_cor_secundaria || null;
+      // Catálogo Online — slogan + encaixe da logo (Fase 4, parte 74, ver sql/037).
+      estado.meta.catalogoSlogan = empresaRes.data.catalogo_slogan || null;
+      estado.meta.catalogoLogoPosX = empresaRes.data.catalogo_logo_pos_x==null ? 50 : Number(empresaRes.data.catalogo_logo_pos_x);
+      estado.meta.catalogoLogoPosY = empresaRes.data.catalogo_logo_pos_y==null ? 50 : Number(empresaRes.data.catalogo_logo_pos_y);
+      estado.meta.catalogoLogoEscala = empresaRes.data.catalogo_logo_escala==null ? 1 : Number(empresaRes.data.catalogo_logo_escala);
+      // Catálogo Online — frete por localidade + retirada em loja (Fase 4, parte 75, ver sql/038).
+      estado.meta.catalogoPermiteRetirada = empresaRes.data.catalogo_permite_retirada==null ? true : !!empresaRes.data.catalogo_permite_retirada;
       // Personalizar menu (Fase 4, parte 48, ver sql/036).
       estado.meta.abasOcultas = Array.isArray(empresaRes.data.abas_ocultas) ? empresaRes.data.abas_ocultas : [];
     }
@@ -292,7 +311,21 @@ const Store = {
         // tamanho já entra no estado do sistema como texto, não importa o
         // que o banco tenha devolvido — mesmo princípio já documentado em
         // vários pontos do código ("tamanho é texto livre, nunca Number()").
-        id: v.id, tamanho: String(v.tamanho), ordem: v.ordem==null ? 0 : Number(v.ordem), estoqueQtd: Number(v.estoque_qtd)
+        id: v.id, tamanho: String(v.tamanho), ordem: v.ordem==null ? 0 : Number(v.ordem), estoqueQtd: Number(v.estoque_qtd),
+        // Catálogo Online — cores por produto (Fase 4, parte 76, ver
+        // sql/039). Nulo = produto sem cor (comportamento de sempre).
+        corId: v.cor_id || null
+      });
+    });
+    // Catálogo Online — cores por produto (Fase 4, parte 76, ver sql/039).
+    // Pedido da Mayara: "cadastrar um único produto e cadastrar as cores
+    // deles... no catálogo ficar as bolinhas com as cores correspondentes
+    // e numerações disponíveis". Cada cor guarda só nome/hex — a grade de
+    // tamanhos dela mora em variacoesPorFicha, casada pelo corId acima.
+    const coresPorFicha = {};
+    (fichasCoresRes.data || []).forEach(cor=>{
+      (coresPorFicha[cor.ficha_id] ||= []).push({
+        id: cor.id, nome: cor.nome, hex: cor.hex || '#CCCCCC', ordem: cor.ordem==null ? 0 : Number(cor.ordem)
       });
     });
     const fotosPorFicha = {};
@@ -352,7 +385,13 @@ const Store = {
       // controla só a faixa de "Destaques" no topo da vitrine pública.
       destaqueCatalogo: !!f.destaque_catalogo,
       variacoes: variacoesPorFicha[f.id] || [],
-      fotos: fotosPorFicha[f.id] || []
+      fotos: fotosPorFicha[f.id] || [],
+      // Catálogo Online — cores por produto (Fase 4, parte 76, ver sql/039).
+      // temCor=true significa que "variacoes" (acima) é sempre organizada
+      // POR COR (cada linha tem corId preenchido, nunca misturada com uma
+      // grade "sem cor") — ver Store.criarVariacoesTamanho/addCorProduto.
+      temCor: !!f.tem_cor,
+      cores: (coresPorFicha[f.id] || []).slice().sort((a,b)=>a.ordem-b.ordem)
     }));
 
     estado.custosFixos = (custosRes.data || []).map(c=>({
@@ -427,7 +466,9 @@ const Store = {
         quantidade: Number(it.quantidade), precoUnitario: Number(it.preco_unitario),
         // Catálogo Online — Etapa B, ver sql/027. A partir da parte 39
         // (sql/031), tamanho é texto livre — nunca mais Number().
-        tamanho: it.tamanho!=null ? it.tamanho : null
+        tamanho: it.tamanho!=null ? it.tamanho : null,
+        // Catálogo Online — cores por produto (Fase 4, parte 76, ver sql/039).
+        corId: it.cor_id || null, corNome: it.cor_nome || null
       });
     });
     estado.vendas = (vendasRes.data || []).map(v=>({
@@ -522,6 +563,8 @@ const Store = {
       estoqueDepois: m.estoque_depois==null ? null : Number(m.estoque_depois),
       // Catálogo Online — Etapa B, ver sql/027. Texto livre desde a parte 39 (sql/031).
       tamanho: m.tamanho!=null ? m.tamanho : null,
+      // Catálogo Online — cores por produto (Fase 4, parte 76, ver sql/039).
+      corId: m.cor_id || null, corNome: m.cor_nome || null,
       lojaId: m.loja_id || null, lojaDestinoId: m.loja_destino_id || null,
       motivo: m.motivo || '', observacao: m.observacao || '',
       criadoPor: m.criado_por || null, criadoEm: m.criado_em
@@ -551,6 +594,11 @@ const Store = {
       item: c.item, fornecedor: c.fornecedor || '', valorTotal: Number(c.valor_total),
       parcelas: Number(c.parcelas), diaPagamento: Number(c.dia_pagamento),
       dataCompra: c.data_compra, criadoEm: c.criado_em
+    }));
+
+    // Catálogo Online — frete por localidade (Fase 4, parte 75, ver sql/038).
+    estado.fretes = (fretesRes.data || []).map(f=>({
+      id: f.id, localidade: f.localidade, valor: Number(f.valor)||0, criadoEm: f.criado_em
     }));
 
     // Ajuste 19, ponto 2 — garante que as duas categorias de sistema
@@ -591,6 +639,13 @@ const Store = {
     if('catalogoLogoStoragePath' in dados) patch.catalogo_logo_storage_path = dados.catalogoLogoStoragePath;
     if('catalogoCorPrimaria' in dados) patch.catalogo_cor_primaria = dados.catalogoCorPrimaria;
     if('catalogoCorSecundaria' in dados) patch.catalogo_cor_secundaria = dados.catalogoCorSecundaria;
+    // Catálogo Online — slogan + encaixe da logo (Fase 4, parte 74, ver sql/037).
+    if('catalogoSlogan' in dados) patch.catalogo_slogan = dados.catalogoSlogan;
+    if('catalogoLogoPosX' in dados) patch.catalogo_logo_pos_x = dados.catalogoLogoPosX;
+    if('catalogoLogoPosY' in dados) patch.catalogo_logo_pos_y = dados.catalogoLogoPosY;
+    if('catalogoLogoEscala' in dados) patch.catalogo_logo_escala = dados.catalogoLogoEscala;
+    // Catálogo Online — "retirar na loja" (Fase 4, parte 75, ver sql/038).
+    if('catalogoPermiteRetirada' in dados) patch.catalogo_permite_retirada = dados.catalogoPermiteRetirada;
     // Personalizar menu (Fase 4, parte 48, ver sql/036).
     if('abasOcultas' in dados) patch.abas_ocultas = dados.abasOcultas;
     if(Object.keys(patch).length){
@@ -1011,7 +1066,10 @@ const Store = {
       // Fase 4, parte 46 — ver sql/035.
       destaqueCatalogo: !!dados.destaqueCatalogo,
       variacoes: [],
-      fotos: []
+      fotos: [],
+      // Catálogo Online — cores por produto (Fase 4, parte 76, ver sql/039).
+      temCor: !!dados.temCor,
+      cores: []
     };
     this._state.fichas.push(ficha);
     _persistir(_sb().from('fichas_tecnicas').insert({
@@ -1027,7 +1085,7 @@ const Store = {
       custo_fixo_rateado: ficha.custoFixoRateado, posicionamento_pct: ficha.posicionamentoPct,
       preco_mercado_min: ficha.precoMercadoMin, preco_mercado_max: ficha.precoMercadoMax,
       tem_variacao: ficha.temVariacao, visivel_catalogo: ficha.visivelCatalogo, descricao_catalogo: ficha.descricaoCatalogo,
-      destaque_catalogo: ficha.destaqueCatalogo
+      destaque_catalogo: ficha.destaqueCatalogo, tem_cor: ficha.temCor
     }), `ficha técnica "${ficha.nome}"`);
     // Catálogo Online — a partir da Fase 4/parte 39, ligar "tem variação"
     // NÃO cria mais nenhuma linha sozinho: a grade (que tamanhos existem)
@@ -1091,6 +1149,11 @@ const Store = {
     // Store.criarVariacoesTamanho, chamada pela tela Cadastros → Catálogo
     // (ver comentário em addFicha, acima).
     if('temVariacao' in dados) patch.tem_variacao = ficha.temVariacao;
+    // Catálogo Online — cores por produto (Fase 4, parte 76, ver sql/039).
+    // Mesmo princípio de temVariacao: ligar a flag NÃO cria nenhuma cor
+    // sozinha — a empresa cadastra as cores explicitamente, ver
+    // Store.addCorProduto.
+    if('temCor' in dados) patch.tem_cor = ficha.temCor;
     if(Object.keys(patch).length){
       _persistir(_sb().from('fichas_tecnicas').update(patch).eq('id', id), `ficha técnica "${ficha.nome}"`);
     }
@@ -1108,53 +1171,64 @@ const Store = {
    * ex: "38"/"P"/"300g"), ordem é a posição de exibição (1, 2, 3...).
    * Só cria a grade a primeira vez (variações vazias) — pra adicionar uma
    * linha depois de já existir uma grade, usar adicionarVariacaoTamanho.
+   *
+   * `corId` (Fase 4, parte 76, ver sql/039) — opcional, nulo por padrão
+   * (comportamento de sempre, produto sem cor). Quando um produto tem
+   * cores (ficha.temCor=true), cada cor tem sua PRÓPRIA grade de
+   * tamanhos, criada uma vez por cor passando o id dela aqui — por isso
+   * a checagem de "já existe grade" abaixo é sempre escopada à mesma
+   * cor (ou à ausência de cor), nunca ao produto inteiro.
    */
-  criarVariacoesTamanho(fichaId, linhas){
+  criarVariacoesTamanho(fichaId, linhas, corId){
+    corId = corId || null;
     const ficha = this.getFicha(fichaId);
     if(!ficha) return {erro:'Produto não encontrado.'};
     if(!ficha.temVariacao) return {erro:'Este produto não tem variação ligada.'};
-    if(ficha.variacoes.length>0) return {erro:'Este produto já tem uma grade de tamanhos — use adicionar/remover linha em vez de recriar.'};
+    const jaTemGrade = ficha.variacoes.some(v=>(v.corId||null)===corId);
+    if(jaTemGrade) return {erro:'Este produto já tem uma grade de tamanhos — use adicionar/remover linha em vez de recriar.'};
     if(!Array.isArray(linhas) || linhas.length===0) return {erro:'Escolha pelo menos um tamanho.'};
     const vistos = new Set();
     const linhasProntas = linhas.map((l,i)=>{
       const rotulo = String(l.tamanho||'').trim();
-      return { id: uuidv4(), tamanho: rotulo, ordem: l.ordem ?? (i+1), estoqueQtd: 0 };
+      return { id: uuidv4(), tamanho: rotulo, ordem: l.ordem ?? (i+1), estoqueQtd: 0, corId };
     }).filter(l=>{
       if(!l.tamanho || vistos.has(l.tamanho)) return false; // ignora vazio/duplicado
       vistos.add(l.tamanho);
       return true;
     });
     if(linhasProntas.length===0) return {erro:'Escolha pelo menos um tamanho.'};
-    ficha.variacoes = linhasProntas;
-    ficha.estoqueQtd = 0;
+    ficha.variacoes = ficha.variacoes.concat(linhasProntas);
+    ficha.estoqueQtd = ficha.variacoes.reduce((s,v)=>s+v.estoqueQtd, 0);
     const companyId = this._companyId;
     _persistir(_sb().from('fichas_tecnicas_variacoes').insert(
-      linhasProntas.map(v=>({ id: v.id, company_id: companyId, ficha_id: ficha.id, tamanho: v.tamanho, ordem: v.ordem, estoque_qtd: v.estoqueQtd }))
+      linhasProntas.map(v=>({ id: v.id, company_id: companyId, ficha_id: ficha.id, cor_id: v.corId, tamanho: v.tamanho, ordem: v.ordem, estoque_qtd: v.estoqueQtd }))
     ).then(async r=>{
       if(r.error) return r;
-      return _sb().from('fichas_tecnicas').update({ estoque_qtd: 0 }).eq('id', ficha.id);
+      return _sb().from('fichas_tecnicas').update({ estoque_qtd: ficha.estoqueQtd }).eq('id', ficha.id);
     }), `tamanhos do produto "${ficha.nome}"`);
     return {ok:true, ficha};
   },
 
-  /** Adiciona UMA linha nova na grade já existente de um produto (ex: chegou um tamanho novo) — vai para o final da ordem de exibição, estoque 0. */
-  adicionarVariacaoTamanho(fichaId, rotulo){
+  /** Adiciona UMA linha nova na grade já existente de um produto (ex: chegou um tamanho novo) — vai para o final da ordem de exibição, estoque 0. `corId` (Fase 4, parte 76): opcional, escopa a checagem de duplicado e a nova linha à grade daquela cor específica. */
+  adicionarVariacaoTamanho(fichaId, rotulo, corId){
+    corId = corId || null;
     const ficha = this.getFicha(fichaId);
     if(!ficha) return {erro:'Produto não encontrado.'};
     const tamanho = String(rotulo||'').trim();
     if(!tamanho) return {erro:'Digite um tamanho.'};
-    if(ficha.variacoes.some(v=>v.tamanho===tamanho)) return {erro:'Este produto já tem um tamanho com esse mesmo rótulo.'};
-    const maiorOrdem = ficha.variacoes.reduce((m,v)=>Math.max(m, v.ordem||0), 0);
-    const variacao = { id: uuidv4(), tamanho, ordem: maiorOrdem+1, estoqueQtd: 0 };
+    const daMesmaCor = ficha.variacoes.filter(v=>(v.corId||null)===corId);
+    if(daMesmaCor.some(v=>v.tamanho===tamanho)) return {erro:'Este produto já tem um tamanho com esse mesmo rótulo.'};
+    const maiorOrdem = daMesmaCor.reduce((m,v)=>Math.max(m, v.ordem||0), 0);
+    const variacao = { id: uuidv4(), tamanho, ordem: maiorOrdem+1, estoqueQtd: 0, corId };
     ficha.variacoes.push(variacao);
     const companyId = this._companyId;
     _persistir(_sb().from('fichas_tecnicas_variacoes').insert({
-      id: variacao.id, company_id: companyId, ficha_id: ficha.id, tamanho: variacao.tamanho, ordem: variacao.ordem, estoque_qtd: 0
+      id: variacao.id, company_id: companyId, ficha_id: ficha.id, cor_id: corId, tamanho: variacao.tamanho, ordem: variacao.ordem, estoque_qtd: 0
     }), `novo tamanho "${tamanho}" de "${ficha.nome}"`);
     return {ok:true, ficha};
   },
 
-  /** Remove UMA linha da grade de um produto (ex: tamanho descontinuado) e recalcula o estoque total (soma dos tamanhos restantes). Não mexe no histórico de vendas/movimentações que já citam esse tamanho — só some da grade de cadastro daqui pra frente. */
+  /** Remove UMA linha da grade de um produto (ex: tamanho descontinuado) e recalcula o estoque total (soma de todas as cores/tamanhos restantes). Não mexe no histórico de vendas/movimentações que já citam esse tamanho — só some da grade de cadastro daqui pra frente. */
   removerVariacaoTamanho(fichaId, variacaoId){
     const ficha = this.getFicha(fichaId);
     if(!ficha) return {erro:'Produto não encontrado.'};
@@ -1177,13 +1251,16 @@ const Store = {
    * de Estoque) continua lendo estoqueQtd exatamente como sempre, sem
    * precisar saber que por trás existe uma grade de variações. `tamanho`
    * é sempre comparado como texto (rótulo livre desde a Fase 4/parte 39 —
-   * nunca mais convertido com Number()).
+   * nunca mais convertido com Number()). `corId` (Fase 4, parte 76):
+   * opcional, nulo por padrão — escopa a busca do tamanho à grade daquela
+   * cor específica (o mesmo rótulo "38" pode existir em Branco E em Preto).
    */
-  updateEstoqueVariacao(fichaId, tamanho, estoqueQtd){
+  updateEstoqueVariacao(fichaId, tamanho, estoqueQtd, corId){
+    corId = corId || null;
     const ficha = this.getFicha(fichaId);
     if(!ficha) return {erro:'Produto não encontrado.'};
     const rotulo = String(tamanho);
-    const variacao = ficha.variacoes.find(v=>v.tamanho===rotulo);
+    const variacao = ficha.variacoes.find(v=>v.tamanho===rotulo && (v.corId||null)===corId);
     if(!variacao) return {erro:'Tamanho não encontrado para este produto.'};
     variacao.estoqueQtd = Number(estoqueQtd)||0;
     ficha.estoqueQtd = ficha.variacoes.reduce((s,v)=>s+v.estoqueQtd, 0);
@@ -1193,6 +1270,213 @@ const Store = {
     });
     _persistir(escrita, `estoque do tamanho ${rotulo} de "${ficha.nome}"`);
     return {ok:true, ficha};
+  },
+
+  /* ---------------- Catálogo Online — cores por produto (Fase 4, parte 76) ----------------
+     Pedido da Mayara: "cadastrar um único produto e cadastrar as cores
+     deles, e no catálogo ficar as bolinhas com as cores correspondentes
+     e numerações disponíveis". Cada cor tem sua própria grade de
+     tamanhos (ver parâmetro corId em criarVariacoesTamanho/
+     adicionarVariacaoTamanho/updateEstoqueVariacao, acima) — estoque
+     100% independente de cor pra cor (decisão já tomada com a Mayara). */
+  getCorProduto(fichaId, corId){
+    const ficha = this.getFicha(fichaId);
+    if(!ficha) return null;
+    return ficha.cores.find(c=>c.id===corId) || null;
+  },
+  addCorProduto(fichaId, dados){
+    const ficha = this.getFicha(fichaId);
+    if(!ficha) return {erro:'Produto não encontrado.'};
+    if(!ficha.temCor) return {erro:'Este produto não tem cores ligado.'};
+    const nome = (dados.nome||'').trim();
+    if(!nome) return {erro:'Informe o nome da cor.'};
+    if(ficha.cores.some(c=>c.nome.trim().toLowerCase()===nome.toLowerCase())) return {erro:'Este produto já tem uma cor com esse nome.'};
+    const hex = dados.hex || '#CCCCCC';
+    const maiorOrdem = ficha.cores.reduce((m,c)=>Math.max(m, c.ordem||0), 0);
+    const cor = { id: uuidv4(), nome, hex, ordem: maiorOrdem+1 };
+    ficha.cores.push(cor);
+    const companyId = this._companyId;
+    _persistir(_sb().from('fichas_tecnicas_cores').insert({
+      id: cor.id, company_id: companyId, ficha_id: fichaId, nome: cor.nome, hex: cor.hex, ordem: cor.ordem
+    }), `cor "${nome}" de "${ficha.nome}"`);
+    return {ok:true, cor, ficha};
+  },
+  updateCorProduto(fichaId, corId, dados){
+    const ficha = this.getFicha(fichaId);
+    if(!ficha) return {erro:'Produto não encontrado.'};
+    const cor = ficha.cores.find(c=>c.id===corId);
+    if(!cor) return {erro:'Cor não encontrada para este produto.'};
+    const patch = {};
+    if('nome' in dados){
+      const nome = (dados.nome||'').trim();
+      if(!nome) return {erro:'Informe o nome da cor.'};
+      if(ficha.cores.some(c=>c.id!==corId && c.nome.trim().toLowerCase()===nome.toLowerCase())) return {erro:'Este produto já tem uma cor com esse nome.'};
+      cor.nome = nome; patch.nome = nome;
+    }
+    if('hex' in dados){ cor.hex = dados.hex || '#CCCCCC'; patch.hex = cor.hex; }
+    if(Object.keys(patch).length){
+      _persistir(_sb().from('fichas_tecnicas_cores').update(patch).eq('id', corId), `cor "${cor.nome}" de "${ficha.nome}"`);
+    }
+    return {ok:true, cor, ficha};
+  },
+  /** Remove uma cor e toda a grade de tamanhos dela. Bloqueado se já existir alguma venda registrada com essa cor — histórico nunca é apagado por uma exclusão de cadastro (mesmo princípio de removeCategoria). */
+  removerCorProduto(fichaId, corId){
+    const ficha = this.getFicha(fichaId);
+    if(!ficha) return {erro:'Produto não encontrado.'};
+    const cor = ficha.cores.find(c=>c.id===corId);
+    if(!cor) return {erro:'Cor não encontrada para este produto.'};
+    const emUso = (this._state.vendas||[]).some(v=>(v.itens||[]).some(it=>it.corId===corId));
+    if(emUso) return {erro:'Esta cor já tem venda registrada e não pode ser removida — deixe o estoque zerado em vez de excluir, se ela saiu de linha.'};
+    ficha.cores = ficha.cores.filter(c=>c.id!==corId);
+    ficha.variacoes = ficha.variacoes.filter(v=>v.corId!==corId);
+    ficha.estoqueQtd = ficha.variacoes.reduce((s,v)=>s+(Number(v.estoqueQtd)||0), 0);
+    const escrita = _sb().from('fichas_tecnicas_cores').delete().eq('id', corId).then(async r=>{
+      if(r.error) return r;
+      return _sb().from('fichas_tecnicas').update({ estoque_qtd: ficha.estoqueQtd }).eq('id', fichaId);
+    });
+    _persistir(escrita, `remoção da cor "${cor.nome}" de "${ficha.nome}"`);
+    return {ok:true, ficha};
+  },
+
+  /**
+   * Ferramenta de mesclagem automática (Fase 4, parte 76) — pedido da
+   * Mayara: "Quero uma ferramenta de juntar automaticamente" produtos
+   * hoje cadastrados em separado por cor (ex: "SAPATO 01 BRANCO" +
+   * "SAPATO 01 PRETO") num único produto com cores.
+   *
+   * `fichaPrincipalId` é o produto que sobrevive (o que o catálogo e as
+   * vendas passam a mostrar). `secundarias` é um array
+   * [{fichaId, nomeCor, hex}] — um produto secundário por cor nova.
+   *
+   * O que é preservado, sempre repontando pro produto principal em vez
+   * de apagar: histórico de vendas (vendas_itens) e de movimentações de
+   * estoque, com a cor nova já registrada nelas; fotos do produto
+   * secundário; e o estoque atual (copiado pra grade de tamanhos da cor
+   * nova — ou uma única linha "Único", se o produto secundário não tinha
+   * variação de tamanho nenhuma). Só a "receita" de cada secundário
+   * (fichas_tecnicas_itens) se perde — não faz sentido reaproveitar
+   * depois da mesclagem. Os produtos secundários são excluídos ao final,
+   * só depois que tudo que apontava pra eles já foi repontado pro
+   * principal (senão o próprio banco recusaria a exclusão).
+   */
+  mesclarFichasEmCores(fichaPrincipalId, secundarias){
+    const principal = this.getFicha(fichaPrincipalId);
+    if(!principal) return {erro:'Produto principal não encontrado.'};
+    if(!Array.isArray(secundarias) || secundarias.length===0) return {erro:'Escolha pelo menos um produto para mesclar.'};
+    if(secundarias.some(s=>s.fichaId===fichaPrincipalId)) return {erro:'O produto principal não pode aparecer também como secundário.'};
+    const comFicha = secundarias.map(s=>({ ...s, ficha: this.getFicha(s.fichaId) }));
+    const faltando = comFicha.find(s=>!s.ficha);
+    if(faltando) return {erro:'Um dos produtos escolhidos não foi encontrado.'};
+    const semNomeCor = comFicha.find(s=>!(s.nomeCor||'').trim());
+    if(semNomeCor) return {erro:`Informe o nome da cor para "${semNomeCor.ficha.nome}".`};
+    const nomesRepetidos = new Set();
+    for(const s of comFicha){
+      const chave = s.nomeCor.trim().toLowerCase();
+      if(nomesRepetidos.has(chave) || principal.cores.some(c=>c.nome.trim().toLowerCase()===chave)) return {erro:`Já existe uma cor "${s.nomeCor.trim()}" — escolha um nome diferente para cada cor nova.`};
+      nomesRepetidos.add(chave);
+    }
+
+    const companyId = this._companyId;
+    const escritasRepontar = [];
+    const idsFichasRemovidas = [];
+
+    if(!principal.temCor){ principal.temCor = true; escritasRepontar.push(_sb().from('fichas_tecnicas').update({tem_cor:true}).eq('id', principal.id)); }
+    if(!principal.temVariacao){ principal.temVariacao = true; escritasRepontar.push(_sb().from('fichas_tecnicas').update({tem_variacao:true}).eq('id', principal.id)); }
+
+    comFicha.forEach(({fichaId, nomeCor, hex, ficha: secundaria})=>{
+      const nome = nomeCor.trim();
+      const corId = uuidv4();
+      const cor = { id: corId, nome, hex: hex || '#CCCCCC', ordem: principal.cores.reduce((m,c)=>Math.max(m,c.ordem||0),0)+1 };
+      principal.cores.push(cor);
+      escritasRepontar.push(_sb().from('fichas_tecnicas_cores').insert({ id: corId, company_id: companyId, ficha_id: principal.id, nome: cor.nome, hex: cor.hex, ordem: cor.ordem }));
+
+      // Grade de tamanhos: reaproveita a grade da secundária (se tinha) ou
+      // sintetiza uma única linha "Único" (se era um produto simples, sem
+      // variação de tamanho) — sempre com o estoque atual copiado.
+      const linhasOrigem = (secundaria.temVariacao && secundaria.variacoes.length>0)
+        ? secundaria.variacoes.map(v=>({ tamanhoOrigem: v.tamanho, ordem: v.ordem, estoqueQtd: v.estoqueQtd }))
+        : [{ tamanhoOrigem: null, ordem: 1, estoqueQtd: Number(secundaria.estoqueQtd)||0 }];
+
+      const novasVariacoes = linhasOrigem.map(l=>({
+        id: uuidv4(), tamanho: l.tamanhoOrigem!=null ? l.tamanhoOrigem : 'Único', ordem: l.ordem, estoqueQtd: l.estoqueQtd, corId
+      }));
+      principal.variacoes = principal.variacoes.concat(novasVariacoes);
+      escritasRepontar.push(_sb().from('fichas_tecnicas_variacoes').insert(
+        novasVariacoes.map(v=>({ id: v.id, company_id: companyId, ficha_id: principal.id, cor_id: corId, tamanho: v.tamanho, ordem: v.ordem, estoque_qtd: v.estoqueQtd }))
+      ));
+      // Acha a variação nova correspondente a um tamanho vendido/movimentado
+      // no produto secundário — quando ele não tinha variação nenhuma, tudo
+      // cai na única linha "Único" criada acima.
+      const acharVariacaoNova = (tamanhoAntigo)=> tamanhoAntigo!=null
+        ? novasVariacoes.find(v=>v.tamanho===String(tamanhoAntigo))
+        : (novasVariacoes.length===1 ? novasVariacoes[0] : null);
+
+      // Repontar vendas_itens — FK "on delete restrict": TEM que ser
+      // repontado antes de excluir a secundária, senão o próprio banco
+      // recusa a exclusão (proteção que já existia, ver sql/003).
+      (this._state.vendas||[]).forEach(venda=>{
+        (venda.itens||[]).forEach(item=>{
+          if(item.fichaId!==fichaId) return;
+          const variacaoNova = acharVariacaoNova(item.tamanho);
+          item.fichaId = principal.id;
+          item.corId = corId;
+          item.corNome = nome;
+          if(variacaoNova) item.tamanho = variacaoNova.tamanho;
+          escritasRepontar.push(_sb().from('vendas_itens').update({ ficha_id: principal.id, cor_id: corId, cor_nome: nome, tamanho: item.tamanho }).eq('id', item.id));
+        });
+      });
+
+      // Repontar movimentos_estoque — FK "on delete cascade" (se não
+      // repontássemos, seria apagado sozinho ao excluir a secundária);
+      // decisão já tomada: repontar mesmo assim, pra preservar o histórico
+      // de entradas/saídas do produto que está sendo mesclado.
+      (this._state.movimentosEstoque||[]).forEach(mov=>{
+        if(mov.fichaId!==fichaId) return;
+        const variacaoNova = acharVariacaoNova(mov.tamanho);
+        mov.fichaId = principal.id;
+        mov.corId = corId;
+        mov.corNome = nome;
+        if(variacaoNova) mov.tamanho = variacaoNova.tamanho;
+        escritasRepontar.push(_sb().from('movimentos_estoque').update({ ficha_id: principal.id, cor_id: corId, cor_nome: nome, tamanho: mov.tamanho }).eq('id', mov.id));
+      });
+
+      // Repontar combos_itens — FK "on delete restrict", sem noção de
+      // tamanho/cor (combo só referencia o produto em si).
+      (this._state.combos||[]).forEach(combo=>{
+        (combo.itens||[]).forEach(item=>{
+          if(item.fichaId!==fichaId) return;
+          item.fichaId = principal.id;
+          escritasRepontar.push(_sb().from('combos_itens').update({ ficha_id: principal.id }).eq('id', item.id));
+        });
+      });
+
+      // Repontar fotos — FK "on delete cascade"; decisão já tomada:
+      // repontar pra preservar as imagens (mesmo sem UI própria ainda pra
+      // foto por cor — elas passam a aparecer junto das fotos gerais do
+      // produto principal).
+      (secundaria.fotos||[]).forEach(foto=>{
+        escritasRepontar.push(_sb().from('fichas_tecnicas_fotos').update({ ficha_id: principal.id }).eq('id', foto.id));
+        principal.fotos.push(foto);
+      });
+
+      idsFichasRemovidas.push(fichaId);
+    });
+
+    principal.estoqueQtd = principal.variacoes.reduce((s,v)=>s+(Number(v.estoqueQtd)||0), 0);
+    escritasRepontar.push(_sb().from('fichas_tecnicas').update({ estoque_qtd: principal.estoqueQtd }).eq('id', principal.id));
+
+    // Remove os produtos secundários da lista local JÁ AGORA (a tela nunca
+    // deve continuar mostrando um produto que virou uma cor) — a exclusão
+    // real no banco só acontece depois que todo o repontamento acima
+    // (sobretudo vendas_itens/combos_itens, que bloqueiam a exclusão se
+    // ainda apontarem pro secundário) já tiver terminado.
+    this._state.fichas = this._state.fichas.filter(f=>!idsFichasRemovidas.includes(f.id));
+
+    const escritaTotal = Promise.all(escritasRepontar).then(async ()=>{
+      return Promise.all(idsFichasRemovidas.map(id=>_sb().from('fichas_tecnicas').delete().eq('id', id)));
+    });
+    _persistir(escritaTotal, `mesclagem de cores em "${principal.nome}"`);
+    return {ok:true, ficha: principal};
   },
 
   /* ---------------- Catálogo Online — fotos do produto ---------------- */
@@ -1474,6 +1758,60 @@ const Store = {
     if(emUso) return {erro:'Esta categoria está sendo usada em lançamentos, no planejado ou em um custo fixo e não pode ser removida. Remova ou reclassifique isso primeiro.'};
     this._state.categorias = this._state.categorias.filter(c=>c.id!==id);
     _persistir(_sb().from('categorias').delete().eq('id', id), `remoção da categoria "${item ? item.nome : ''}"`);
+    return {ok:true};
+  },
+
+  /* ---------------- CATÁLOGO ONLINE: FRETES (Fase 4, parte 75) ----------------
+     Pedido da Mayara: "incluir no catálogo localidades e valores do frete...
+     tenha uma cadastro de fretes onde eu coloque a localidade e o valor do
+     frete". Cada empresa cadastra as suas próprias — nunca um valor sugerido
+     pelo sistema. */
+  getFrete(id){
+    return this._state.fretes.find(f=>f.id===id) || null;
+  },
+  addFrete(dados){
+    const localidade = (dados.localidade||'').trim();
+    if(!localidade) return {erro:'Informe a localidade.'};
+    const valor = Number(dados.valor);
+    if(!isFinite(valor) || valor<0) return {erro:'Informe um valor de frete válido.'};
+    if(this._state.fretes.some(f=>f.localidade.trim().toLowerCase()===localidade.toLowerCase())){
+      return {erro:'Já existe um frete cadastrado para essa localidade.'};
+    }
+    const id = uuidv4();
+    const item = { id, localidade, valor, criadoEm: new Date().toISOString() };
+    this._state.fretes.push(item);
+    this._state.fretes.sort((a,b)=>a.localidade.localeCompare(b.localidade,'pt-BR'));
+    _persistir(_sb().from('fretes').insert({
+      id, company_id: this._companyId, localidade: item.localidade, valor: item.valor
+    }), `frete "${item.localidade}"`);
+    return item;
+  },
+  updateFrete(id, dados){
+    const item = this.getFrete(id);
+    if(!item) return null;
+    if('localidade' in dados){
+      const localidade = (dados.localidade||'').trim();
+      if(!localidade) return {erro:'Informe a localidade.'};
+      if(this._state.fretes.some(f=>f.id!==id && f.localidade.trim().toLowerCase()===localidade.toLowerCase())){
+        return {erro:'Já existe um frete cadastrado para essa localidade.'};
+      }
+      item.localidade = localidade;
+    }
+    if('valor' in dados){
+      const valor = Number(dados.valor);
+      if(!isFinite(valor) || valor<0) return {erro:'Informe um valor de frete válido.'};
+      item.valor = valor;
+    }
+    this._state.fretes.sort((a,b)=>a.localidade.localeCompare(b.localidade,'pt-BR'));
+    _persistir(_sb().from('fretes').update({
+      localidade: item.localidade, valor: item.valor
+    }).eq('id', id), `frete "${item.localidade}"`);
+    return item;
+  },
+  removeFrete(id){
+    const item = this.getFrete(id);
+    this._state.fretes = this._state.fretes.filter(f=>f.id!==id);
+    _persistir(_sb().from('fretes').delete().eq('id', id), `remoção do frete "${item ? item.localidade : ''}"`);
     return {ok:true};
   },
 
@@ -2200,7 +2538,13 @@ const Store = {
       // Catálogo Online — Etapa B: tamanho vendido, só
       // relevante pra produtos com temVariacao — ver sql/027. Texto livre
       // desde a parte 39 (sql/031) — nunca mais Number().
-      tamanho: it.tipo === 'servico' ? null : (it.tamanho!=null && it.tamanho!=='' ? String(it.tamanho) : null)
+      tamanho: it.tipo === 'servico' ? null : (it.tamanho!=null && it.tamanho!=='' ? String(it.tamanho) : null),
+      // Catálogo Online — cores por produto (Fase 4, parte 76, ver
+      // sql/039). corNome é uma fotografia do nome da cor NA VENDA — se a
+      // cor for renomeada/removida depois, o histórico não muda (mesmo
+      // princípio de precoUnitario).
+      corId: it.tipo === 'servico' ? null : (it.corId || null),
+      corNome: it.tipo === 'servico' ? null : (it.corNome || null)
     }));
     const valorTotal = itens.reduce((s,it)=>s + (it.quantidade*it.precoUnitario), 0);
     const venda = {
@@ -2224,7 +2568,8 @@ const Store = {
       if(r.error) return r;
       return _sb().from('vendas_itens').insert(itens.map(it=>({
         id: it.id, company_id: companyId, venda_id: id, ficha_id: it.fichaId, servico_id: it.servicoId,
-        quantidade: it.quantidade, preco_unitario: it.precoUnitario, tamanho: it.tamanho
+        quantidade: it.quantidade, preco_unitario: it.precoUnitario, tamanho: it.tamanho,
+        cor_id: it.corId, cor_nome: it.corNome
       })));
     });
     const escritaVenda = _persistir(escrita, 'venda');
@@ -2237,12 +2582,12 @@ const Store = {
     const decrementoPorChave = {};
     itens.forEach(it=>{
       if(it.tipo==='produto' && it.fichaId){
-        const chave = it.fichaId + '|' + (it.tamanho!=null ? it.tamanho : '');
-        if(!decrementoPorChave[chave]) decrementoPorChave[chave] = { fichaId: it.fichaId, tamanho: it.tamanho, qtd: 0 };
+        const chave = it.fichaId + '|' + (it.corId||'') + '|' + (it.tamanho!=null ? it.tamanho : '');
+        if(!decrementoPorChave[chave]) decrementoPorChave[chave] = { fichaId: it.fichaId, tamanho: it.tamanho, corId: it.corId, qtd: 0 };
         decrementoPorChave[chave].qtd += (Number(it.quantidade)||0);
       }
     });
-    Object.values(decrementoPorChave).forEach(({fichaId, tamanho, qtd})=>{
+    Object.values(decrementoPorChave).forEach(({fichaId, tamanho, corId, qtd})=>{
       const ficha = this.getFicha(fichaId);
       if(!ficha) return;
       if(ficha.temVariacao){
@@ -2253,7 +2598,7 @@ const Store = {
         if(tamanho!=null){
           this.addMovimentoEstoque({
             data: venda.data, tipoMovimento:'saida', origem:'venda', origemVendaId: id,
-            fichaId, quantidade: qtd, tamanho, observacao: `Baixa automática por venda (tamanho ${tamanho})`
+            fichaId, quantidade: qtd, tamanho, corId, observacao: `Baixa automática por venda (tamanho ${tamanho})`
           });
         }
       }else if(ficha.estoqueQtd!=null){
@@ -3123,7 +3468,13 @@ const Store = {
   _addMovimentoEstoqueVariacao(ficha, dados){
     // Texto livre desde a parte 39 (sql/031) — nunca mais Number().
     const tamanho = dados.tamanho!=null ? String(dados.tamanho) : null;
-    const variacao = tamanho!=null ? (ficha.variacoes||[]).find(v=>v.tamanho===tamanho) : null;
+    // Catálogo Online — cores por produto (Fase 4, parte 76, ver sql/039).
+    // Nulo por padrão (produto sem cor) — escopa a busca do tamanho à
+    // grade daquela cor específica, já que o mesmo rótulo "38" pode
+    // existir em mais de uma cor do mesmo produto.
+    const corId = dados.corId || null;
+    const cor = corId ? (ficha.cores||[]).find(c=>c.id===corId) : null;
+    const variacao = tamanho!=null ? (ficha.variacoes||[]).find(v=>v.tamanho===tamanho && (v.corId||null)===corId) : null;
     if(!variacao) return null;
 
     const estoqueAntes = Number(variacao.estoqueQtd) || 0;
@@ -3153,6 +3504,7 @@ const Store = {
       tipoMovimento: dados.tipoMovimento, origem: dados.origem || 'outros',
       origemVendaId: dados.origemVendaId || null,
       quantidade, estoqueAntes, estoqueDepois, tamanho,
+      corId, corNome: cor ? cor.nome : null,
       lojaId: null, lojaDestinoId: null,
       motivo: dados.motivo || '', observacao: dados.observacao || '',
       criadoPor: null, criadoEm: new Date().toISOString()
@@ -3165,7 +3517,7 @@ const Store = {
       tipo_movimento: movimento.tipoMovimento, origem: movimento.origem,
       origem_venda_id: movimento.origemVendaId, quantidade: movimento.quantidade,
       estoque_antes: movimento.estoqueAntes, estoque_depois: movimento.estoqueDepois,
-      tamanho: movimento.tamanho,
+      tamanho: movimento.tamanho, cor_id: movimento.corId, cor_nome: movimento.corNome,
       loja_id: null, loja_destino_id: null,
       motivo: movimento.motivo, observacao: movimento.observacao
     }), 'movimento de estoque (tamanho)');

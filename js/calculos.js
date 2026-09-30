@@ -687,6 +687,11 @@ const Calc = {
     });
   },
 
+  /** Filtra vendas com data dentro de um intervalo (inclusive, "AAAA-MM-DD" nos dois extremos) — usado pelo comparativo semanal do Dashboard. */
+  filtrarVendasPorIntervalo(vendas, dataInicio, dataFim){
+    return (vendas||[]).filter(v=> v.data && v.data>=dataInicio && v.data<=dataFim);
+  },
+
   /** Ticket médio = faturamento total das vendas ÷ número de vendas. null se não houver vendas. */
   ticketMedio(vendas){
     if(!vendas || vendas.length===0) return null;
@@ -1306,6 +1311,15 @@ const Calc = {
     return { inicio: fmt(inicio), fim: fmt(fim) };
   },
 
+  /** String "AAAA-Www" da semana ISO imediatamente anterior a uma dada semana — usada pelo comparativo semanal do Dashboard (semana atual x semana anterior). Retorna null se a semana de entrada for inválida. */
+  semanaAnteriorISO(semanaStr){
+    const intervalo = this.semanaISOParaIntervalo(semanaStr);
+    if(!intervalo) return null;
+    const inicioAnterior = new Date(intervalo.inicio + 'T00:00:00');
+    inicioAnterior.setDate(inicioAnterior.getDate() - 7);
+    return this.dataParaSemanaISO(inicioAnterior);
+  },
+
   /**
    * Resumo de entradas, saídas e saldo dentro de um intervalo de datas
    * (inclusive, "AAAA-MM-DD" nos dois extremos) — usado pelo card semanal
@@ -1319,6 +1333,67 @@ const Calc = {
     const totalEntradas = this.somaLancamentos(entradasSemana);
     const totalSaidas = this.somaLancamentos(saidasSemana);
     return { totalEntradas, totalSaidas, saldo: totalEntradas - totalSaidas, entradasSemana, saidasSemana };
+  },
+
+  /**
+   * Comparativo "semana atual x semana anterior" (pedido da Mayara: "no
+   * dashboard eu quero também uma análise semanal, compare produtos,
+   * preços, entradas, saídas, número de vendas"). Recebe o state completo
+   * e a semana "AAAA-Www" selecionada no Dashboard; monta a semana
+   * escolhida e a imediatamente anterior a ela, e devolve entradas,
+   * saídas, saldo, nº de vendas, faturamento, ticket médio ("preços") e
+   * ranking de produtos vendidos de cada uma, mais a variação % entre as
+   * duas. Nunca estima nada: uma semana sem nenhum lançamento aparece
+   * como 0/— normalmente. Retorna null se a semana for inválida.
+   */
+  comparativoSemanal(state, semanaStr){
+    const semanaAnterior = this.semanaAnteriorISO(semanaStr);
+    const intervaloAtual = this.semanaISOParaIntervalo(semanaStr);
+    const intervaloAnterior = semanaAnterior ? this.semanaISOParaIntervalo(semanaAnterior) : null;
+    if(!intervaloAtual || !intervaloAnterior) return null;
+
+    const montar = (intervalo)=>{
+      const resumo = this.resumoSemana(state.entradas, state.saidas, intervalo.inicio, intervalo.fim);
+      const vendas = this.filtrarVendasPorIntervalo(state.vendas, intervalo.inicio, intervalo.fim);
+      const faturamento = vendas.reduce((s,v)=>s+(Number(v.valorTotal)||0), 0);
+      const ticketMedio = vendas.length ? faturamento/vendas.length : null;
+      const produtos = this.itensMaisVendidos(vendas, state.fichas, state.servicos);
+      return { intervalo, totalEntradas: resumo.totalEntradas, totalSaidas: resumo.totalSaidas, saldo: resumo.saldo, numeroVendas: vendas.length, faturamento, ticketMedio, produtos };
+    };
+
+    const atual = montar(intervaloAtual);
+    const anterior = montar(intervaloAnterior);
+
+    const variacaoPct = (a, b)=> (b==null || b===0) ? null : ((a-b)/Math.abs(b))*100;
+
+    // Junta o ranking de produtos das duas semanas num só comparativo por
+    // item (mesma chave de itensMaisVendidos: "produto:<id>" / "servico:<id>"),
+    // pra mostrar o que subiu, caiu ou é novo/desapareceu de uma semana pra
+    // outra — ordenado pela maior alta em quantidade primeiro.
+    const porChave = {};
+    atual.produtos.forEach(p=>{ porChave[p.chave] = porChave[p.chave] || { nome: p.nome }; porChave[p.chave].atual = p; });
+    anterior.produtos.forEach(p=>{ porChave[p.chave] = porChave[p.chave] || { nome: p.nome }; porChave[p.chave].anterior = p; });
+    const produtosComparados = Object.values(porChave).map(x=>({
+      nome: x.nome,
+      quantidadeAtual: x.atual ? x.atual.quantidade : 0,
+      quantidadeAnterior: x.anterior ? x.anterior.quantidade : 0,
+      faturamentoAtual: x.atual ? x.atual.faturamento : 0,
+      faturamentoAnterior: x.anterior ? x.anterior.faturamento : 0
+    })).sort((a,b)=> (b.quantidadeAtual-b.quantidadeAnterior) - (a.quantidadeAtual-a.quantidadeAnterior) || b.quantidadeAtual-a.quantidadeAtual);
+
+    return {
+      intervaloAtual, intervaloAnterior, semanaAnterior,
+      atual, anterior,
+      variacao: {
+        entradas: variacaoPct(atual.totalEntradas, anterior.totalEntradas),
+        saidas: variacaoPct(atual.totalSaidas, anterior.totalSaidas),
+        saldo: variacaoPct(atual.saldo, anterior.saldo),
+        numeroVendas: variacaoPct(atual.numeroVendas, anterior.numeroVendas),
+        faturamento: variacaoPct(atual.faturamento, anterior.faturamento),
+        ticketMedio: variacaoPct(atual.ticketMedio, anterior.ticketMedio)
+      },
+      produtosComparados
+    };
   },
 
   /* ---------------------------------------------------------------

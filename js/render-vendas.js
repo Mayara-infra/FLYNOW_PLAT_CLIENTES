@@ -159,6 +159,10 @@ function abrirFormLancamento(){
         </select>
       </div>
       <div class="field" id="lc_qtdWrap" style="display:none;"><label>Quantidade</label><input type="number" min="0.01" step="0.01" id="lc_quantidade" value="1" oninput="_lanc_recalcularValor()"></div>
+      <div class="field" id="lc_corWrap" style="display:none;">
+        <label>Cor vendida <span class="req">*</span></label>
+        <select id="lc_cor" onchange="_lanc_mudarCor()"></select>
+      </div>
       <div class="field" id="lc_tamanhoWrap" style="display:none;">
         <label>Tamanho vendido <span class="req">*</span></label>
         <select id="lc_tamanho" onchange="_lanc_recalcularValor()"></select>
@@ -222,11 +226,42 @@ function _lanc_atualizarSemana(){
  * mostrando o estoque de cada tamanho pra ajudar a escolher (e deixando claro
  * quando um tamanho está esgotado, sem impedir a venda — ver Store.addVenda).
  */
-function _lanc_htmlOpcoesTamanho(ficha){
+function _lanc_htmlOpcoesTamanho(ficha, corId){
+  corId = corId || null;
   return `<option value="">Escolha o tamanho...</option>` +
-    (ficha.variacoes||[]).slice().sort((a,b)=>(a.ordem||0)-(b.ordem||0)).map(v=>
+    (ficha.variacoes||[]).filter(v=>(v.corId||null)===corId).slice().sort((a,b)=>(a.ordem||0)-(b.ordem||0)).map(v=>
       `<option value="${escapeHtml(v.tamanho)}">Tam. ${escapeHtml(v.tamanho)} — ${v.estoqueQtd>0?`estoque: ${fmtNum(v.estoqueQtd, v.estoqueQtd%1?2:0)}`:'esgotado'}</option>`
     ).join('');
+}
+/**
+ * Cores por produto (Fase 4, parte 76, ver sql/039) — monta as <option> do
+ * seletor de cor a partir das cores já cadastradas no produto (cada uma com
+ * sua própria grade de tamanhos/estoque, escolhida a seguir em
+ * _lanc_htmlOpcoesTamanho). Sem bolinha aqui (é um <select> nativo) — só o
+ * nome, pra ficar simples de escolher rápido numa venda.
+ */
+function _lanc_htmlOpcoesCor(ficha){
+  return `<option value="">Escolha a cor...</option>` +
+    (ficha.cores||[]).slice().sort((a,b)=>(a.ordem||0)-(b.ordem||0)).map(c=>
+      `<option value="${c.id}">${escapeHtml(c.nome)}</option>`
+    ).join('');
+}
+/** Cores por produto: ao escolher a cor, a grade de tamanho passa a ser SÓ da cor escolhida (estoque independente por cor — ver sql/039). */
+function _lanc_mudarCor(){
+  const state = Store.get();
+  const itemId = document.getElementById('lc_item').value;
+  const ficha = (itemId && window._lancTipoItem!=='servico') ? state.fichas.find(f=>f.id===itemId) : null;
+  const corId = document.getElementById('lc_cor').value || null;
+  const wrapTamanho = document.getElementById('lc_tamanhoWrap');
+  const selectTamanho = document.getElementById('lc_tamanho');
+  if(ficha && ficha.temVariacao && corId){
+    if(wrapTamanho) wrapTamanho.style.display = '';
+    if(selectTamanho) selectTamanho.innerHTML = _lanc_htmlOpcoesTamanho(ficha, corId);
+  }else{
+    if(wrapTamanho) wrapTamanho.style.display = 'none';
+    if(selectTamanho) selectTamanho.innerHTML = '';
+  }
+  _lanc_recalcularValor();
 }
 /** Mostra/esconde os campos que só fazem sentido quando um produto/serviço foi escolhido (quantidade, status fiado, tamanho) e recalcula o valor sugerido. */
 function _lanc_mudarItem(){
@@ -234,6 +269,8 @@ function _lanc_mudarItem(){
   const itemId = document.getElementById('lc_item').value;
   const wrapQtd = document.getElementById('lc_qtdWrap');
   const wrapStatus = document.getElementById('lc_statusWrap');
+  const wrapCor = document.getElementById('lc_corWrap');
+  const selectCor = document.getElementById('lc_cor');
   const wrapTamanho = document.getElementById('lc_tamanhoWrap');
   const selectTamanho = document.getElementById('lc_tamanho');
   if(wrapQtd) wrapQtd.style.display = itemId ? '' : 'none';
@@ -243,12 +280,25 @@ function _lanc_mudarItem(){
   // tamanho certo (nunca do "estoque atual" genérico, que aqui é só a soma
   // de todos os tamanhos — ver sql/025).
   const ficha = (itemId && window._lancTipoItem!=='servico') ? state.fichas.find(f=>f.id===itemId) : null;
-  if(ficha && ficha.temVariacao){
-    if(wrapTamanho) wrapTamanho.style.display = '';
-    if(selectTamanho) selectTamanho.innerHTML = _lanc_htmlOpcoesTamanho(ficha);
-  }else{
+  // Cores por produto (Fase 4, parte 76, ver sql/039): produto com
+  // tem_cor=true exige escolher a COR antes do tamanho — a grade de tamanho
+  // exibida depende de qual cor foi escolhida (cada cor tem seu próprio
+  // estoque por tamanho, totalmente independente).
+  if(ficha && ficha.temCor){
+    if(wrapCor) wrapCor.style.display = '';
+    if(selectCor) selectCor.innerHTML = _lanc_htmlOpcoesCor(ficha);
     if(wrapTamanho) wrapTamanho.style.display = 'none';
     if(selectTamanho) selectTamanho.innerHTML = '';
+  }else{
+    if(wrapCor) wrapCor.style.display = 'none';
+    if(selectCor) selectCor.innerHTML = '';
+    if(ficha && ficha.temVariacao){
+      if(wrapTamanho) wrapTamanho.style.display = '';
+      if(selectTamanho) selectTamanho.innerHTML = _lanc_htmlOpcoesTamanho(ficha, null);
+    }else{
+      if(wrapTamanho) wrapTamanho.style.display = 'none';
+      if(selectTamanho) selectTamanho.innerHTML = '';
+    }
   }
   // Puxar categoria automática pelo cadastro só existe para produtos (fichas
   // técnicas têm um campo "categoria" próprio; serviços não têm equivalente).
@@ -311,7 +361,12 @@ function _lanc_recalcularValor(){
       const tamanhoSel = document.getElementById('lc_tamanho');
       // Texto livre desde a Fase 4/parte 39 (sql/031) — nunca mais Number().
       const tamanho = tamanhoSel && tamanhoSel.value ? tamanhoSel.value : null;
-      const variacao = tamanho!=null ? (ficha.variacoes||[]).find(v=>v.tamanho===tamanho) : null;
+      // Cores por produto (Fase 4, parte 76): a variação certa é a da COR
+      // escolhida (mesmo tamanho pode existir em cores diferentes, com
+      // estoques independentes — ver sql/039).
+      const corSel = document.getElementById('lc_cor');
+      const corId = ficha.temCor ? (corSel && corSel.value ? corSel.value : null) : null;
+      const variacao = tamanho!=null ? (ficha.variacoes||[]).find(v=>v.tamanho===tamanho && (v.corId||null)===corId) : null;
       if(variacao){
         const restante = variacao.estoqueQtd - qtd;
         const semEstoque = restante<0;
@@ -362,13 +417,25 @@ async function salvarLancamento(){
     // qual tamanho descontar o estoque). Estoque zerado não bloqueia a venda
     // — só avisa — decisão confirmada com a usuária.
     let tamanho = null;
+    let corId = null;
+    let corNome = null;
     let avisoEstoqueTamanho = false;
+    // Cores por produto (Fase 4, parte 76, ver sql/039): produto com
+    // tem_cor=true exige escolher a cor ANTES do tamanho — sem ela não dá
+    // pra saber de qual grade (estoque independente por cor) descontar.
+    if(ficha && ficha.temCor){
+      const corVal = document.getElementById('lc_cor').value;
+      if(!corVal){ showToast('Escolha a cor vendida.', 'erro'); return; }
+      corId = corVal;
+      const cor = (ficha.cores||[]).find(c=>c.id===corId);
+      corNome = cor ? cor.nome : null;
+    }
     if(ficha && ficha.temVariacao){
       const tamanhoVal = document.getElementById('lc_tamanho').value;
       if(!tamanhoVal){ showToast('Escolha o tamanho vendido.', 'erro'); return; }
       // Texto livre desde a Fase 4/parte 39 (sql/031) — nunca mais Number().
       tamanho = tamanhoVal;
-      const variacao = (ficha.variacoes||[]).find(v=>v.tamanho===tamanho);
+      const variacao = (ficha.variacoes||[]).find(v=>v.tamanho===tamanho && (v.corId||null)===corId);
       if(variacao && (variacao.estoqueQtd - quantidade) < 0) avisoEstoqueTamanho = true;
     }
     const status = document.getElementById('lc_status').value;
@@ -381,7 +448,7 @@ async function salvarLancamento(){
       taxas, desconto,
       itens: [ehServico
         ? { tipo:'servico', servicoId: itemId, quantidade, precoUnitario: precoUnitarioEfetivo }
-        : { tipo:'produto', fichaId: itemId, quantidade, precoUnitario: precoUnitarioEfetivo, tamanho }]
+        : { tipo:'produto', fichaId: itemId, quantidade, precoUnitario: precoUnitarioEfetivo, tamanho, corId, corNome }]
     });
     // A venda (e a entrada vinculada, quando status='pago') já foi lançada
     // no estado local — mas SÓ fechamos o formulário/confirmamos sucesso

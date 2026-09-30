@@ -345,6 +345,13 @@ hr.divider{border-top:1px solid var(--borda);}
 /* Botão de remover uma linha da grade (Fase 4, parte 39 — tamanhos flexíveis), mesmo padrão visual do botão de remover foto (.foto-btn). */
 .tamanho-chip-remover{position:absolute;top:-7px;right:-7px;background:#fff;border-radius:50%;width:18px;height:18px;display:flex;align-items:center;justify-content:center;font-size:10px;border:1px solid var(--borda);cursor:pointer;box-shadow:var(--sombra-sm);padding:0;color:var(--texto-fraco);line-height:1;}
 .tamanho-chip-remover:hover{color:var(--erro);border-color:var(--erro);}
+/* Cores por produto (Fase 4, parte 76) — cada cor tem seu próprio bloco,
+   com a mesma grade .tamanho-grid de sempre dentro dele. */
+.catalogo-cor-bloco{background:var(--bg);border:1px solid var(--borda);border-radius:9px;padding:12px;margin-bottom:10px;}
+.catalogo-cor-bloco-topo{display:flex;align-items:center;gap:8px;margin-bottom:10px;}
+.catalogo-cor-bloco-topo b{font-size:13px;color:var(--azul-900);flex:1;}
+.catalogo-cor-bolinha{display:inline-block;width:18px;height:18px;border-radius:50%;border:1.5px solid var(--borda);flex:none;}
+.catalogo-cor-nova{background:var(--bg);border:1px dashed var(--borda);border-radius:9px;padding:12px;margin-top:4px;}
 .fotos-grid{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;}
 .foto-thumb{position:relative;width:86px;height:86px;flex:none;}
 .foto-thumb img{width:86px;height:86px;object-fit:cover;border-radius:8px;border:2px solid transparent;display:block;}
@@ -368,6 +375,12 @@ hr.divider{border-top:1px solid var(--borda);}
 .catalogo-logo-preview{width:64px;height:64px;border-radius:10px;object-fit:contain;background:var(--acento-100);border:1px solid var(--borda);flex:none;}
 .catalogo-cor-campo{display:flex;align-items:center;gap:8px;}
 .catalogo-cor-campo input[type=color]{width:40px;height:34px;border:1px solid var(--borda);border-radius:8px;padding:2px;cursor:pointer;}
+
+/* Prévia do encaixe da logo (Fase 4, parte 74) — mesmas proporções e
+   object-fit:cover do ".cat-logo" de verdade (css/catalogo-publico.css),
+   pra o que a usuária vê aqui bater exatamente com o que aparece na
+   vitrine pública ao ajustar posição/zoom. */
+.catalogo-logo-encaixe-preview{width:128px;height:128px;border-radius:22px;object-fit:cover;background:#fff;border:1px solid var(--borda);flex:none;box-shadow:0 4px 14px rgba(0,0,0,.12);}
 
 /* ---------------- RELATÓRIO ---------------- */
 .resumo-tabela-relatorio td{padding:9px 4px;border-bottom:1px solid var(--borda);font-size:13.5px;}

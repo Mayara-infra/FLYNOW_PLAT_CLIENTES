@@ -7,7 +7,7 @@
 <meta name="description" content="Catálogo online — escolha os produtos e faça seu pedido pelo WhatsApp.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/catalogo-publico.css?v=6">
+<link rel="stylesheet" href="css/catalogo-publico.css?v=7">
 <!-- Página pública, sem login — não carrega o app inteiro (index.html), só o
      necessário: cliente Supabase (leitura pública via view, ver sql/028) e um
      punhado de helpers de formatação já usados no resto do sistema. -->
@@ -29,6 +29,7 @@
     <div class="cat-header-txt">
       <div class="cat-marca">Catálogo Online</div>
       <h1 id="catEmpresaNome">Carregando…</h1>
+      <p id="catSlogan" class="cat-slogan" style="display:none;"></p>
     </div>
     <button id="catCarrinhoBtn" class="cat-carrinho-btn" onclick="Carrinho.abrir()" aria-label="Ver carrinho">
       🛒 <span id="catCarrinhoQtd" class="cat-carrinho-qtd">0</span>
@@ -67,6 +68,7 @@
     </div>
     <div id="catCarrinhoItens" class="cat-carrinho-itens"></div>
     <div class="cat-carrinho-rodape">
+      <div id="catCarrinhoFrete" class="cat-carrinho-frete"></div>
       <div class="cat-carrinho-total">
         <span>Total</span>
         <strong id="catCarrinhoTotal">R$ 0,00</strong>
@@ -87,6 +89,21 @@
 
 <div id="catToast" class="cat-toast"></div>
 
+<!-- Aviso flutuante de localidade/frete (Fase 4, parte 75) — pedido da
+     Mayara: "assim que o cliente entre no catalalo apareça flutuante
+     para ele colocar a localidade e no carrinho já apareça o valor do
+     frete... (e tenha também a opção de retirada em loja)". Flutuante
+     mas dispensável (decisão já tomada com a Mayara): o cliente pode
+     fechar sem responder e escolher depois pelo link dentro do carrinho
+     — nunca bloqueia a navegação nem a compra. -->
+<div id="catFreteWidget" class="cat-frete-widget" style="display:none;">
+  <button type="button" class="cat-frete-widget-fechar" onclick="_catFecharFreteWidget()" aria-label="Fechar">✕</button>
+  <div class="cat-frete-widget-titulo">📍 Onde você está?</div>
+  <p class="cat-frete-widget-texto">Escolha sua localidade para ver o valor do frete, ou opte por retirar na loja.</p>
+  <select id="catFreteSelect" class="cat-frete-widget-select"></select>
+  <button type="button" class="cat-frete-widget-confirmar" onclick="_catConfirmarFrete()">Confirmar</button>
+</div>
+
 <!-- Botão flutuante do carrinho: o ícone do cabeçalho rola junto com a
      página, então quando o cliente já desceu pra ver os produtos ele some
      de vista — esta "bolinha" fica fixa no canto da tela o tempo todo,
@@ -96,6 +113,6 @@
   <span id="catCarrinhoFabQtd" class="cat-carrinho-fab-qtd">0</span>
 </button>
 
-<script src="js/catalogo-publico.js?v=8"></script>
+<script src="js/catalogo-publico.js?v=9"></script>
 </body>
 </html>

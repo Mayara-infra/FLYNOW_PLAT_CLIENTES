@@ -64,6 +64,19 @@ function _registrarPluginDataLabels(){
   window._flynowDataLabelsRegistered = true;
 }
 
+/**
+ * Badge de variação % (▲ verde quando sobe, ▼ vermelho quando cai, "—"
+ * quando não dá pra calcular — ex: semana anterior com valor zero) usado
+ * no card "Comparativo semanal" do Dashboard.
+ */
+function _variacaoBadgeHtml(pct){
+  if(pct===null || pct===undefined || !isFinite(pct)) return '<span class="small-muted">—</span>';
+  const arredondado = Math.round(pct*10)/10;
+  if(arredondado===0) return '<span class="small-muted">sem variação</span>';
+  const subiu = arredondado > 0;
+  return `<span style="color:${subiu?'#1E8E5A':'#C0392B'};font-weight:600;">${subiu?'▲':'▼'} ${fmtPct(Math.abs(arredondado))}</span>`;
+}
+
 function renderDashboard(root){
   if(!window._filtroDashboard) window._filtroDashboard = _mesAnoAtual();
   if(!window._semanaDashboard) window._semanaDashboard = Calc.semanaAtualISO();
@@ -73,6 +86,7 @@ function renderDashboard(root){
   const semanaDash = window._semanaDashboard;
   const intervaloSemanaDash = Calc.semanaISOParaIntervalo(semanaDash);
   const resumoSemanaDash = intervaloSemanaDash ? Calc.resumoSemana(state.entradas, state.saidas, intervaloSemanaDash.inicio, intervaloSemanaDash.fim) : null;
+  const comparativoDash = Calc.comparativoSemanal(state, semanaDash);
 
   const precificacoes = obterPrecificacoesTodasFichas();
   const validos = precificacoes.filter(p=>!p.resultado.erro);
@@ -255,6 +269,34 @@ function renderDashboard(root){
         <div class="kpi-tile"><div class="lbl">Saídas da semana</div><div class="val">${fmtBRL(resumoSemanaDash?resumoSemanaDash.totalSaidas:0)}</div></div>
         <div class="kpi-tile ${resumoSemanaDash && resumoSemanaDash.saldo<0?'warn':''}"><div class="lbl">Sobrou na semana</div><div class="val">${fmtBRL(resumoSemanaDash?resumoSemanaDash.saldo:0)}</div></div>
       </div>
+    </div>
+
+    <div class="card" id="cardComparativoSemanal" style="margin-top:18px;">
+      <div class="card-header"><h2>Comparativo semanal</h2><p>Semana selecionada acima × semana anterior (${comparativoDash ? fmtData(comparativoDash.intervaloAnterior.inicio+'T00:00:00')+' a '+fmtData(comparativoDash.intervaloAnterior.fim+'T00:00:00') : '—'}).</p></div>
+      ${!comparativoDash ? `<p class="small-muted">Escolha uma semana válida no filtro acima para ver o comparativo.</p>` : `
+        <div class="kpi-grid">
+          <div class="kpi-tile"><div class="lbl">Entradas</div><div class="val">${fmtBRL(comparativoDash.atual.totalEntradas)}</div><div class="sub">era ${fmtBRL(comparativoDash.anterior.totalEntradas)} · ${_variacaoBadgeHtml(comparativoDash.variacao.entradas)}</div></div>
+          <div class="kpi-tile"><div class="lbl">Saídas</div><div class="val">${fmtBRL(comparativoDash.atual.totalSaidas)}</div><div class="sub">era ${fmtBRL(comparativoDash.anterior.totalSaidas)} · ${_variacaoBadgeHtml(comparativoDash.variacao.saidas)}</div></div>
+          <div class="kpi-tile"><div class="lbl">Número de vendas</div><div class="val">${comparativoDash.atual.numeroVendas}</div><div class="sub">era ${comparativoDash.anterior.numeroVendas} · ${_variacaoBadgeHtml(comparativoDash.variacao.numeroVendas)}</div></div>
+          <div class="kpi-tile"><div class="lbl">Ticket médio (preço)</div><div class="val">${comparativoDash.atual.ticketMedio!=null ? fmtBRL(comparativoDash.atual.ticketMedio) : '—'}</div><div class="sub">era ${comparativoDash.anterior.ticketMedio!=null ? fmtBRL(comparativoDash.anterior.ticketMedio) : '—'} · ${_variacaoBadgeHtml(comparativoDash.variacao.ticketMedio)}</div></div>
+        </div>
+        <table class="data-table" style="margin-top:14px;">
+          <thead><tr><th>Produto/serviço</th><th class="num">Vendido nesta semana</th><th class="num">Vendido na semana anterior</th><th class="num">Variação</th></tr></thead>
+          <tbody>
+            ${comparativoDash.produtosComparados.length===0
+              ? `<tr><td colspan="4" class="small-muted">Nenhuma venda registrada nas duas semanas ainda.</td></tr>`
+              : comparativoDash.produtosComparados.slice(0,10).map(p=>`
+                <tr>
+                  <td data-label="Produto/serviço">${escapeHtml(p.nome)}</td>
+                  <td data-label="Vendido nesta semana" class="num">${p.quantidadeAtual}</td>
+                  <td data-label="Vendido na semana anterior" class="num">${p.quantidadeAnterior}</td>
+                  <td data-label="Variação" class="num">${_variacaoBadgeHtml(p.quantidadeAnterior>0 ? ((p.quantidadeAtual-p.quantidadeAnterior)/p.quantidadeAnterior)*100 : (p.quantidadeAtual>0?100:null))}</td>
+                </tr>
+              `).join('')}
+          </tbody>
+        </table>
+        <p class="small-muted" style="margin-top:8px;">Compara sempre a semana escolhida no filtro acima com os 7 dias imediatamente anteriores a ela — nunca uma média ou estimativa, só o que já foi registrado nas duas semanas.</p>
+      `}
     </div>
 
     <div class="card" style="margin-top:18px;">

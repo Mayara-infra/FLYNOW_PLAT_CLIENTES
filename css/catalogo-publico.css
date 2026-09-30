@@ -55,13 +55,21 @@ button{font-family:inherit;cursor:pointer;}
 .cat-menu-btn{display:none;flex:none;width:40px;height:40px;border-radius:10px;border:none;background:rgba(255,255,255,.16);color:#fff;font-size:18px;align-items:center;justify-content:center;}
 .cat-menu-btn:hover{background:rgba(255,255,255,.26);}
 
-/* Logo "mais destacada" (pedido da usuária): maior, com anel branco e
-   sombra mais forte que o resto do cabeçalho — vira o primeiro elemento
-   que chama atenção, mesmo antes do nome da loja. */
-.cat-logo{width:72px;height:72px;border-radius:18px;object-fit:cover;background:#fff;border:3px solid rgba(255,255,255,.85);box-shadow:0 8px 22px rgba(0,0,0,.28);flex:none;}
+/* Logo "do tamanho do retângulo rosa" (pedido da Mayara, Fase 4 parte 74):
+   bem maior que antes (72px → 128px), quase preenchendo a altura do
+   cabeçalho — mesmo anel branco e sombra de antes, só a escala mudou.
+   object-position e a variável --cat-logo-zoom (aplicada via transform em
+   _catAplicarBranding, js/catalogo-publico.js) deixam a empresa mover e
+   dar zoom na imagem por dentro dessa moldura, pra "encaixar" logos com
+   proporções/enquadramentos diferentes (ver Configurações da vitrine). */
+.cat-logo{width:128px;height:128px;border-radius:22px;object-fit:cover;object-position:50% 50%;background:#fff;border:3px solid rgba(255,255,255,.85);box-shadow:0 8px 22px rgba(0,0,0,.28);flex:none;}
 .cat-header-txt{min-width:0;flex:1;}
 .cat-marca{color:rgba(255,255,255,.75);font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;margin-bottom:4px;}
 .cat-header h1{color:#fff;font-size:23px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+/* Frase (slogan) abaixo do nome da empresa (Fase 4, parte 74) — opcional,
+   o próprio elemento fica display:none quando a empresa não cadastrou
+   nenhuma frase (ver catalogo.html + _catAplicarBranding). */
+.cat-slogan{color:rgba(255,255,255,.82);font-size:13px;font-weight:500;margin:3px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 
 /* Ícone de carrinho — antes um botão flutuante no canto da tela, agora
    mora no cabeçalho (mesmo padrão de e-commerce comum, pedido da
@@ -157,6 +165,16 @@ button{font-family:inherit;cursor:pointer;}
 .cat-tamanho-chip.selecionado{border-color:var(--cat-acento-600);background:var(--cat-acento-100);color:var(--cat-azul-900);}
 .cat-tamanho-chip.esgotado{color:var(--cat-texto-fraco);background:#F4F4F6;border-color:#EEEEF2;text-decoration:line-through;cursor:not-allowed;}
 .cat-esgotado-msg{font-size:12px;font-weight:700;color:var(--cat-alerta);background:var(--cat-alerta-bg);border-radius:8px;padding:5px 8px;margin:2px 0 0;}
+.cat-esgotado-msg.cat-escolha-cor-msg{color:var(--cat-texto-fraco);background:var(--cat-bg);font-weight:600;}
+
+/* Cores por produto (Fase 4, parte 76, ver sql/039) — "bolinhas" com a cor
+   cadastrada pela empresa (fichas_tecnicas_cores.hex), pedido da usuária:
+   "no catálogo ficar as bolinhas com as cores correspondentes". */
+.cat-cores{display:flex;flex-wrap:wrap;gap:8px;margin-top:2px;}
+.cat-cor-bolinha{width:26px;height:26px;border-radius:50%;border:2px solid var(--cat-borda);padding:0;box-shadow:0 0 0 1px rgba(0,0,0,.04) inset;}
+.cat-cor-bolinha.selecionada{border-color:var(--cat-azul-900);box-shadow:0 0 0 2px var(--cat-acento-100);}
+.cat-cor-bolinha.esgotado{opacity:.35;cursor:not-allowed;background-image:linear-gradient(135deg,transparent 46%,#8b8b8b 46%,#8b8b8b 54%,transparent 54%);}
+.cat-cor-nome-selecionada{font-size:12px;font-weight:600;color:var(--cat-texto-fraco);margin-top:-2px;}
 
 .cat-btn-add{margin-top:auto;padding-top:9px;border:none;background:var(--cat-azul-900);color:#fff;border-radius:9px;padding:10px 12px;font-size:13.5px;font-weight:700;transition:.15s;}
 .cat-btn-add:not(:disabled):hover{background:var(--cat-acento-600);}
@@ -178,6 +196,11 @@ button{font-family:inherit;cursor:pointer;}
 .cat-carrinho-item-qtd button{width:24px;height:24px;border-radius:6px;border:1px solid var(--cat-borda);background:var(--cat-bg);}
 .cat-carrinho-item-remover{background:none;border:none;font-size:14px;opacity:.7;}
 .cat-carrinho-rodape{padding:14px 18px 18px;border-top:1px solid var(--cat-borda);}
+/* Fase 4, parte 75 — linha de frete/retirada dentro do carrinho, sempre
+   acima do total (some por completo se a empresa não cadastrou nenhum
+   frete nem ativou retirada — nunca aparece vazia). */
+.cat-carrinho-frete{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--cat-texto-fraco);margin-bottom:10px;padding-bottom:10px;border-bottom:1px dashed var(--cat-borda);}
+.cat-carrinho-frete a{color:var(--cat-acento-600);font-weight:600;text-decoration:none;margin-left:6px;}
 .cat-carrinho-total{display:flex;justify-content:space-between;align-items:center;font-size:15px;margin-bottom:12px;}
 .cat-carrinho-total strong{font-size:19px;color:var(--cat-azul-900);}
 .cat-btn-whatsapp{width:100%;border:none;background:var(--cat-ok);color:#fff;padding:13px;border-radius:10px;font-size:14.5px;font-weight:700;}
@@ -188,6 +211,28 @@ button{font-family:inherit;cursor:pointer;}
    sobrepor o novo botão flutuante, que também mora no canto inferior. */
 .cat-toast{position:fixed;left:50%;bottom:88px;transform:translate(-50%,20px);background:var(--cat-azul-900);color:#fff;padding:10px 18px;max-width:calc(100% - 110px);text-align:center;border-radius:24px;font-size:13.5px;font-weight:600;opacity:0;pointer-events:none;transition:.2s;z-index:60;}
 .cat-toast.mostrar{opacity:1;transform:translate(-50%,0);}
+
+/* ---------------- Aviso flutuante de localidade/frete (Fase 4, parte 75) ----------------
+   Fica no canto oposto ao botão do carrinho (que mora no canto inferior
+   direito) — flutuante mas nunca bloqueia a página (sem fundo escurecido
+   atrás, diferente dos overlays de carrinho/detalhe), com um "✕" sempre
+   visível pra fechar/ignorar sem escolher nada. */
+.cat-frete-widget{
+  position:fixed;left:18px;bottom:18px;z-index:46;
+  width:280px;max-width:calc(100vw - 36px);
+  background:#fff;border-radius:16px;padding:16px 16px 14px;
+  box-shadow:0 10px 30px rgba(33,31,51,.28);
+  border:1px solid var(--cat-borda);
+}
+.cat-frete-widget-fechar{position:absolute;top:10px;right:10px;border:none;background:none;font-size:14px;color:var(--cat-texto-fraco);cursor:pointer;padding:4px;}
+.cat-frete-widget-titulo{font-family:'Poppins',system-ui,sans-serif;font-weight:700;font-size:14.5px;color:var(--cat-azul-900);margin-bottom:4px;padding-right:20px;}
+.cat-frete-widget-texto{font-size:12.5px;color:var(--cat-texto-fraco);margin:0 0 10px;}
+.cat-frete-widget-select{width:100%;padding:9px 10px;border-radius:9px;border:1px solid var(--cat-borda);font-size:13.5px;margin-bottom:10px;background:#fff;}
+.cat-frete-widget-confirmar{width:100%;border:none;background:var(--cat-azul-900);color:#fff;padding:10px;border-radius:9px;font-size:13.5px;font-weight:700;cursor:pointer;}
+.cat-frete-widget-confirmar:hover{background:var(--cat-acento-600);}
+@media (max-width:600px){
+  .cat-frete-widget{left:12px;right:12px;bottom:12px;width:auto;}
+}
 
 /* ---------------- Modal de detalhes do produto (Fase 4, parte 37) ---------------- */
 .cat-detalhe-overlay{position:fixed;inset:0;background:rgba(33,31,51,.5);z-index:55;display:flex;align-items:center;justify-content:center;padding:18px;}
@@ -218,8 +263,9 @@ button{font-family:inherit;cursor:pointer;}
 }
 
 @media (max-width:600px){
-  .cat-logo{width:58px;height:58px;border-radius:14px;border-width:2px;}
+  .cat-logo{width:88px;height:88px;border-radius:18px;border-width:2px;}
   .cat-header h1{font-size:19px;}
+  .cat-slogan{font-size:11.5px;}
   .cat-carrinho-overlay{align-items:flex-end;}
   .cat-carrinho-painel{width:100%;height:auto;max-height:85vh;border-radius:18px 18px 0 0;}
   .cat-detalhe-overlay{padding:0;align-items:flex-end;}
