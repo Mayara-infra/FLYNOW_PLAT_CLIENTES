@@ -1998,3 +1998,24 @@ A Mayara testou a entrega da parte 71 e mandou um print novo (1 venda sem entrad
 ### 72. O que rodar
 
 Nenhum SQL novo. Suba os arquivos alterados: `js/store.js` e **`index.html`** (o número de versão mudou — sem ele, o navegador pode continuar usando arquivos antigos guardados em cache).
+
+## 73. Custo adicional de "Embalagem" também para produtos de revenda
+
+A Mayara mandou um print da tela de um produto (Adizero Adios Pro 3, revenda) e pediu: *"adicione o custo adicional de embalagem, nos produtos de revenda também para somar na precificação."*
+
+**Causa:** em "Custos adicionais do produto", um produto de REVENDA só mostrava os campos Taxas específicas e Outros — Embalagem e Frete só apareciam para produto FABRICADO (a ideia original era que, pra quem revende, o custo de compra já cobria tudo). Mas quem revende também tem, com frequência, um custo de embalagem próprio (uma sacola, uma caixa, uma etiqueta) — diferente do frete de compra, que já é considerado parte do "Preço de compra" cadastrado em "Compra e venda". Vale registrar que o cálculo (`Calc.calcularCustoFicha`, `js/calculos.js`) já somava `custosAdicionais.embalagem` no custo de QUALQUER produto, revenda incluído — só faltava o campo na tela pra dar pra digitar o valor; por isso a mudança é só de tela, sem tocar no cálculo.
+
+**Feito:** produto de revenda agora mostra também o campo "Embalagem" em Custos adicionais do produto (ao lado de Taxas específicas e Outros) — Frete continua sem aparecer pra revenda, porque esse continua sendo considerado parte do preço de compra já cadastrado. O valor digitado soma automaticamente no "Custo total (variável) por unidade" e no preço sugerido em Precificação, exatamente como já acontecia com Taxas e Outros.
+
+**Por baixo do capô.** `js/render-fichas.js`, no formulário de "Custos adicionais do produto": a lista de campos mostrados para revenda passou de `['taxas','outros']` para `['embalagem','taxas','outros']` (a de fabricado continua `['embalagem','frete','taxas','outros']`, sem mudança); texto de apoio abaixo do título atualizado pra explicar a distinção (embalagem soma, frete de compra não tem campo separado porque já está em "Compra e venda"). Nenhuma mudança em `js/calculos.js` nem em `js/store.js` — o cálculo e a gravação já suportavam `embalagem` pra qualquer tipo de produto.
+
+### 73. Testes realizados
+
+- **`tests/test-revenda-embalagem-custo-render.js`** (novo, 9 verificações): reproduz o produto do print (revenda, Outros R$3, preço de compra R$41, Custo total R$44,00); confirma que o campo "Embalagem" aparece (e Frete continua sem aparecer); preenche Embalagem com 5, confirma que `Store.updateFicha` grava `custosAdicionais.embalagem` de verdade (e dispara a gravação no banco); confirma que o Custo total passa a R$49,00; e confirma que o preço sugerido em Precificação já usa esse custo novo (49 × 1,4 = 68,60) — prova que o valor realmente "soma na precificação", não só aparece na tela.
+- **`tests/test-ajuste8-precificacao-caixinhas-render.js`** (1 check atualizado): o check que confirmava "revenda mostra só Taxas e Outros" foi atualizado pra confirmar o novo comportamento pedido (Embalagem, Taxas e Outros; Frete continua de fora).
+- Rodados também os outros testes que tocam esta tela (`test-precificacao-taxa-especifica-percentual-render.js`, `test-importar-insumos-render.js`) — continuam passando sem ajuste, porque usam produtos fabricados ou não dependem da lista exata de campos mostrados.
+- **Regressão completa** (todos os 73 arquivos de teste, incluindo o novo): 72 passando; a única falha (`tests/test-ui-smoke.js`) é a mesma pré-existente, sem relação com esta entrega.
+
+### 73. O que rodar
+
+Nenhum SQL novo. Suba os arquivos alterados: `js/render-fichas.js` e `index.html` (versão `?v=73`, cache-busting).

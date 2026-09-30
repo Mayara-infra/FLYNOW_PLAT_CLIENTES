@@ -468,9 +468,9 @@ function renderFichaDetalhe(root, id){
       `}
 
       <div class="card-header" style="margin-top:20px;"><h2 style="font-size:15px;">Custos adicionais do produto</h2></div>
-      ${ficha.tipoProduto==='revenda' ? `<p class="small-muted" style="margin-top:-4px;margin-bottom:10px;">Produto de revenda: só taxas específicas e outros custos eventuais (o custo de compra já está em "Compra e venda").</p>` : ''}
+      ${ficha.tipoProduto==='revenda' ? `<p class="small-muted" style="margin-top:-4px;margin-bottom:10px;">Produto de revenda: embalagem, taxas específicas e outros custos eventuais (o custo de compra já está em "Compra e venda" — frete de compra também, se você já incluir ele lá; por isso não tem um campo de Frete separado aqui).</p>` : ''}
       <div class="form-grid cols-3">
-        ${(ficha.tipoProduto==='revenda' ? ['taxas','outros'] : ['embalagem','frete','taxas','outros']).map(campo=>{
+        ${(ficha.tipoProduto==='revenda' ? ['embalagem','taxas','outros'] : ['embalagem','frete','taxas','outros']).map(campo=>{
           if(campo==='taxas'){
             // Fase 4, parte 40: esta é a única linha de custo adicional que
             // pode ser R$ (padrão, sempre foi) OU % (novo — ex: comissão de

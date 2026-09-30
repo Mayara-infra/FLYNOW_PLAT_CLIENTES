@@ -4,7 +4,8 @@
    1. "Fichas Técnicas" de volta como atalho dentro do menu Precificação
       (além de "Produtos" em Estoque — mesma tela, dois atalhos).
    2. Produto de revenda não mostra a seção de Insumos; Custos adicionais
-      mostra só Taxas e Outros (Embalagem/Frete somem).
+      mostra Embalagem, Taxas e Outros (só Frete some — o custo de compra,
+      frete incluso, já está em "Compra e venda"; ver parte 73).
    3. Filtro por tipo na lista de Produtos.
    4. Margem de lucro exibida na tela de Precificação é sobre o custo.
    5. Botões de exportar PDF/Excel na Lista de Compras existem.
@@ -112,7 +113,7 @@ const path = require('path');
   check('Ficha de revenda mostra a mensagem de que não usa insumos', /não usam insumos/i.test(textoRevenda));
   check('Ficha de revenda NÃO tem o botão de adicionar insumo', await page.evaluate(() => !document.querySelector('button[onclick*="abrirAdicionarInsumoFicha"]')));
   const camposCustoRevenda = await page.evaluate(() => [...document.querySelectorAll('.form-grid.cols-3 .field label')].map(l=>l.textContent));
-  check('Custos adicionais da revenda mostram só Taxas e Outros (sem Embalagem/Frete)', JSON.stringify(camposCustoRevenda)===JSON.stringify(['Taxas específicas deste produto','Outros']));
+  check('Custos adicionais da revenda mostram Embalagem, Taxas e Outros (Frete continua sem aparecer)', JSON.stringify(camposCustoRevenda)===JSON.stringify(['Embalagem','Taxas específicas deste produto','Outros']));
 
   await page.evaluate(() => { location.hash = '#/fichas/ficha-espetinho'; });
   await page.waitForTimeout(200);
