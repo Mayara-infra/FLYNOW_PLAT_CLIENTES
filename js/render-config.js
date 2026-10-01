@@ -9,8 +9,27 @@ function renderConfig(root){
       <div class="form-grid">
         <div class="field">
           <label>Nome da empresa</label>
-          <input type="text" id="cfg_empresa" value="${escapeHtml(state.meta.empresa)}" placeholder="Ex: Donana Lanchonete e Espetaria" onchange="Store.updateMeta({empresa:this.value});showToast('Salvo.');">
+          <input type="text" id="cfg_empresa" value="${escapeHtml(state.meta.empresa)}" placeholder="Ex: Donana Lanchonete e Espetaria" onchange="Store.updateMeta({empresa:this.value});App.atualizarMarcaSidebar();showToast('Salvo.');">
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Aparece também na barra lateral do sistema, como título — no lugar de "FLYNOW GESTÃO".</span></span>
         </div>
+
+        <!-- Fase 4, parte 79 — pedido da Mayara: "no lugar da logo da flynow
+             fique a logo do cliente, que ele coloque nas configurações".
+             Diferente da logo da vitrine pública (Cadastros → Catálogo):
+             esta é a marca do sistema em si (barra lateral), aparece pra
+             qualquer empresa, use ela o Catálogo Online ou não. -->
+        <div class="field" style="grid-column:1/-1;">
+          <label>Logo da empresa na barra lateral <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+            ${state.meta.logoSistemaUrl
+              ? `<img src="${escapeHtml(state.meta.logoSistemaUrl)}" alt="Logo atual" style="height:40px;max-width:160px;object-fit:contain;border-radius:8px;background:#fff;border:1px solid var(--borda);padding:4px 8px;">`
+              : `<div style="display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:8px;background:var(--acento-100);font-size:18px;">🖼️</div>`}
+            <input type="file" id="cfg_uploadLogoSistema" accept="image/*" onchange="_config_subirLogoSistema(this)" style="max-width:240px;">
+            ${state.meta.logoSistemaUrl ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_config_removerLogoSistema()">Remover logo</button>` : ''}
+          </div>
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Substitui a logo da FLYNOW no topo da barra lateral pela logo do seu negócio. Sem logo cadastrada, continua mostrando a logo padrão da FLYNOW. JPG ou PNG, de preferência com fundo transparente.</span></span>
+        </div>
+
         <div class="field">
           <label>Faturamento médio mensal <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
           <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="cfg_faturamento" value="${state.meta.faturamentoMedioMensal??''}" placeholder="0,00" onchange="Store.updateMeta({faturamentoMedioMensal: this.value===''?null:parseFloat(this.value)});showToast('Salvo.');App.atualizarBadges();"></div>
@@ -81,6 +100,29 @@ function renderConfig(root){
       <p class="small-muted">FLYNOW GESTÃO — Etapa 1 (login + empresa + banco de dados). Seus dados agora ficam salvos com segurança em um banco de dados, vinculados à sua empresa, protegidos por login — e não se perdem ao fechar o navegador. O módulo de precificação usado aqui é o mesmo de antes; os próximos módulos (entradas, saídas, clientes, vendas, metas...) serão adicionados nas próximas etapas.</p>
     </div>
   `;
+}
+
+/* ---------------- Logo da empresa na barra lateral (Fase 4, parte 79) ----------------
+   Pedido da Mayara: "no lugar da logo da flynow fique a logo do cliente,
+   que ele coloque nas configurações. Onde tem FLYNOW GESTÃO fique o nome
+   do cliente e o onde tem o nome do cliente fique flynow gestão." A troca
+   de textos é feita direto no HTML (ver index.html) + App.atualizarMarcaSidebar
+   (chamada no login e sempre que a logo/nome mudam aqui); esta logo é
+   separada da logo da vitrine pública (Cadastros → Catálogo). */
+async function _config_subirLogoSistema(input){
+  const file = input.files && input.files[0];
+  if(!file) return;
+  const r = await Store.uploadLogoSistema(file);
+  if(r && r.erro){ showToast(r.erro, 'erro'); return; }
+  App.rerender(); // App.render() chama atualizarMarcaSidebar() sozinho.
+  showToast('Logo enviada.');
+}
+
+function _config_removerLogoSistema(){
+  if(!confirmar('Remover a logo da barra lateral? Volta a mostrar a logo padrão da FLYNOW.')) return;
+  Store.removerLogoSistema();
+  App.rerender(); // App.render() chama atualizarMarcaSidebar() sozinho.
+  showToast('Logo removida.');
 }
 
 /* ---------------- Personalizar menu (Fase 4, parte 48) ---------------- */

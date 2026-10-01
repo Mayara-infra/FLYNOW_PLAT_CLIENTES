@@ -36,7 +36,11 @@ function estadoPadrao(){
       // Catálogo Online — permitir "retirar na loja" na vitrine pública (Fase 4, parte 75, ver sql/038). Localidades/valores de frete ficam em estado.fretes, não aqui.
       catalogoPermiteRetirada: true,
       // Personalizar menu — rotas que a empresa escolheu ocultar da barra lateral (Fase 4, parte 48, ver sql/036).
-      abasOcultas: [] },
+      abasOcultas: [],
+      // Logo do cliente na marca interna (barra lateral), no lugar da logo
+      // da FLYNOW (Fase 4, parte 79, ver sql/041) — diferente da logo da
+      // vitrine pública (catalogoLogoUrl, acima).
+      logoSistemaUrl: null, logoSistemaStoragePath: null },
     insumos: [],
     fichas: [],
     custosFixos: [],
@@ -166,7 +170,7 @@ const Store = {
     const estado = estadoPadrao();
 
     const [empresaRes, insumosRes, histRes, itensPreparoRes, fichasRes, itensRes, custosRes, taxasRes, notifRes, categoriasRes, categoriasProdutoRes, entradasRes, saidasRes, planejadoRes, clientesRes, vendasRes, vendasItensRes, servicosRes, servicosItensRes, metasRes, reservasRes, contratosRes, contratosParcelasRes, caixinhasRes, caixinhasLancamentosRes, usuariosEmpresaRes, lojasRes, movimentosEstoqueRes, combosRes, combosItensRes, cartoesRes, comprasCartaoRes, fichasVariacoesRes, fichasFotosRes, fretesRes, fichasCoresRes] = await Promise.all([
-      sb.from('companies').select('nome, faturamento_medio_mensal, segmento_negocio, saldo_inicial_caixa, saldo_inicial_data, catalogo_ativo, catalogo_slug, whatsapp_catalogo, catalogo_logo_url, catalogo_logo_storage_path, catalogo_cor_primaria, catalogo_cor_secundaria, catalogo_slogan, catalogo_logo_pos_x, catalogo_logo_pos_y, catalogo_logo_escala, catalogo_permite_retirada, abas_ocultas').eq('id', companyId).single(),
+      sb.from('companies').select('nome, faturamento_medio_mensal, segmento_negocio, saldo_inicial_caixa, saldo_inicial_data, catalogo_ativo, catalogo_slug, whatsapp_catalogo, catalogo_logo_url, catalogo_logo_storage_path, catalogo_cor_primaria, catalogo_cor_secundaria, catalogo_slogan, catalogo_logo_pos_x, catalogo_logo_pos_y, catalogo_logo_escala, catalogo_permite_retirada, abas_ocultas, logo_sistema_url, logo_sistema_storage_path').eq('id', companyId).single(),
       sb.from('insumos').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
       sb.from('insumos_historico_precos').select('*').eq('company_id', companyId).order('data', {ascending:true}),
       sb.from('insumos_itens_preparo').select('*').eq('company_id', companyId),
@@ -231,6 +235,9 @@ const Store = {
       estado.meta.catalogoPermiteRetirada = empresaRes.data.catalogo_permite_retirada==null ? true : !!empresaRes.data.catalogo_permite_retirada;
       // Personalizar menu (Fase 4, parte 48, ver sql/036).
       estado.meta.abasOcultas = Array.isArray(empresaRes.data.abas_ocultas) ? empresaRes.data.abas_ocultas : [];
+      // Logo do cliente na marca interna/barra lateral (Fase 4, parte 79, ver sql/041).
+      estado.meta.logoSistemaUrl = empresaRes.data.logo_sistema_url || null;
+      estado.meta.logoSistemaStoragePath = empresaRes.data.logo_sistema_storage_path || null;
     }
 
     const historicoPorInsumo = {};
@@ -656,6 +663,9 @@ const Store = {
     if('catalogoPermiteRetirada' in dados) patch.catalogo_permite_retirada = dados.catalogoPermiteRetirada;
     // Personalizar menu (Fase 4, parte 48, ver sql/036).
     if('abasOcultas' in dados) patch.abas_ocultas = dados.abasOcultas;
+    // Logo do cliente na marca interna/barra lateral (Fase 4, parte 79, ver sql/041).
+    if('logoSistemaUrl' in dados) patch.logo_sistema_url = dados.logoSistemaUrl;
+    if('logoSistemaStoragePath' in dados) patch.logo_sistema_storage_path = dados.logoSistemaStoragePath;
     if(Object.keys(patch).length){
       _persistir(_sb().from('companies').update(patch).eq('id', this._companyId), 'dados da empresa');
     }
@@ -1595,6 +1605,38 @@ const Store = {
   removerLogoEmpresa(){
     const path = this._state.meta.catalogoLogoStoragePath;
     this.updateMeta({ catalogoLogoUrl: null, catalogoLogoStoragePath: null });
+    if(path && _sb().storage) _sb().storage.from('produtos-fotos').remove([path]);
+    return {ok:true};
+  },
+
+  /**
+   * Logo do cliente na marca interna (barra lateral), no lugar da logo da
+   * FLYNOW (Fase 4, parte 79, ver sql/041) — pedido da Mayara. Mesmo
+   * bucket/subcaminho de uploadLogoEmpresa (acima), só que grava em
+   * logoSistemaUrl/logoSistemaStoragePath em vez de catalogoLogoUrl —
+   * são duas logos independentes: esta aqui é a marca do sistema em si
+   * (aparece pra qualquer empresa, mesmo quem não usa Catálogo Online);
+   * a outra é só pro cabeçalho da vitrine pública.
+   */
+  async uploadLogoSistema(file){
+    const sb = _sb();
+    if(!sb || !sb.storage) return {erro:'Conexão com o banco não configurada — não foi possível enviar a logo.'};
+    const ext = (file.name.split('.').pop() || 'png').toLowerCase();
+    const path = `${this._companyId}/_logo-sistema/${Date.now()}.${ext}`;
+    const { error: erroUpload } = await sb.storage.from('produtos-fotos').upload(path, file, { upsert:false });
+    if(erroUpload){
+      return {erro: `Não foi possível enviar a logo (${erroUpload.message||'erro desconhecido'}). Verifique se o bucket "produtos-fotos" existe e está público (ver sql/025).`};
+    }
+    const { data: urlData } = sb.storage.from('produtos-fotos').getPublicUrl(path);
+    const logoAnterior = this._state.meta.logoSistemaStoragePath;
+    this.updateMeta({ logoSistemaUrl: urlData.publicUrl, logoSistemaStoragePath: path });
+    if(logoAnterior) sb.storage.from('produtos-fotos').remove([logoAnterior]);
+    return {ok:true, url: urlData.publicUrl};
+  },
+  /** Remove a logo do sistema atual (volta a mostrar a logo padrão da FLYNOW). */
+  removerLogoSistema(){
+    const path = this._state.meta.logoSistemaStoragePath;
+    this.updateMeta({ logoSistemaUrl: null, logoSistemaStoragePath: null });
     if(path && _sb().storage) _sb().storage.from('produtos-fotos').remove([path]);
     return {ok:true};
   },

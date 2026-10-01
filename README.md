@@ -2116,3 +2116,26 @@ A Mayara mandou um print da lista de produtos do Catálogo e pediu: *"acho que a
 ### 76. O que rodar
 
 Nenhum SQL novo. Suba os arquivos alterados: `index.html` (versão `?v=76`), `js/render-catalogo.js` e `css/styles.css`.
+
+## 77. Barra lateral com a marca do cliente (logo + nome) em vez da marca FLYNOW
+
+A Mayara mandou um print da barra lateral (logo FLYNOW + "FLYNOW GESTÃO" + "VK SHOES") e pediu: *"aqui eu quero que no lugar da logo da flynow fique a logo do cliente, que ele coloque nas configurações. Onde tem FLYNOW GESTÃO fique o nome do cliente e o onde tem o nome do cliente fique flynow gestão."*
+
+**Feito.** Em Configurações Gerais → Dados da empresa, um campo novo "Logo da empresa na barra lateral" deixa cada empresa enviar sua própria logo (JPG/PNG). A partir daí, a barra lateral do sistema passa a mostrar: a logo do cliente (no lugar da logo da FLYNOW), o nome da empresa em negrito (no lugar de "FLYNOW GESTÃO") e "FLYNOW GESTÃO" como subtítulo pequeno embaixo (no lugar do nome da empresa, que estava ali antes) — exatamente a troca pedida. Sem nenhuma logo cadastrada (o caso de toda empresa hoje, antes desta entrega), a barra lateral continua mostrando a logo da FLYNOW normalmente — só os dois textos já vêm invertidos, porque essa parte não depende de nenhum cadastro novo. A logo da tela de LOGIN (antes de entrar no sistema) não muda — continua sendo sempre a da FLYNOW, porque nesse momento o sistema ainda não sabe qual empresa é.
+
+**Por baixo do capô.**
+- **SQL:** `sql/041_logo_sistema.sql` — 2 colunas novas em `companies` (`logo_sistema_url`, `logo_sistema_storage_path`), independentes da logo da vitrine pública (`catalogo_logo_url`, de outra entrega) — um alter de tabela simples, sem view nenhuma envolvida (não tem o risco de coluna no meio da lista que já pegou as entregas #74/#75).
+- **`js/store.js`:** `logoSistemaUrl`/`logoSistemaStoragePath` no `estadoPadrao`, no `select()`/mapeamento de `companies` em `_carregarDoSupabase`, no patch de `updateMeta`; `uploadLogoSistema`/`removerLogoSistema` (mesmo bucket `produtos-fotos` já usado pela logo do catálogo e fotos de produto, só que num subcaminho próprio `_logo-sistema/`).
+- **`js/render-config.js`:** campo de upload/preview/remover em "Dados da empresa" (`_config_subirLogoSistema`/`_config_removerLogoSistema`).
+- **`js/app.js`:** `App.atualizarMarcaSidebar()` — lê `Store.get().meta` e atualiza a logo/título/subtítulo da barra lateral; chamada automaticamente dentro de `App.render()` (então qualquer `App.rerender()` já mantém a marca em dia, sem precisar lembrar de chamar isso em cada lugar que muda nome/logo).
+- **`js/auth.js`:** o título da barra lateral já entra com o nome certo assim que o login confirma (antes mesmo do `Store.init()` terminar, usando o nome que já veio junto do login) — a logo em si só troca depois, quando os dados da empresa chegam.
+- **`index.html`:** `id="sidebarMarcaTitulo"` adicionado na div que antes era só texto fixo "FLYNOW GESTÃO".
+
+### 77. Testes realizados
+
+- **`tests/test-marca-sidebar-logo-cliente-render.js`** (novo, 14 verificações): sem logo cadastrada, a barra lateral mostra a logo da FLYNOW mas já com os textos invertidos; upload troca a logo na hora (sem precisar recarregar a página); remover volta pra logo padrão; mudar o nome da empresa atualiza o título na hora; a logo da tela de login nunca muda.
+- **Regressão completa** (todos os 81 arquivos de teste, incluindo o novo): 80 passando; a única falha (`tests/test-ui-smoke.js`) é a mesma pré-existente (banco configurado com credenciais reais), sem relação com esta entrega.
+
+### 77. O que rodar
+
+Rode `sql/041_logo_sistema.sql` no SQL Editor do Supabase (seguro de rodar mais de uma vez). Depois suba os arquivos alterados: `index.html` (versão `?v=77`), `js/store.js`, `js/render-config.js`, `js/app.js` e `js/auth.js`.

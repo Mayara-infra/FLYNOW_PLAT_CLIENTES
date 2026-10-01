@@ -123,7 +123,14 @@ const Auth = {
 
     document.getElementById('loginScreen').style.display = 'none';
     document.getElementById('appShell').style.display = 'flex';
-    document.getElementById('sidebarEmpresaNome').textContent = this.state.empresaNome || 'FLYNOW Consultoria de Negócios';
+    // Fase 4, parte 79 — "onde tem FLYNOW GESTÃO fique o nome do cliente e
+    // onde tem o nome do cliente fique flynow gestão". O nome da empresa já
+    // está disponível aqui (veio junto com o login); a logo (que também
+    // troca, ver App.atualizarMarcaSidebar) só fica pronta depois do
+    // Store.init() — por isso o título já entra certo agora, e o resto da
+    // marca (logo) é ajustado de novo logo que os dados da empresa chegam.
+    document.getElementById('sidebarMarcaTitulo').textContent = this.state.empresaNome || 'FLYNOW GESTÃO';
+    document.getElementById('sidebarEmpresaNome').textContent = 'FLYNOW GESTÃO';
     // Etapa 6.2: os valores gravados no banco continuam company_admin/
     // company_user (não renomeados, para não mexer em login que já
     // existe) — só o rótulo mostrado na tela virou Gerente/Atendente de

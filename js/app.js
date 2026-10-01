@@ -317,6 +317,27 @@ const App = {
     }
   },
 
+  /**
+   * Marca interna (barra lateral) — Fase 4, parte 79. Pedido da Mayara:
+   * "no lugar da logo da flynow fique a logo do cliente... onde tem
+   * FLYNOW GESTÃO fique o nome do cliente e onde tem o nome do cliente
+   * fique flynow gestão". Ou seja, inverte os dois textos e troca a
+   * logo — cadastrados em Configurações Gerais → Dados da empresa
+   * (Store.meta.logoSistemaUrl/empresa). Sem logo cadastrada, continua
+   * mostrando a logo padrão da FLYNOW (nunca fica vazio). Chamado uma
+   * vez no login (depois que Store.init() já carregou meta) e de novo
+   * sempre que a logo/nome mudam em Configurações Gerais.
+   */
+  atualizarMarcaSidebar(){
+    const meta = Store.get().meta;
+    const logo = document.getElementById('sidebarLogo');
+    if(logo) logo.src = meta.logoSistemaUrl || FLYNOW_LOGO_BASE64;
+    const titulo = document.getElementById('sidebarMarcaTitulo');
+    if(titulo) titulo.textContent = meta.empresa || (Auth.state && Auth.state.empresaNome) || 'FLYNOW GESTÃO';
+    const subtitulo = document.getElementById('sidebarEmpresaNome');
+    if(subtitulo) subtitulo.textContent = 'FLYNOW GESTÃO';
+  },
+
   montarMenu(){
     const nav = document.getElementById('sidebarNav');
     // Cada papel enxerga um menu diferente — reforço VISUAL apenas. Quem
@@ -413,6 +434,10 @@ const App = {
     this.paramAtual = param;
     document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active', n.dataset.rota===rota));
     document.getElementById('sidebar').classList.remove('open');
+    // Fase 4, parte 79 — mantém a marca da barra lateral (logo/nome) sempre
+    // em dia com o Store, sem precisar lembrar de chamar isso em cada
+    // lugar que muda a logo/nome da empresa (basta um App.rerender()).
+    this.atualizarMarcaSidebar();
     const [titulo, sub] = TITULOS[rota] || ['FLYNOW GESTÃO',''];
     document.getElementById('topbarTitulo').textContent = titulo;
     document.getElementById('topbarSub').textContent = sub;
