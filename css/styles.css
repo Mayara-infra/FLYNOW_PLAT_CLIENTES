@@ -412,7 +412,9 @@ hr.divider{border-top:1px solid var(--borda);}
    object-fit:cover do ".cat-logo" de verdade (css/catalogo-publico.css),
    pra o que a usuária vê aqui bater exatamente com o que aparece na
    vitrine pública ao ajustar posição/zoom. */
-.catalogo-logo-encaixe-preview{width:128px;height:128px;border-radius:22px;object-fit:cover;background:#fff;border:1px solid var(--borda);flex:none;box-shadow:0 4px 14px rgba(0,0,0,.12);}
+/* Redonda (Fase 4, parte 80) — pra prévia aqui bater com o formato real da
+   logo na vitrine pública (ver .cat-logo em css/catalogo-publico.css). */
+.catalogo-logo-encaixe-preview{width:128px;height:128px;border-radius:50%;object-fit:cover;background:#fff;border:1px solid var(--borda);flex:none;box-shadow:0 4px 14px rgba(0,0,0,.12);}
 
 /* ---------------- RELATÓRIO ---------------- */
 .resumo-tabela-relatorio td{padding:9px 4px;border-bottom:1px solid var(--borda);font-size:13.5px;}

@@ -2160,3 +2160,52 @@ Dois ajustes pequenos pedidos pela Mayara, de passagem, depois de ver a tela de 
 ### 78. O que rodar
 
 Nenhum SQL novo. Suba os arquivos alterados: `index.html` (versão `?v=78`), `js/render-catalogo.js` e `js/app.js`.
+
+## 79. Marca d'água da logo no cabeçalho da vitrine pública
+
+Pedido da Mayara, com print do cabeçalho rosa da vitrine da VK Shoes: *"quero colocar uma marca dagua nessa parte rosa"*.
+
+Como o pedido era aberto, confirmei dois pontos antes de implementar:
+1. **O que a marca d'água mostra?** → a própria logo da empresa (não um texto "FLYNOW GESTÃO").
+2. **Como ela aparece?** → um padrão repetido (mosaico) — a logo pequena e translúcida, repetida cobrindo todo o fundo rosa — e não uma logo grande só num canto.
+
+**Feito.** O cabeçalho rosa (fundo com gradiente) da vitrine pública agora mostra, atrás do conteúdo (logo normal, nome da empresa, slogan, busca), um mosaico repetido e bem translúcido da própria logo cadastrada pela empresa em Configurações da vitrine. Quando a empresa ainda não tem logo cadastrada, o cabeçalho continua exatamente como antes — sem nenhum espaço vazio nem imagem quebrada.
+
+**Por baixo do capô.**
+- **`catalogo.html`:** nova `<div id="catHeaderMarcaDagua" class="cat-header-marca-dagua">`, inserida como irmã de `.cat-header-bg` (a camada de círculos decorativos já existente), antes de `.cat-header-topo` — mesmo truque de empilhamento: por vir antes no HTML e não ter `z-index`, fica sempre atrás do conteúdo do cabeçalho automaticamente.
+- **`css/catalogo-publico.css`:** `.cat-header-marca-dagua` — `position:absolute;inset:0;pointer-events:none` (não interfere em clique nenhum), `display:none` por padrão, `background-repeat:repeat` + `background-size:72px 72px` (o mosaico) e `opacity:.14` (bem translúcida, só textura).
+- **`js/catalogo-publico.js`:** `_catAplicarBranding()` — quando `CATALOGO.logoUrl` existe, define `background-image: url(...)` com a mesma logo da empresa e mostra a camada (`display:''`); sem logo cadastrada, mantém escondida.
+
+### 79. Testes realizados
+
+- **`tests/test-catalogo-marca-dagua-render.js`** (novo, 10 verificações): com logo cadastrada, a camada aparece usando a mesma logo da empresa, em mosaico repetido, translúcida e sem interceptar cliques; sem logo cadastrada, a camada fica escondida e sem background quebrado; sem regressão na logo normal do cabeçalho nem na camada de círculos decorativos já existente.
+- **Regressão completa** (todos os 83 arquivos de teste, incluindo o novo): 82 passando; a única falha (`tests/test-ui-smoke.js`) é a mesma pré-existente (banco configurado com credenciais reais), sem relação com esta entrega.
+
+### 79. O que rodar
+
+Nenhum SQL novo (reaproveita a logo da vitrine já existente, `catalogo_logo_url`). Suba os arquivos alterados: `catalogo.html` (CSS `?v=9`, JS `?v=11`), `css/catalogo-publico.css` e `js/catalogo-publico.js`.
+
+## 80. Logo do cabeçalho maior, redonda e sem a borda branca
+
+Pedido da Mayara, depois de ver a vitrine de verdade da VK Shoes com a logo publicada: *"a logo ficou pequena, com essa borda feia branca, quero que fique maior, maior resolução, e que fique redonda"*.
+
+**Feito.**
+- A logo do cabeçalho da vitrine pública ficou **maior** (128px → 168px no computador, 88px → 120px no celular) — ocupa mais espaço do fundo rosa.
+- Ficou **redonda** (antes era um quadrado com cantos arredondados).
+- O anel branco grosso e opaco em volta (3px, quase sólido) — que ficava feio em cima de logos escuras/pretas, tipo a da VK Shoes — virou uma borda bem mais fina e discreta (1px, bem translúcida), só uma separação sutil do fundo.
+- A prévia de encaixe da logo em Cadastros → Catálogo → Configurações da vitrine também passou a ser redonda, pra bater com o formato real que aparece na vitrine.
+
+Sobre **"maior resolução"**: isso não é algo que a tela resolva sozinha — a imagem da logo é enviada pro sistema exatamente do jeito que foi mandada, sem nenhuma compressão ou redução no caminho (`Store.uploadLogoEmpresa`, em `js/store.js`). Aumentar a moldura na tela deixa mais visível a nitidez (ou falta dela) do arquivo original. Pra ficar afiada nesse tamanho maior, o ideal é reenviar a logo em Configurações da vitrine com um arquivo de boa resolução (por exemplo, pelo menos 400×400px, de preferência em PNG com fundo transparente ou já recortada em círculo/quadrado).
+
+**Por baixo do capô.**
+- **`css/catalogo-publico.css`:** `.cat-logo` — `width`/`height` de 128px para 168px, `border-radius:22px` → `50%`, `border` de `3px solid rgba(255,255,255,.85)` para `1px solid rgba(255,255,255,.35)`; versão mobile (`@media max-width:600px`) de 88px para 120px.
+- **`css/styles.css`:** `.catalogo-logo-encaixe-preview` (prévia no admin) também ganhou `border-radius:50%`, pra bater com o formato novo da vitrine.
+
+### 80. Testes realizados
+
+- **`tests/test-catalogo-logo-redonda-maior-render.js`** (novo, 6 verificações): a logo do cabeçalho na vitrine pública ficou maior que antes, com `border-radius:50%` e borda bem mais fina; a prévia de encaixe no admin também ficou redonda.
+- **Regressão completa** (todos os 84 arquivos de teste, incluindo o novo): 83 passando; a única falha (`tests/test-ui-smoke.js`) é a mesma pré-existente (banco configurado com credenciais reais), sem relação com esta entrega.
+
+### 80. O que rodar
+
+Nenhum SQL novo. Suba os arquivos alterados: `index.html` (versão `?v=79`), `catalogo.html` (CSS `?v=10`), `css/catalogo-publico.css` e `css/styles.css`.

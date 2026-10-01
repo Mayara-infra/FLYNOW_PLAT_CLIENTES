@@ -69,14 +69,23 @@ button{font-family:inherit;cursor:pointer;}
 .cat-menu-btn{display:none;flex:none;width:40px;height:40px;border-radius:10px;border:none;background:rgba(255,255,255,.16);color:#fff;font-size:18px;align-items:center;justify-content:center;}
 .cat-menu-btn:hover{background:rgba(255,255,255,.26);}
 
-/* Logo "do tamanho do retângulo rosa" (pedido da Mayara, Fase 4 parte 74):
-   bem maior que antes (72px → 128px), quase preenchendo a altura do
-   cabeçalho — mesmo anel branco e sombra de antes, só a escala mudou.
+/* Logo "do tamanho do retângulo rosa" (pedido da Mayara, Fase 4 parte 74);
+   aumentada de novo e redonda (Fase 4, parte 80 — pedido da Mayara vendo a
+   vitrine da VK Shoes de verdade: "a logo ficou pequena, com essa borda
+   feia branca, quero que fique maior, maior resolução, e que fique
+   redonda"). 128px → 168px (maior ainda, ocupando mais da altura do
+   cabeçalho); o anel branco opaco de 3px virou só uma borda bem fina e
+   translúcida (quase some, só separa a logo do fundo rosa — sem aquele
+   "quadrado branco" ao redor de logos escuras/pretas); border-radius:50%
+   deixa a moldura redonda. "Maior resolução" não é algo que a tela
+   controle sozinha (a imagem é enviada do jeito que a empresa manda, sem
+   nenhuma compressão no caminho — ver Store.uploadLogoEmpresa em
+   js/store.js) — pra ficar nítida nesse tamanho maior, a empresa precisa
+   enviar um arquivo de logo com boa resolução em Configurações da vitrine.
    object-position e a variável --cat-logo-zoom (aplicada via transform em
-   _catAplicarBranding, js/catalogo-publico.js) deixam a empresa mover e
-   dar zoom na imagem por dentro dessa moldura, pra "encaixar" logos com
-   proporções/enquadramentos diferentes (ver Configurações da vitrine). */
-.cat-logo{width:128px;height:128px;border-radius:22px;object-fit:cover;object-position:50% 50%;background:#fff;border:3px solid rgba(255,255,255,.85);box-shadow:0 8px 22px rgba(0,0,0,.28);flex:none;}
+   _catAplicarBranding, js/catalogo-publico.js) continuam deixando a
+   empresa mover e dar zoom na imagem por dentro dessa moldura redonda. */
+.cat-logo{width:168px;height:168px;border-radius:50%;object-fit:cover;object-position:50% 50%;background:#fff;border:1px solid rgba(255,255,255,.35);box-shadow:0 8px 22px rgba(0,0,0,.28);flex:none;}
 .cat-header-txt{min-width:0;flex:1;}
 .cat-marca{color:rgba(255,255,255,.75);font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;margin-bottom:4px;}
 .cat-header h1{color:#fff;font-size:23px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
@@ -292,7 +301,7 @@ button{font-family:inherit;cursor:pointer;}
 }
 
 @media (max-width:600px){
-  .cat-logo{width:88px;height:88px;border-radius:18px;border-width:2px;}
+  .cat-logo{width:120px;height:120px;border-width:1px;}
   .cat-header h1{font-size:19px;}
   .cat-slogan{font-size:11.5px;}
   .cat-carrinho-overlay{align-items:flex-end;}
