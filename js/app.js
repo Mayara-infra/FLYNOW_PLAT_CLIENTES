@@ -430,6 +430,15 @@ const App = {
 
   render(){
     const {rota, param} = this.parseHash();
+    // Pedido da usuária: "toda vida que seleciona um item, ele sobe pra
+    // início da página" — qualquer clique que chame App.rerender() (ex:
+    // marcar/desmarcar uma pílula na lista do Catálogo, salvar um campo)
+    // passa por aqui também, e antes SEMPRE rolava a tela pro topo, mesmo
+    // ficando na mesma tela. Agora só rola pro topo quando a ROTA (ou o
+    // parâmetro, ex: abrir outro produto) realmente muda — uma
+    // atualização da MESMA tela preserva a posição de rolagem de onde a
+    // pessoa estava.
+    const mudouRota = rota !== this.rotaAtual || param !== this.paramAtual;
     this.rotaAtual = rota;
     this.paramAtual = param;
     document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active', n.dataset.rota===rota));
@@ -444,7 +453,7 @@ const App = {
 
     const root = document.getElementById('viewRoot');
     root.innerHTML = '';
-    window.scrollTo({top:0});
+    if(mudouRota) window.scrollTo({top:0});
 
     // Guarda de rota do Atendente de caixa (Etapa 6.2) — reforço visual;
     // a proteção real é o RLS (sql/009_etapa6_usuarios_papeis.sql), que

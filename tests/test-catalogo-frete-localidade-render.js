@@ -80,6 +80,15 @@ const path = require('path');
   await page.waitForTimeout(150);
 
   check('Card "Frete e retirada" aparece na tela de Catálogo', await page.evaluate(() => !!document.getElementById('cardCatalogoFrete')));
+
+  // Fase 4, parte 80 — o card "Frete e retirada" agora começa recolhido
+  // (mesmo padrão retrátil da "Configurações da vitrine", com a setinha
+  // pra abrir/fechar) — precisa abrir antes de interagir com o conteúdo.
+  check('O card "Frete e retirada" começa recolhido (mesmo padrão da "Configurações da vitrine")', await page.evaluate(() => !document.getElementById('cfg_catalogoPermiteRetirada')));
+  await page.evaluate(() => toggleCatalogoFreteColapsada());
+  await page.waitForTimeout(100);
+  check('Clicar na setinha abre o card', await page.evaluate(() => !!document.getElementById('cfg_catalogoPermiteRetirada')));
+
   check('Checkbox "Retirar na loja" começa marcado (padrão true)', await page.evaluate(() => document.getElementById('cfg_catalogoPermiteRetirada').checked===true));
   check('Sem frete cadastrado ainda, mostra a mensagem de lista vazia', (await page.locator('#cardCatalogoFrete').innerText()).includes('Nenhuma localidade de frete cadastrada'));
 

@@ -2160,27 +2160,3 @@ Dois ajustes pequenos pedidos pela Mayara, de passagem, depois de ver a tela de 
 ### 78. O que rodar
 
 Nenhum SQL novo. Suba os arquivos alterados: `index.html` (versão `?v=78`), `js/render-catalogo.js` e `js/app.js`.
-
-## 79. Marca d'água da logo no cabeçalho da vitrine pública
-
-Pedido da Mayara, com print do cabeçalho rosa da vitrine da VK Shoes: *"quero colocar uma marca dagua nessa parte rosa"*.
-
-Como o pedido era aberto, confirmei dois pontos antes de implementar:
-1. **O que a marca d'água mostra?** → a própria logo da empresa (não um texto "FLYNOW GESTÃO").
-2. **Como ela aparece?** → um padrão repetido (mosaico) — a logo pequena e translúcida, repetida cobrindo todo o fundo rosa — e não uma logo grande só num canto.
-
-**Feito.** O cabeçalho rosa (fundo com gradiente) da vitrine pública agora mostra, atrás do conteúdo (logo normal, nome da empresa, slogan, busca), um mosaico repetido e bem translúcido da própria logo cadastrada pela empresa em Configurações da vitrine. Quando a empresa ainda não tem logo cadastrada, o cabeçalho continua exatamente como antes — sem nenhum espaço vazio nem imagem quebrada.
-
-**Por baixo do capô.**
-- **`catalogo.html`:** nova `<div id="catHeaderMarcaDagua" class="cat-header-marca-dagua">`, inserida como irmã de `.cat-header-bg` (a camada de círculos decorativos já existente), antes de `.cat-header-topo` — mesmo truque de empilhamento: por vir antes no HTML e não ter `z-index`, fica sempre atrás do conteúdo do cabeçalho automaticamente.
-- **`css/catalogo-publico.css`:** `.cat-header-marca-dagua` — `position:absolute;inset:0;pointer-events:none` (não interfere em clique nenhum), `display:none` por padrão, `background-repeat:repeat` + `background-size:72px 72px` (o mosaico) e `opacity:.14` (bem translúcida, só textura).
-- **`js/catalogo-publico.js`:** `_catAplicarBranding()` — quando `CATALOGO.logoUrl` existe, define `background-image: url(...)` com a mesma logo da empresa e mostra a camada (`display:''`); sem logo cadastrada, mantém escondida.
-
-### 79. Testes realizados
-
-- **`tests/test-catalogo-marca-dagua-render.js`** (novo, 10 verificações): com logo cadastrada, a camada aparece usando a mesma logo da empresa, em mosaico repetido, translúcida e sem interceptar cliques; sem logo cadastrada, a camada fica escondida e sem background quebrado; sem regressão na logo normal do cabeçalho nem na camada de círculos decorativos já existente.
-- **Regressão completa** (todos os 83 arquivos de teste, incluindo o novo): 82 passando; a única falha (`tests/test-ui-smoke.js`) é a mesma pré-existente (banco configurado com credenciais reais), sem relação com esta entrega.
-
-### 79. O que rodar
-
-Nenhum SQL novo (reaproveita a logo da vitrine já existente, `catalogo_logo_url`). Suba os arquivos alterados: `catalogo.html` (CSS `?v=9`, JS `?v=11`), `css/catalogo-publico.css` e `js/catalogo-publico.js`.

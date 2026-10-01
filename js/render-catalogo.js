@@ -149,18 +149,20 @@ function renderCatalogo(root){
     </div>
 
     <div class="card" id="cardCatalogoFrete">
-      <div class="card-header">
+      <div class="card-header card-header-colapsavel" onclick="toggleCatalogoFreteColapsada()">
         <div>
-          <h2>Frete e retirada</h2>
+          <h2>Frete e retirada <span class="card-header-chevron">${_catalogoFreteColapsada() ? '▸' : '▾'}</span></h2>
           <p>Pedido da Mayara: localidades e valores de frete que o cliente escolhe na vitrine pública (num aviso flutuante, que ele pode fechar/ignorar e escolher depois no carrinho) — mais a opção de "Retirar na loja", sem custo de frete.</p>
         </div>
-        <div class="actions"><button class="btn btn-primary btn-sm" onclick="_catalogo_abrirFormFrete()">+ Novo frete</button></div>
+        <div class="actions"><button class="btn btn-primary btn-sm" onclick="event.stopPropagation();_catalogo_abrirFormFrete()">+ Novo frete</button></div>
       </div>
+      ${_catalogoFreteColapsada() ? '' : `
       <div class="field" style="display:flex;align-items:center;gap:8px;margin-bottom:14px;">
         <input type="checkbox" id="cfg_catalogoPermiteRetirada" style="width:18px;height:18px;" ${state.meta.catalogoPermiteRetirada?'checked':''} onchange="_catalogo_togglePermiteRetirada(this.checked)">
         <label for="cfg_catalogoPermiteRetirada" style="margin:0;">Oferecer "Retirar na loja" (sem custo de frete)</label>
       </div>
       ${_catalogoFretesListaHtml(state.fretes)}
+      `}
     </div>
 
     <div class="card">
@@ -203,6 +205,25 @@ function _catalogoVitrineColapsada(){
 function toggleCatalogoVitrineColapsada(){
   const novoColapsada = !_catalogoVitrineColapsada();
   try{ localStorage.setItem('flynow_catalogo_vitrine_colapsada', novoColapsada ? '1' : '0'); }
+  catch(e){ /* ignora — só não lembra na próxima visita */ }
+  App.rerender();
+}
+
+/* Fase 4, parte 80 — pedido da Mayara: "quero que o frete tenha a
+ * setinha para fechar a janela igual da configuração da vitrine". Mesmo
+ * padrão retrátil (setinha + localStorage) de _catalogoVitrineColapsada/
+ * toggleCatalogoVitrineColapsada acima, só que com chave própria —
+ * cada card lembra se está aberto/fechado de forma independente. O
+ * botão "+ Novo frete" no cabeçalho usa event.stopPropagation() pra não
+ * recolher/abrir o card sozinho ao clicar nele. */
+function _catalogoFreteColapsada(){
+  try{ return localStorage.getItem('flynow_catalogo_frete_colapsada') !== '0'; }
+  catch(e){ return true; }
+}
+
+function toggleCatalogoFreteColapsada(){
+  const novoColapsada = !_catalogoFreteColapsada();
+  try{ localStorage.setItem('flynow_catalogo_frete_colapsada', novoColapsada ? '1' : '0'); }
   catch(e){ /* ignora — só não lembra na próxima visita */ }
   App.rerender();
 }
