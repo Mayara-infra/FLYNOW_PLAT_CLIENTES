@@ -174,12 +174,32 @@ function abrirFormPlanejado(categoriaId){
       </div>
     </div>
     <div class="modal-actions">
+      ${atual ? `<button class="btn btn-secondary" onclick="removerPlanejadoManual('${categoriaId}')" title="Volta a usar só o que já vem automático de Custo Fixo/compras no cartão pra esta categoria, sem nenhum valor manual somado em cima">Remover valor manual</button>` : ''}
       <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
       <button class="btn btn-primary" onclick="salvarPlanejado()">Salvar</button>
     </div>
   `;
   Modal.openCustom(html);
   _pxrAtualizarNotaAutomatico();
+}
+
+/**
+ * Fase 4, parte 81 — pedido da Mayara: "como retirar esse erro [aviso de
+ * contagem em dobro] e tirar o duplicado?", depois de ver categorias onde
+ * o valor manual era o MESMO número já cadastrado em Custo Fixo (os dois
+ * somados, dobrando o planejado). Remove o registro manual inteiro (ver
+ * Store.removerPlanejado) — diferente de só editar pra 0, que deixava o
+ * aviso preso pra sempre (um valor "0 definido" ainda contava como manual
+ * presente). Sem valor manual nenhum, o planejado da categoria passa a
+ * usar só o automático (Custo Fixo/cartão, se houver).
+ */
+function removerPlanejadoManual(categoriaId){
+  if(!confirmar('Remover o valor manual desta categoria neste mês? O planejado passa a usar só o que já vem automático de Custo Fixo/compras no cartão (se houver) — sem duplicar nada.')) return;
+  const { mes, ano } = window._filtroPlanejado;
+  Store.removerPlanejado(categoriaId, mes, ano);
+  Modal.closeCustom();
+  App.rerender();
+  showToast('Valor manual removido.');
 }
 
 /**

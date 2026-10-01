@@ -2459,6 +2459,27 @@ const Store = {
     );
     return item;
   },
+  /**
+   * Remove o valor manual definido pra uma categoria num mês/ano (Fase 4,
+   * parte 81) — pedido da Mayara, vendo o aviso "confira se não é
+   * contagem em dobro" preso em categorias onde o valor manual era, na
+   * verdade, o MESMO número já cadastrado em Custo Fixo (dobrando o
+   * planejado à toa). Sem esta função, a única forma de "corrigir" pela
+   * tela era editar o valor manual pra 0 — mas isso não bastava: um
+   * registro com valorEstimado=0 continua sendo um valor DEFINIDO
+   * (diferente de nenhum valor manual cadastrado), então o aviso nunca
+   * sumia, mesmo corrigido. Removendo o registro inteiro (em vez de só
+   * zerar), a categoria volta a usar só o que já vem automático de Custo
+   * Fixo/compras no cartão — e o aviso, que só aparece quando HÁ valor
+   * manual, some de verdade.
+   */
+  removerPlanejado(categoriaId, mes, ano){
+    const item = this.getPlanejado(categoriaId, mes, ano);
+    if(!item) return {ok:true};
+    this._state.planejado = this._state.planejado.filter(p=>p.id!==item.id);
+    _persistir(_sb().from('planejado').delete().eq('id', item.id), 'remoção de valor planejado manual');
+    return {ok:true};
+  },
 
   /* ---------------------------------------------------------------
      CARTÕES DE CRÉDITO + COMPRAS NO CARTÃO (pedido da usuária, ver sql/023)

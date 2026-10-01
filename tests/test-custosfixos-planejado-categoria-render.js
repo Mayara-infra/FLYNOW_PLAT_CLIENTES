@@ -24,6 +24,11 @@
       escolhida já tem valor vindo de Custo Fixo.
    7. Aviso de "possível contagem em dobro" aparece quando a mesma
       categoria tem valor manual E custo fixo vinculado.
+   8. Fase 4, parte 81 — pedido da Mayara, vendo o aviso preso em
+      categorias onde o manual era o MESMO valor do Custo Fixo: o botão
+      "Remover valor manual" (no formulário de editar) apaga o valor
+      manual por completo — não só zera — e o aviso some, voltando o
+      Planejado a usar só o automático do Custo Fixo.
    ===================================================================== */
 const { chromium } = require('playwright');
 const path = require('path');
@@ -156,6 +161,25 @@ const path = require('path');
   textoPlanejado = await page.locator('#viewRoot').innerText();
   check('Depois de também definir um valor MANUAL igual (425) para a mesma categoria, o total soma os dois (850,00)', /850,00/.test(textoPlanejado));
   check('Aparece o aviso de possível contagem em dobro', /contagem em dobro/.test(textoPlanejado));
+
+  /* ============ (8) "Remover valor manual" apaga o manual (não só zera) e o aviso some ============ */
+  await page.evaluate(() => abrirFormPlanejado('cat-aluguel'));
+  await page.waitForTimeout(100);
+  check('Com valor manual definido, o botão "Remover valor manual" aparece no formulário', await page.evaluate(() => !!document.querySelector('.modal-actions button[onclick*="removerPlanejadoManual"]')));
+  await page.evaluate(() => removerPlanejadoManual('cat-aluguel'));
+  await page.waitForTimeout(150);
+
+  check('Depois de remover, não sobra nenhum registro de planejado manual pra essa categoria/mês (Store.getPlanejado volta null)', await page.evaluate(() => Store.getPlanejado('cat-aluguel', 8, 2026) === null));
+  textoPlanejado = await page.locator('#viewRoot').innerText();
+  check('O total de "Aluguel" volta a ser só o automático do Custo Fixo (425,00), sem o manual somado em cima', /425,00/.test(textoPlanejado) && !/850,00/.test(textoPlanejado));
+  check('O aviso de contagem em dobro some depois de remover o valor manual', !/contagem em dobro/.test(textoPlanejado));
+
+  // Reabrindo o formulário da mesma categoria, sem valor manual nenhum, o
+  // botão "Remover valor manual" não aparece mais (nada pra remover).
+  await page.evaluate(() => abrirFormPlanejado('cat-aluguel'));
+  await page.waitForTimeout(100);
+  check('Sem nenhum valor manual, o botão "Remover valor manual" some do formulário', await page.evaluate(() => !document.querySelector('.modal-actions button[onclick*="removerPlanejadoManual"]')));
+  await page.evaluate(() => Modal.closeCustom());
 
   check('Nenhum erro de JS disparado durante todo o teste', pageErrors.length === 0);
 

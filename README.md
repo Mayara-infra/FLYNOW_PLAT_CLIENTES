@@ -2209,3 +2209,28 @@ Sobre **"maior resolução"**: isso não é algo que a tela resolva sozinha — 
 ### 80. O que rodar
 
 Nenhum SQL novo. Suba os arquivos alterados: `index.html` (versão `?v=79`), `catalogo.html` (CSS `?v=10`), `css/catalogo-publico.css` e `css/styles.css`.
+
+## 81. Botão "Remover valor manual" em Planejado x Realizado (corrige o aviso preso de "contagem em dobro")
+
+Pedido da Mayara, com print de Planejado x Realizado mostrando 3 categorias com valor manual E Custo Fixo somados (ex: R$ 40,00 manual + R$ 40,00 de custo fixo = R$ 80,00) e o aviso vermelho *"⚠️ confira se não é contagem em dobro"*: *"como retirar esse erro e tirar o duplicado?"*
+
+O aviso em si já existia desde a Fase 4/parte 42 — ele aparece de propósito sempre que uma categoria tem AO MESMO TEMPO um valor manual definido aqui E um Custo Fixo vinculado, porque os dois são somados (às vezes isso é intencional — um custo fixo normal mais uma previsão extra pontual —, mas no caso da Mayara os números batiam exatos com o Custo Fixo, ou seja, era de fato o mesmo valor contado duas vezes).
+
+**O problema**: antes desta entrega, a única forma de tentar corrigir isso pela tela era editar o valor manual e colocar 0 — mas isso **não bastava**: um valor manual "0 definido" continua contando como "existe um valor manual" por baixo do capô, então o aviso nunca sumia, mesmo depois de corrigido. Não existia nenhum jeito de *remover* o valor manual por completo pela tela.
+
+**Feito.** O formulário de "Definir valor planejado" (ícone ✏️, em cada linha da tabela) ganhou um botão **"Remover valor manual"** — só aparece quando a categoria já tem um valor manual definido. Ele apaga o registro manual por completo (não só zera), e a categoria volta a usar só o que já vem automático de Custo Fixo/compras no cartão. Sem valor manual nenhum, o aviso de contagem em dobro não tem mais motivo pra aparecer — e some de verdade.
+
+**O que fazer agora, pra cada uma das categorias do print** (depois de subir esta entrega): abra Planejado x Realizado → clique no ✏️ da categoria → clique em "Remover valor manual" → confirme. O Planejado dela passa a mostrar só o valor do Custo Fixo (sem dobrar), e o aviso desaparece.
+
+**Por baixo do capô.**
+- **`js/store.js`:** novo método `Store.removerPlanejado(categoriaId, mes, ano)` — remove o registro de `planejado` (estado local + `delete` no Supabase), em vez de só zerar `valorEstimado`.
+- **`js/render-planejado.js`:** botão "Remover valor manual" dentro de `abrirFormPlanejado` (só quando já existe um valor manual pra aquela categoria/mês) + nova função `removerPlanejadoManual(categoriaId)` (confirmação → `Store.removerPlanejado` → fecha o modal → atualiza a tela).
+
+### 81. Testes realizados
+
+- **`tests/test-custosfixos-planejado-categoria-render.js`** (6 novas verificações, arquivo já existente): o botão "Remover valor manual" aparece só quando há valor manual definido; clicar nele remove o registro por completo (`Store.getPlanejado` volta a dar `null`); o total da categoria volta a ser só o automático do Custo Fixo, sem dobrar; o aviso de contagem em dobro some; reabrindo o formulário sem nenhum valor manual, o botão não aparece mais.
+- **Regressão completa** (todos os 84 arquivos de teste): 83 passando; a única falha (`tests/test-ui-smoke.js`) é a mesma pré-existente (banco configurado com credenciais reais), sem relação com esta entrega.
+
+### 81. O que rodar
+
+Nenhum SQL novo. Suba os arquivos alterados: `index.html` (versão `?v=80`), `js/store.js` e `js/render-planejado.js`.
