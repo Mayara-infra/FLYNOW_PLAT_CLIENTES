@@ -7,7 +7,7 @@
 <meta name="description" content="Catálogo online — escolha os produtos e faça seu pedido pelo WhatsApp.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/catalogo-publico.css?v=8">
+<link rel="stylesheet" href="css/catalogo-publico.css?v=9">
 <!-- Página pública, sem login — não carrega o app inteiro (index.html), só o
      necessário: cliente Supabase (leitura pública via view, ver sql/028) e um
      punhado de helpers de formatação já usados no resto do sistema. -->
@@ -23,6 +23,13 @@
      celular abre a sidebar de categorias como uma gaveta. -->
 <header class="cat-header" id="catHeader">
   <div class="cat-header-bg" aria-hidden="true"></div>
+  <!-- Marca d'água no cabeçalho (Fase 4, parte 79) — pedido da Mayara: "quero
+       colocar uma marca dagua nessa parte rosa". Padrão repetido (mosaico) da
+       própria logo da empresa, bem translúcido, atrás do conteúdo do
+       cabeçalho (ver .cat-header-marca-dagua em css/catalogo-publico.css e
+       _catAplicarBranding em js/catalogo-publico.js). Some por completo
+       (display:none) quando a empresa não tem logo configurada. -->
+  <div class="cat-header-marca-dagua" id="catHeaderMarcaDagua" aria-hidden="true"></div>
   <div class="cat-header-topo">
     <button id="catMenuBtn" class="cat-menu-btn" aria-label="Abrir categorias" onclick="_catAlternarSidebar()">☰</button>
     <img id="catLogo" class="cat-logo" alt="" style="display:none;">
@@ -113,6 +120,6 @@
   <span id="catCarrinhoFabQtd" class="cat-carrinho-fab-qtd">0</span>
 </button>
 
-<script src="js/catalogo-publico.js?v=10"></script>
+<script src="js/catalogo-publico.js?v=11"></script>
 </body>
 </html>

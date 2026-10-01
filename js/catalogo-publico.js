@@ -305,6 +305,20 @@ function _catAplicarBranding(){
     logo.style.objectPosition = `${CATALOGO.logoPosX}% ${CATALOGO.logoPosY}%`;
     logo.style.transform = `scale(${CATALOGO.logoEscala})`;
   }
+  // Marca d'água no cabeçalho (Fase 4, parte 79) — pedido da Mayara: "quero
+  // colocar uma marca dagua nessa parte rosa". Usa a mesma logo da vitrine
+  // (CATALOGO.logoUrl), repetida em mosaico via CSS (.cat-header-marca-dagua).
+  // Sem logo cadastrada, a camada continua escondida (display:none do CSS).
+  const marcaDagua = document.getElementById('catHeaderMarcaDagua');
+  if(marcaDagua){
+    if(CATALOGO.logoUrl){
+      marcaDagua.style.backgroundImage = `url("${CATALOGO.logoUrl}")`;
+      marcaDagua.style.display = '';
+    } else {
+      marcaDagua.style.backgroundImage = '';
+      marcaDagua.style.display = 'none';
+    }
+  }
   const raiz = document.documentElement;
   if(CATALOGO.corPrimaria) raiz.style.setProperty('--cat-azul-900', CATALOGO.corPrimaria);
   if(CATALOGO.corSecundaria){

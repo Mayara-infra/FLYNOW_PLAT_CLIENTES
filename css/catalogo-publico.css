@@ -53,6 +53,17 @@ button{font-family:inherit;cursor:pointer;}
     radial-gradient(circle at 8% 115%, rgba(255,255,255,.12) 0%, rgba(255,255,255,0) 40%),
     radial-gradient(circle at 100% 100%, rgba(255,255,255,.08) 0%, rgba(255,255,255,0) 35%);
 }
+/* Marca d'água no cabeçalho (Fase 4, parte 79) — pedido da Mayara: "quero
+   colocar uma marca dagua nessa parte rosa". A própria logo da empresa
+   (CATALOGO.logoUrl), repetida em mosaico, bem translúcida, atrás do
+   conteúdo do cabeçalho — mesmo padrão de camada decorativa de
+   .cat-header-bg acima (absolute/inset:0/pointer-events:none, antes de
+   .cat-header-topo no HTML, então fica atrás de tudo automaticamente).
+   display:none por padrão — _catAplicarBranding (js/catalogo-publico.js) só
+   mostra e define a imagem quando a empresa tem uma logo configurada;
+   se não tiver, o cabeçalho fica exatamente como antes. */
+.cat-header-marca-dagua{position:absolute;inset:0;pointer-events:none;display:none;
+  background-repeat:repeat;background-size:72px 72px;opacity:.14;}
 .cat-header-topo{position:relative;max-width:1180px;margin:0 auto;display:flex;align-items:center;gap:14px;}
 
 .cat-menu-btn{display:none;flex:none;width:40px;height:40px;border-radius:10px;border:none;background:rgba(255,255,255,.16);color:#fff;font-size:18px;align-items:center;justify-content:center;}
