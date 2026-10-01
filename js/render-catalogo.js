@@ -174,8 +174,16 @@ function renderCatalogo(root){
         <p class="small-muted">Nenhum produto cadastrado ainda. Cadastre primeiro em Produtos (menu Estoque).</p>
       ` : `
         <p class="small-muted" style="margin-bottom:14px;">${visiveis} de ${fichas.length} produto(s) visível(is) no catálogo agora.</p>
-        <div class="catalogo-lista">
-          ${fichas.map(f=>_catalogoListaLinhaHtml(f)).join('')}
+        <div class="catalogo-lista-scroll">
+          <div class="catalogo-lista-legenda">
+            <span class="catalogo-legenda-item"><span class="catalogo-legenda-dot catalogo-legenda-dot-visivel"></span>Visível no catálogo</span>
+            <span class="catalogo-legenda-item"><span class="catalogo-legenda-dot catalogo-legenda-dot-prontaentrega"></span>Pronta entrega</span>
+            <span class="catalogo-legenda-item"><span class="catalogo-legenda-dot catalogo-legenda-dot-encomenda"></span>Sob encomenda</span>
+            <span class="catalogo-legenda-dica">Clique numa pílula pra marcar/desmarcar, sem precisar abrir o produto</span>
+          </div>
+          <div class="catalogo-lista">
+            ${fichas.map(f=>_catalogoListaLinhaHtml(f)).join('')}
+          </div>
         </div>
       `}
     </div>
@@ -390,6 +398,16 @@ function _catalogo_resetarCor(campo){
   showToast('Cor padrão restaurada.');
 }
 
+/** Produto com grade (tamanho/cor) tem estoque "disponível" por LINHA da
+ * grade — nunca um valor único pro produto inteiro. Usado só pra mostrar
+ * o estado informativo da pílula "Pronta entrega" quando ela está
+ * desabilitada na lista (ver _catalogoListaLinhaHtml). */
+function _catalogoTemEstoqueDisponivel(ficha){
+  if(ficha.temCor) return (ficha.cores||[]).some(c=>(ficha.variacoes||[]).some(v=>v.corId===c.id && v.estoqueQtd>0));
+  if(ficha.temVariacao) return (ficha.variacoes||[]).some(v=>v.estoqueQtd>0);
+  return (ficha.estoqueQtd||0) > 0;
+}
+
 function _catalogoListaLinhaHtml(ficha){
   const fotos = ficha.fotos || [];
   const capa = fotos.find(f=>f.capa) || fotos[0];
@@ -397,6 +415,12 @@ function _catalogoListaLinhaHtml(ficha){
   // de tamanho" ligado mas ainda não teve a grade criada (ver
   // renderFichaDetalhe em js/render-fichas.js para o mesmo aviso).
   const variacoesPendentes = ficha.temVariacao && (ficha.variacoes||[]).length===0;
+  // Fase 4, parte 78 — "Pronta entrega" só é um toggle de marcar/desmarcar
+  // pra produto SEM tamanho/cor (o caso da grade, com estoque por linha,
+  // continua se editando dentro do produto — ver
+  // _catalogoListaAlternarProntaEntrega, abaixo).
+  const prontaEntregaDesabilitada = !!ficha.temVariacao;
+  const prontaEntregaLigada = _catalogoTemEstoqueDisponivel(ficha);
   return `
     <div class="catalogo-lista-linha" onclick="App.navigate('catalogo','${ficha.id}')">
       ${capa
@@ -408,10 +432,56 @@ function _catalogoListaLinhaHtml(ficha){
       </div>
       ${variacoesPendentes ? `<span class="badge badge-alerta" title="Tem variação de tamanho ligada, mas a grade ainda não foi criada">⚠️ criar tamanhos</span>` : ''}
       ${ficha.destaqueCatalogo ? `<span class="badge badge-info" title="Aparece na faixa de Destaques da vitrine pública">⭐ Destaque</span>` : ''}
-      <span class="badge ${ficha.visivelCatalogo?'badge-verde':'badge-neutro'}">${ficha.visivelCatalogo?'Visível':'Fora do catálogo'}</span>
+      <div class="catalogo-lista-chips">
+        <button type="button" class="catalogo-chip-toggle catalogo-chip-visivel ${ficha.visivelCatalogo?'ligado':''}" title="${ficha.visivelCatalogo?'Clique para tirar do catálogo':'Clique para deixar visível no catálogo'}" onclick="event.stopPropagation();_catalogoListaAlternarVisivel('${ficha.id}')">${ficha.visivelCatalogo?'✓ Visível':'Visível'}</button>
+        <button type="button" class="catalogo-chip-toggle catalogo-chip-prontaentrega ${prontaEntregaLigada?'ligado':''} ${prontaEntregaDesabilitada?'desabilitado':''}" title="${prontaEntregaDesabilitada?'Produto com tamanho/cor — a disponibilidade é por linha da grade, dentro do produto':(prontaEntregaLigada?'Clique para marcar sem estoque':'Clique para marcar como pronta entrega')}" onclick="event.stopPropagation();_catalogoListaAlternarProntaEntrega('${ficha.id}')">${prontaEntregaLigada?'✓ Pronta entrega':'Pronta entrega'}</button>
+        <button type="button" class="catalogo-chip-toggle catalogo-chip-encomenda ${ficha.aceitaEncomenda?'ligado':''}" title="${ficha.aceitaEncomenda?'Clique para desligar encomenda':'Clique para aceitar encomenda mesmo sem estoque'}" onclick="event.stopPropagation();_catalogoListaAlternarEncomenda('${ficha.id}')">${ficha.aceitaEncomenda?'✓ Sob encomenda':'Sob encomenda'}</button>
+      </div>
       <span class="catalogo-lista-seta">›</span>
     </div>
   `;
+}
+
+/** Lista do Catálogo (Fase 4, parte 78) — pedido da Mayara: marcar/desmarcar
+ * "Visível no catálogo" direto na lista, sem precisar abrir o produto.
+ * Mesmo campo/efeito do toggle que já existia dentro do produto. */
+function _catalogoListaAlternarVisivel(fichaId){
+  const ficha = Store.getFicha(fichaId);
+  if(!ficha) return;
+  Store.updateFicha(fichaId, { visivelCatalogo: !ficha.visivelCatalogo });
+  App.rerender();
+  showToast(ficha.visivelCatalogo ? 'Produto visível no catálogo.' : 'Produto tirado do catálogo.');
+}
+
+/** Lista do Catálogo (Fase 4, parte 78) — marcar/desmarcar "Pronta entrega"
+ * direto na lista. Só vale pra produto SEM tamanho/cor (ficha.temVariacao
+ * false): "pronta entrega" nesse caso é simplesmente "tem estoque" —
+ * então ligar grava estoqueQtd=1 (disponível) e desligar grava
+ * estoqueQtd=0 (sem estoque, mas sem apagar nenhum cadastro). É um
+ * controle rápido de sim/não; pra uma quantidade exata, continua editando
+ * em Fichas Técnicas. Produto com grade (tamanho/cor) não usa este
+ * toggle — a pílula fica desabilitada na lista (ver
+ * _catalogoListaLinhaHtml) porque a disponibilidade ali é por linha da
+ * grade, não um valor único pro produto inteiro. */
+function _catalogoListaAlternarProntaEntrega(fichaId){
+  const ficha = Store.getFicha(fichaId);
+  if(!ficha || ficha.temVariacao) return;
+  const ligarAgora = !(ficha.estoqueQtd > 0);
+  Store.updateFicha(fichaId, { estoqueQtd: ligarAgora ? 1 : 0 });
+  App.rerender();
+  showToast(ligarAgora ? 'Marcado como pronta entrega.' : 'Marcado sem estoque (fora de pronta entrega).');
+}
+
+/** Lista do Catálogo (Fase 4, parte 78) — marcar/desmarcar "Sob encomenda"
+ * direto na lista. Mesmo campo (aceitaEncomenda) e mesmo efeito do toggle
+ * que já existia dentro do produto — ver _catalogoAlternarAceitaEncomenda.
+ * Nunca apaga o prazo já digitado (ele só volta a valer se religar). */
+function _catalogoListaAlternarEncomenda(fichaId){
+  const ficha = Store.getFicha(fichaId);
+  if(!ficha) return;
+  Store.updateFicha(fichaId, { aceitaEncomenda: !ficha.aceitaEncomenda });
+  App.rerender();
+  showToast(ficha.aceitaEncomenda ? 'Produto aceita encomenda.' : 'Encomenda desligada para este produto.');
 }
 
 /** Tela de edição do catálogo de UM produto — mesmo conteúdo (fotos, tamanhos,

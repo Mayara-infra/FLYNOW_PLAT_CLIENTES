@@ -2095,3 +2095,24 @@ Decisões tomadas com a Mayara antes de começar:
 ### 75. O que rodar
 
 Rode `sql/040_catalogo_encomenda.sql` no SQL Editor do Supabase (seguro de rodar mais de uma vez — e só depois de já ter rodado 037/038/039). Depois suba os arquivos alterados: `index.html` (versão `?v=75`), `catalogo.html` (agora aponta pra `css/catalogo-publico.css?v=8` e `js/catalogo-publico.js?v=10`), `js/store.js`, `js/render-catalogo.js`, `js/catalogo-publico.js` e `css/catalogo-publico.css`.
+
+## 76. Cadastros → Catálogo: marcar/desmarcar Visível/Pronta entrega/Sob encomenda direto na lista, sem abrir o produto
+
+A Mayara mandou um print da lista de produtos do Catálogo e pediu: *"acho que as 3 opções de: Visivel no catalago, pronta entrega e sob encomenda, deve ficar 3 opções de marcar e desmarcar aqui fora, para ficar mais pratico, de sair selecionando por produto e não precisar entrar dentro do produto, quero que cada opção fique de uma cor, e fique a legenda la em cima visivel mesmo se eu rolar a pagina."*
+
+**Feito.** Cada linha da lista "Produtos no catálogo" (Cadastros → Catálogo) agora mostra 3 pílulas clicáveis, uma cor por opção — 🟢 **Visível** (verde), 🔵 **Pronta entrega** (azul) e 🟣 **Sob encomenda** (lilás, a cor de acento da FLYNOW) — em vez do selo único de antes. Clicar numa pílula marca/desmarca na hora, sem navegar pra dentro do produto (um clique na pílula não abre mais o produto; só clicar no resto da linha continua abrindo, como sempre). Acima da lista, uma legenda com as 3 cores fica fixa (sticky) no topo enquanto a lista rola por baixo dela — sempre visível, mesmo com muitos produtos cadastrados.
+
+"Visível" e "Sob encomenda" são os mesmos campos que já existiam dentro do produto (`visivelCatalogo`/`aceitaEncomenda`) — a pílula só é um atalho pra não precisar abrir. "Pronta entrega" é diferente: hoje esse estado não é um campo próprio, é calculado a partir do estoque (`estoqueQtd > 0`). Pra um produto SEM tamanho/cor (o caso principal: a cliente de doces/salgados da entrega #75, sem numeração), a pílula vira um atalho rápido de sim/não — ligar grava `estoqueQtd=1` (disponível), desligar grava `estoqueQtd=0` (sem estoque, nada é apagado do cadastro) — pra uma quantidade exata, continua editando em Fichas Técnicas. Pra um produto COM tamanho ou cor (grade), a disponibilidade é por LINHA da grade, não um valor único pro produto inteiro — pra esses, a pílula "Pronta entrega" fica desabilitada na lista (cinza, sem clique), porque editar isso de verdade exige abrir o produto e mexer no estoque de cada tamanho/cor.
+
+**Por baixo do capô.**
+- **`css/styles.css`:** `.catalogo-chip-toggle` (+ modificadores `.catalogo-chip-visivel`/`.catalogo-chip-prontaentrega`/`.catalogo-chip-encomenda`, cada um com sua cor) — pílula marcada/desmarcada; `.catalogo-lista-scroll` + `.catalogo-lista-legenda` (`position:sticky;top:0`) — área rolável da lista com a legenda grudada no topo.
+- **`js/render-catalogo.js`:** `_catalogoListaLinhaHtml` ganhou as 3 pílulas (cada uma com `event.stopPropagation()` pra não disparar a navegação da linha) + `_catalogoTemEstoqueDisponivel` (calcula o estado "ligado" da pílula de pronta entrega, inclusive pra produto com grade, só pra exibição); `_catalogoListaAlternarVisivel`/`_catalogoListaAlternarProntaEntrega`/`_catalogoListaAlternarEncomenda` (as 3 funções de clique, chamando `Store.updateFicha` e re-renderizando); legenda adicionada em `renderCatalogo`.
+
+### 76. Testes realizados
+
+- **`tests/test-catalogo-lista-chips-render.js`** (novo, 21 verificações): legenda com as 3 cores/rótulos; as 3 pílulas de um produto simples refletindo o estado real e marcando/desmarcando de verdade no Store a cada clique, sem navegar pra dentro do produto; "Pronta entrega" ligando/desligando o estoque; produto com grade (tamanho) mostrando a pílula de pronta entrega desabilitada e não quebrando ao tentar clicar; legenda continuando visível (mesma posição) depois de rolar a lista.
+- **Regressão completa** (todos os 80 arquivos de teste, incluindo o novo): 79 passando; a única falha (`tests/test-ui-smoke.js`) é a mesma pré-existente (banco configurado com credenciais reais), sem relação com esta entrega.
+
+### 76. O que rodar
+
+Nenhum SQL novo. Suba os arquivos alterados: `index.html` (versão `?v=76`), `js/render-catalogo.js` e `css/styles.css`.

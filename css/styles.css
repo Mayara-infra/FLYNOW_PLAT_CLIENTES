@@ -363,13 +363,45 @@ hr.divider{border-top:1px solid var(--borda);}
 
 /* ---------------- CADASTROS > CATÁLOGO (lista de produtos) — Fase 4, parte 37 ---------------- */
 .catalogo-lista{display:flex;flex-direction:column;gap:8px;}
-.catalogo-lista-linha{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--borda);border-radius:10px;cursor:pointer;transition:.12s;}
+.catalogo-lista-linha{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--borda);border-radius:10px;cursor:pointer;transition:.12s;flex-wrap:wrap;}
 .catalogo-lista-linha:hover{border-color:var(--acento-500);background:var(--acento-100);}
 .catalogo-lista-thumb{width:44px;height:44px;border-radius:8px;object-fit:cover;flex:none;background:var(--bg);}
 .catalogo-lista-thumb-vazia{display:flex;align-items:center;justify-content:center;font-size:18px;color:var(--texto-fraco);}
 .catalogo-lista-info{flex:1;min-width:0;}
 .catalogo-lista-nome{font-weight:600;color:var(--azul-900);font-size:13.5px;}
-.catalogo-lista-seta{color:var(--texto-fraco);font-size:16px;}
+.catalogo-lista-seta{color:var(--texto-fraco);font-size:16px;margin-left:auto;}
+
+/* Fase 4, parte 78 — pedido da Mayara: "as 3 opções (visível, pronta
+   entrega, sob encomenda) ficarem de marcar/desmarcar aqui fora [na
+   lista], não precisar entrar dentro do produto". Três botões-pílula,
+   cada um com sua própria cor, que marcam/desmarcam direto na lista —
+   sem precisar abrir o produto. "Ligado" = pílula preenchida na cor do
+   recurso; "desligado" = contorno neutro, só a cor aparece no hover (dá
+   pra ver que é clicável). ".desabilitado" é só pra "Pronta entrega" em
+   produto com tamanho/cor (grade), onde a disponibilidade não é um valor
+   único — ver _catalogoListaAlternarProntaEntrega em js/render-catalogo.js. */
+.catalogo-lista-chips{display:flex;gap:6px;flex-wrap:wrap;}
+.catalogo-chip-toggle{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:700;padding:4px 10px;border-radius:20px;text-transform:uppercase;letter-spacing:.3px;border:1.5px solid var(--borda);background:#fff;color:var(--texto-fraco);cursor:pointer;transition:.12s;white-space:nowrap;}
+.catalogo-chip-toggle:hover{filter:brightness(0.97);}
+.catalogo-chip-toggle.desabilitado{opacity:.55;cursor:default;pointer-events:none;}
+.catalogo-chip-visivel.ligado{background:var(--ok-bg);color:var(--ok);border-color:transparent;}
+.catalogo-chip-visivel:not(.ligado):hover{border-color:var(--ok);color:var(--ok);}
+.catalogo-chip-prontaentrega.ligado{background:var(--info-bg);color:var(--info);border-color:transparent;}
+.catalogo-chip-prontaentrega:not(.ligado):hover{border-color:var(--info);color:var(--info);}
+.catalogo-chip-encomenda.ligado{background:var(--acento-100);color:var(--acento-600);border-color:transparent;}
+.catalogo-chip-encomenda:not(.ligado):hover{border-color:var(--acento-600);color:var(--acento-600);}
+
+/* Área rolável da lista de produtos, com a legenda das 3 cores fixa no
+   topo (sticky) mesmo rolando a lista inteira — pedido da Mayara: "fique
+   a legenda lá em cima visível mesmo se eu rolar a página". */
+.catalogo-lista-scroll{max-height:66vh;overflow-y:auto;border-radius:10px;}
+.catalogo-lista-legenda{position:sticky;top:0;z-index:5;background:#fff;display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:8px 10px;margin-bottom:10px;border:1px solid var(--borda);border-radius:10px;box-shadow:var(--sombra-sm);}
+.catalogo-legenda-item{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--texto-suave);}
+.catalogo-legenda-dot{width:10px;height:10px;border-radius:50%;flex:none;}
+.catalogo-legenda-dot-visivel{background:var(--ok);}
+.catalogo-legenda-dot-prontaentrega{background:var(--info);}
+.catalogo-legenda-dot-encomenda{background:var(--acento-600);}
+.catalogo-legenda-dica{font-size:11px;font-weight:400;color:var(--texto-fraco);}
 
 /* ---------------- CONFIGURAÇÕES > CATÁLOGO ONLINE — logo e cores (Fase 4, parte 37) ---------------- */
 .catalogo-logo-preview{width:64px;height:64px;border-radius:10px;object-fit:contain;background:var(--acento-100);border:1px solid var(--borda);flex:none;}
