@@ -180,7 +180,14 @@ async function iniciarCatalogo(){
     cores: (p.cores || []).map(c=>({ id: c.id, nome: c.nome, hex: c.hex || '#CCCCCC', tamanhos: c.tamanhos || [] })),
     fotos: p.fotos || [],
     // Fase 4, parte 46 — ver sql/035. Controla só a faixa de "Destaques".
-    destaque: !!p.destaque
+    destaque: !!p.destaque,
+    // Pronta entrega + encomenda (Fase 4, parte 77, ver sql/040) —
+    // independente de disponivel/tamanhos/cores (acima): um produto pode
+    // estar disponível AGORA (estoque > 0) e, ao mesmo tempo, aceitar
+    // encomenda. Quando aceitaEncomenda=true, este produto NUNCA aparece
+    // "Esgotado" na vitrine — ver _catDisponibilidadeTag/adicionarAoCarrinho.
+    aceitaEncomenda: !!p.aceita_encomenda,
+    prazoEncomenda: p.prazo_encomenda || null
   }));
 
   document.title = `${CATALOGO.empresaNome} — Catálogo Online`;
@@ -510,17 +517,28 @@ function _catTamanhosHtml(p, prefixoId, tamanhosOverride){
   const tamanhosLista = tamanhosOverride || p.tamanhos || [];
   const selecionado = _catSelecaoTamanho[p.id];
   const temAlgumDisponivel = tamanhosLista.some(t=>t.disponivel);
+  // Pronta entrega + encomenda (Fase 4, parte 77, ver sql/040): um tamanho
+  // sem estoque deixa de ficar bloqueado quando o produto aceita
+  // encomenda — continua clicável, só com um visual diferente (não é mais
+  // "esgotado de verdade", é "esgotado agora, mas dá pra encomendar").
+  const aceitaEncomenda = !!p.aceitaEncomenda;
   return `
     <div class="cat-tamanhos" data-ficha="${p.id}">
-      ${tamanhosLista.map(t=>`
+      ${tamanhosLista.map(t=>{
+        const bloqueado = !t.disponivel && !aceitaEncomenda;
+        const viaEncomenda = !t.disponivel && aceitaEncomenda;
+        return `
         <button type="button"
-          class="cat-tamanho-chip ${t.disponivel?'':'esgotado'} ${_catTamanhoEq(selecionado,t.tamanho)?'selecionado':''}"
-          ${t.disponivel?'':'disabled'}
+          class="cat-tamanho-chip ${bloqueado?'esgotado':''} ${viaEncomenda?'encomenda':''} ${_catTamanhoEq(selecionado,t.tamanho)?'selecionado':''}"
+          ${bloqueado?'disabled':''}
+          title="${viaEncomenda?'Sob encomenda':''}"
           onclick="event.stopPropagation();_catSelecionarTamanho('${p.id}', '${escapeHtml(String(t.tamanho)).replace(/'/g,"\\'")}')"
           id="${prefixoId}-${p.id}-${String(t.tamanho).replace(/[^a-zA-Z0-9_-]/g,'_')}">${escapeHtml(t.tamanho)}</button>
-      `).join('')}
+      `;}).join('')}
     </div>
-    ${!temAlgumDisponivel ? '<p class="cat-esgotado-msg">Esgotado em todos os tamanhos</p>' : ''}
+    ${!temAlgumDisponivel ? (aceitaEncomenda
+      ? `<p class="cat-encomenda-msg">🕒 Sob encomenda${p.prazoEncomenda ? ` — ${escapeHtml(p.prazoEncomenda)}` : ''}</p>`
+      : '<p class="cat-esgotado-msg">Esgotado em todos os tamanhos</p>') : ''}
   `;
 }
 
@@ -533,15 +551,21 @@ function _catTamanhosHtml(p, prefixoId, tamanhosOverride){
  */
 function _catCoresHtml(p, prefixoId){
   const selecionada = _catSelecaoCor[p.id];
+  // Pronta entrega + encomenda (Fase 4, parte 77): uma cor sem nenhum
+  // tamanho disponível deixa de ficar bloqueada quando o produto aceita
+  // encomenda — mesmo princípio de _catTamanhosHtml, acima.
+  const aceitaEncomenda = !!p.aceitaEncomenda;
   return `
     <div class="cat-cores" data-ficha="${p.id}">
       ${(p.cores||[]).map(c=>{
         const disponivel = (c.tamanhos||[]).some(t=>t.disponivel);
+        const bloqueada = !disponivel && !aceitaEncomenda;
+        const viaEncomenda = !disponivel && aceitaEncomenda;
         return `<button type="button"
-          class="cat-cor-bolinha ${disponivel?'':'esgotado'} ${selecionada===c.id?'selecionada':''}"
+          class="cat-cor-bolinha ${bloqueada?'esgotado':''} ${viaEncomenda?'encomenda':''} ${selecionada===c.id?'selecionada':''}"
           style="background-color:${escapeHtml(c.hex||'#CCCCCC')}"
-          ${disponivel?'':'disabled'}
-          title="${escapeHtml(c.nome)}${disponivel?'':' (esgotado)'}"
+          ${bloqueada?'disabled':''}
+          title="${escapeHtml(c.nome)}${bloqueada?' (esgotado)':''}${viaEncomenda?' (sob encomenda)':''}"
           aria-label="${escapeHtml(c.nome)}"
           onclick="event.stopPropagation();_catSelecionarCor('${p.id}', '${c.id}')"
           id="${prefixoId}-${p.id}-${c.id}"></button>`;
@@ -561,10 +585,14 @@ function _catCoresEtamanhoHtml(p, prefixoTamanho, prefixoCor){
   const corSelecionadaId = _catSelecaoCor[p.id];
   const corSelecionada = corSelecionadaId ? (p.cores||[]).find(c=>c.id===corSelecionadaId) : null;
   const temAlgumDisponivel = (p.cores||[]).some(c=>(c.tamanhos||[]).some(t=>t.disponivel));
+  // Pronta entrega + encomenda (Fase 4, parte 77): nenhuma cor esgotada
+  // vira "Esgotado em todas as cores" quando o produto aceita encomenda.
   return `
     ${_catCoresHtml(p, prefixoCor)}
     ${corSelecionada ? _catTamanhosHtml(p, prefixoTamanho, corSelecionada.tamanhos) : '<p class="cat-esgotado-msg cat-escolha-cor-msg">Escolha a cor para ver os tamanhos</p>'}
-    ${!temAlgumDisponivel ? '<p class="cat-esgotado-msg">Esgotado em todas as cores</p>' : ''}
+    ${!temAlgumDisponivel ? (p.aceitaEncomenda
+      ? `<p class="cat-encomenda-msg">🕒 Sob encomenda${p.prazoEncomenda ? ` — ${escapeHtml(p.prazoEncomenda)}` : ''}</p>`
+      : '<p class="cat-esgotado-msg">Esgotado em todas as cores</p>') : ''}
   `;
 }
 
@@ -580,7 +608,25 @@ function _catSelecionarCor(fichaId, corId){
   if(_catDetalheAberto===fichaId) _catRenderDetalheConteudo(fichaId);
 }
 
+/**
+ * Pronta entrega + encomenda (Fase 4, parte 77, ver sql/040) — selo de
+ * disponibilidade de um produto SEM tamanho/cor (o caso principal pedido:
+ * doces/salgados, sem numeração). Só aparece alguma coisa quando o
+ * produto usa "aceita encomenda" — um produto que nunca ligou isso
+ * continua exatamente como sempre (nada quando disponível, "Esgotado"
+ * quando não), pra não mudar a vitrine de quem não usa este recurso.
+ */
+function _catDisponibilidadeSimplesHtml(p){
+  if(!p.aceitaEncomenda) return p.disponivel ? '' : `<p class="cat-esgotado-msg">Esgotado</p>`;
+  if(p.disponivel) return `<p class="cat-prontaentrega-msg">✅ Pronta entrega</p>`;
+  return `<p class="cat-encomenda-msg">🕒 Sob encomenda${p.prazoEncomenda ? ` — ${escapeHtml(p.prazoEncomenda)}` : ''}</p>`;
+}
+
 function _catBotaoAddHtml(p, idPrefixo){
+  // Pronta entrega + encomenda (Fase 4, parte 77, ver sql/040): quando o
+  // produto aceita encomenda, o rótulo "Esgotado" nunca aparece — vira
+  // "Encomendar" (e o botão nunca fica travado só por falta de estoque).
+  const rotuloSemEstoque = p.aceitaEncomenda ? 'Encomendar' : 'Esgotado';
   if(p.temCor){
     // Cores por produto (Fase 4, parte 76): só pode adicionar depois de
     // escolher COR e TAMANHO (ambos, nessa ordem — ver _catCoresEtamanhoHtml).
@@ -589,15 +635,16 @@ function _catBotaoAddHtml(p, idPrefixo){
     const tamanho = _catSelecaoTamanho[p.id];
     const temAlgumDisponivel = (p.cores||[]).some(c=>(c.tamanhos||[]).some(t=>t.disponivel));
     const podeAdicionar = !!cor && tamanho!=null;
-    return `<button type="button" class="cat-btn-add" id="${idPrefixo}-${p.id}" ${podeAdicionar?'':'disabled'} onclick="event.stopPropagation();adicionarAoCarrinho('${p.id}')">${temAlgumDisponivel ? 'Adicionar ao carrinho' : 'Esgotado'}</button>`;
+    return `<button type="button" class="cat-btn-add" id="${idPrefixo}-${p.id}" ${podeAdicionar?'':'disabled'} onclick="event.stopPropagation();adicionarAoCarrinho('${p.id}')">${temAlgumDisponivel ? 'Adicionar ao carrinho' : rotuloSemEstoque}</button>`;
   }
   if(p.temVariacao){
     const selecionado = _catSelecaoTamanho[p.id];
     const temAlgumDisponivel = (p.tamanhos||[]).some(t=>t.disponivel);
     const podeAdicionar = selecionado!=null;
-    return `<button type="button" class="cat-btn-add" id="${idPrefixo}-${p.id}" ${podeAdicionar?'':'disabled'} onclick="event.stopPropagation();adicionarAoCarrinho('${p.id}')">${temAlgumDisponivel ? 'Adicionar ao carrinho' : 'Esgotado'}</button>`;
+    return `<button type="button" class="cat-btn-add" id="${idPrefixo}-${p.id}" ${podeAdicionar?'':'disabled'} onclick="event.stopPropagation();adicionarAoCarrinho('${p.id}')">${temAlgumDisponivel ? 'Adicionar ao carrinho' : rotuloSemEstoque}</button>`;
   }
-  return `<button type="button" class="cat-btn-add" id="${idPrefixo}-${p.id}" ${p.disponivel?'':'disabled'} onclick="event.stopPropagation();adicionarAoCarrinho('${p.id}')">${p.disponivel ? 'Adicionar ao carrinho' : 'Esgotado'}</button>`;
+  const podeAdicionar = p.disponivel || p.aceitaEncomenda;
+  return `<button type="button" class="cat-btn-add" id="${idPrefixo}-${p.id}" ${podeAdicionar?'':'disabled'} onclick="event.stopPropagation();adicionarAoCarrinho('${p.id}')">${p.disponivel ? 'Adicionar ao carrinho' : rotuloSemEstoque}</button>`;
 }
 
 /** "variante" (Fase 4, parte 46): omitida/'grid' = card normal da grade
@@ -624,7 +671,7 @@ function _catCardHtml(p, variante){
   // botão "Adicionar ao carrinho" — quem quiser comprar clica no card e
   // escolhe o tamanho no modal de detalhes, que já tem os dois). O card da
   // grade principal continua exatamente como sempre (com tamanho e botão).
-  const disponibilidadeHtml = ehDestaque ? '' : (p.temCor ? _catCoresEtamanhoHtml(p, prefixoTamanho, prefixoCor) : (p.temVariacao ? _catTamanhosHtml(p, prefixoTamanho) : (p.disponivel ? '' : `<p class="cat-esgotado-msg">Esgotado</p>`)));
+  const disponibilidadeHtml = ehDestaque ? '' : (p.temCor ? _catCoresEtamanhoHtml(p, prefixoTamanho, prefixoCor) : (p.temVariacao ? _catTamanhosHtml(p, prefixoTamanho) : _catDisponibilidadeSimplesHtml(p)));
   const botaoHtml = ehDestaque ? '' : _catBotaoAddHtml(p, prefixoAdd);
 
   // O card inteiro abre o modal de detalhes (galeria de fotos + descrição
@@ -689,7 +736,7 @@ function _catRenderDetalheConteudo(fichaId){
       ${fotos.map((f,i)=>`<img src="${escapeHtml(f.url)}" alt="" class="cat-detalhe-miniatura ${i===_catFotoAtivaIndex?'ativa':''}" onclick="_catTrocarFotoDetalhe(${i})">`).join('')}
     </div>` : '';
 
-  const disponibilidadeHtml = p.temCor ? _catCoresEtamanhoHtml(p, 'cat-modal-tamanho', 'cat-modal-cor') : (p.temVariacao ? _catTamanhosHtml(p, 'cat-modal-tamanho') : (p.disponivel ? '' : `<p class="cat-esgotado-msg">Esgotado</p>`));
+  const disponibilidadeHtml = p.temCor ? _catCoresEtamanhoHtml(p, 'cat-modal-tamanho', 'cat-modal-cor') : (p.temVariacao ? _catTamanhosHtml(p, 'cat-modal-tamanho') : _catDisponibilidadeSimplesHtml(p));
   const botaoHtml = _catBotaoAddHtml(p, 'cat-modal-add');
 
   conteudo.innerHTML = `
@@ -712,6 +759,13 @@ function adicionarAoCarrinho(fichaId){
   let tamanho = null;
   let corId = null;
   let corNome = null;
+  // Pronta entrega + encomenda (Fase 4, parte 77, ver sql/040): true
+  // quando este pedido específico está sendo feito SEM ter estoque pronto
+  // agora (só porque o produto aceita encomenda) — vira uma "fotografia"
+  // no item do carrinho (mesmo princípio de corNome), pra loja saber
+  // exatamente quais itens do pedido precisam ser preparados antes de
+  // entregar (ver Carrinho.renderItens/montarMensagem).
+  let encomenda = false;
   // Cores por produto (Fase 4, parte 76, ver sql/039): exige escolher a
   // COR antes do tamanho — cada cor tem sua própria grade/estoque,
   // totalmente independente (mesmo princípio de exigir o tamanho num
@@ -725,14 +779,21 @@ function adicionarAoCarrinho(fichaId){
     tamanho = _catSelecaoTamanho[fichaId];
     if(tamanho==null){ catToast('Escolha o tamanho antes de adicionar.'); return; }
     const infoTamanho = (cor.tamanhos||[]).find(t=>_catTamanhoEq(t.tamanho,tamanho));
-    if(!infoTamanho || !infoTamanho.disponivel){ catToast('Esse tamanho está esgotado.'); return; }
+    if(!infoTamanho || !infoTamanho.disponivel){
+      if(!produto.aceitaEncomenda){ catToast('Esse tamanho está esgotado.'); return; }
+      encomenda = true;
+    }
   }else if(produto.temVariacao){
     tamanho = _catSelecaoTamanho[fichaId];
     if(tamanho==null){ catToast('Escolha o tamanho antes de adicionar.'); return; }
     const infoTamanho = (produto.tamanhos||[]).find(t=>_catTamanhoEq(t.tamanho,tamanho));
-    if(!infoTamanho || !infoTamanho.disponivel){ catToast('Esse tamanho está esgotado.'); return; }
+    if(!infoTamanho || !infoTamanho.disponivel){
+      if(!produto.aceitaEncomenda){ catToast('Esse tamanho está esgotado.'); return; }
+      encomenda = true;
+    }
   }else if(!produto.disponivel){
-    catToast('Este produto está esgotado.'); return;
+    if(!produto.aceitaEncomenda){ catToast('Este produto está esgotado.'); return; }
+    encomenda = true;
   }
 
   // Formato de sempre pra produto sem cor ("fichaId|tamanho", tamanho vazio
@@ -744,10 +805,10 @@ function adicionarAoCarrinho(fichaId){
   if(existente){
     existente.qtd += 1;
   }else{
-    carrinho.push({ chave, fichaId, nome: produto.nome, preco: produto.preco, tamanho, corId, corNome, qtd: 1, fotoUrl: _catFotoCapa(produto) });
+    carrinho.push({ chave, fichaId, nome: produto.nome, preco: produto.preco, tamanho, corId, corNome, qtd: 1, fotoUrl: _catFotoCapa(produto), encomenda, prazoEncomenda: encomenda ? produto.prazoEncomenda : null });
   }
 
-  catToast('Adicionado ao carrinho.');
+  catToast(encomenda ? 'Adicionado ao carrinho (sob encomenda).' : 'Adicionado ao carrinho.');
   Carrinho.atualizarBadge();
   if(document.getElementById('catCarrinhoOverlay').style.display !== 'none'){
     Carrinho.renderItens();
@@ -797,7 +858,7 @@ const Carrinho = {
         return `
         <div class="cat-carrinho-item" id="cat-carrinho-item-${escapeHtml(it.chave)}">
           <div class="cat-carrinho-item-info">
-            <div class="cat-carrinho-item-nome">${escapeHtml(it.nome)}${it.corNome?` <span class="cat-carrinho-item-tam">cor: ${escapeHtml(it.corNome)}</span>`:''}${it.tamanho!=null?` <span class="cat-carrinho-item-tam">tam. ${escapeHtml(it.tamanho)}</span>`:''}</div>
+            <div class="cat-carrinho-item-nome">${escapeHtml(it.nome)}${it.corNome?` <span class="cat-carrinho-item-tam">cor: ${escapeHtml(it.corNome)}</span>`:''}${it.tamanho!=null?` <span class="cat-carrinho-item-tam">tam. ${escapeHtml(it.tamanho)}</span>`:''}${it.encomenda?` <span class="cat-carrinho-item-encomenda">🕒 sob encomenda${it.prazoEncomenda?` — ${escapeHtml(it.prazoEncomenda)}`:''}</span>`:''}</div>
             <div class="cat-carrinho-item-preco">R$ ${fmtNum(it.preco*it.qtd,2)}</div>
           </div>
           <div class="cat-carrinho-item-qtd">
@@ -832,7 +893,13 @@ const Carrinho = {
     const linhas = carrinho.map(it=>{
       const cor = it.corNome ? ` (cor: ${it.corNome})` : '';
       const tam = it.tamanho!=null ? ` (tam. ${it.tamanho})` : '';
-      return `• ${it.qtd}x ${it.nome}${cor}${tam} — R$ ${fmtNum(it.preco*it.qtd,2)}`;
+      // Pronta entrega + encomenda (Fase 4, parte 77) — pedido da Mayara:
+      // "quando for para wpp ela já vá dizendo onde entregar" valia pra
+      // frete/retirada; aqui é o mesmo princípio aplicado a encomenda —
+      // a loja precisa saber, item por item, o que já está pronto e o
+      // que precisa ser preparado (e o prazo, se foi informado).
+      const encomendaTxt = it.encomenda ? ` [SOB ENCOMENDA${it.prazoEncomenda ? ` — ${it.prazoEncomenda}` : ''}]` : '';
+      return `• ${it.qtd}x ${it.nome}${cor}${tam}${encomendaTxt} — R$ ${fmtNum(it.preco*it.qtd,2)}`;
     });
     const subtotal = carrinho.reduce((s,it)=>s+it.preco*it.qtd, 0);
     // Fase 4, parte 75 — pedido da usuária: "quando for para wpp ela já vá
@@ -849,7 +916,11 @@ const Carrinho = {
       freteValor = _catFreteEscolhido.valor;
     }
     const total = subtotal + freteValor;
-    return `Olá! Vim pelo catálogo online${CATALOGO.empresaNome?` da ${CATALOGO.empresaNome}`:''} e gostaria de fazer este pedido:\n\n${linhas.join('\n')}${linhaEntrega}\n\nTotal: R$ ${fmtNum(total,2)}`;
+    // Fase 4, parte 77 — nota geral só aparece quando há pelo menos um
+    // item sob encomenda no carrinho (nunca aparece à toa).
+    const temEncomenda = carrinho.some(it=>it.encomenda);
+    const notaEncomenda = temEncomenda ? '\n\n⚠️ Itens marcados como SOB ENCOMENDA precisam de confirmação de prazo.' : '';
+    return `Olá! Vim pelo catálogo online${CATALOGO.empresaNome?` da ${CATALOGO.empresaNome}`:''} e gostaria de fazer este pedido:\n\n${linhas.join('\n')}${linhaEntrega}\n\nTotal: R$ ${fmtNum(total,2)}${notaEncomenda}`;
   },
   fazerPedido(){
     if(carrinho.length===0) return;

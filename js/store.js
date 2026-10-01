@@ -391,7 +391,15 @@ const Store = {
       // POR COR (cada linha tem corId preenchido, nunca misturada com uma
       // grade "sem cor") — ver Store.criarVariacoesTamanho/addCorProduto.
       temCor: !!f.tem_cor,
-      cores: (coresPorFicha[f.id] || []).slice().sort((a,b)=>a.ordem-b.ordem)
+      cores: (coresPorFicha[f.id] || []).slice().sort((a,b)=>a.ordem-b.ordem),
+      // Catálogo Online — pronta entrega + encomenda (Fase 4, parte 77, ver
+      // sql/040). aceitaEncomenda independe de temVariacao/temCor e do
+      // estoque atual: um produto pode estar disponível AGORA (com
+      // estoque) e, ao mesmo tempo, aceitar encomenda — quando o estoque
+      // zera, o produto nunca "esgota" de verdade, só passa a mostrar
+      // "Sob encomenda" em vez de "Esgotado" (ver js/catalogo-publico.js).
+      aceitaEncomenda: !!f.aceita_encomenda,
+      prazoEncomenda: f.prazo_encomenda || null
     }));
 
     estado.custosFixos = (custosRes.data || []).map(c=>({
@@ -1069,7 +1077,10 @@ const Store = {
       fotos: [],
       // Catálogo Online — cores por produto (Fase 4, parte 76, ver sql/039).
       temCor: !!dados.temCor,
-      cores: []
+      cores: [],
+      // Catálogo Online — pronta entrega + encomenda (Fase 4, parte 77, ver sql/040).
+      aceitaEncomenda: !!dados.aceitaEncomenda,
+      prazoEncomenda: dados.prazoEncomenda || null
     };
     this._state.fichas.push(ficha);
     _persistir(_sb().from('fichas_tecnicas').insert({
@@ -1085,7 +1096,8 @@ const Store = {
       custo_fixo_rateado: ficha.custoFixoRateado, posicionamento_pct: ficha.posicionamentoPct,
       preco_mercado_min: ficha.precoMercadoMin, preco_mercado_max: ficha.precoMercadoMax,
       tem_variacao: ficha.temVariacao, visivel_catalogo: ficha.visivelCatalogo, descricao_catalogo: ficha.descricaoCatalogo,
-      destaque_catalogo: ficha.destaqueCatalogo, tem_cor: ficha.temCor
+      destaque_catalogo: ficha.destaqueCatalogo, tem_cor: ficha.temCor,
+      aceita_encomenda: ficha.aceitaEncomenda, prazo_encomenda: ficha.prazoEncomenda
     }), `ficha técnica "${ficha.nome}"`);
     // Catálogo Online — a partir da Fase 4/parte 39, ligar "tem variação"
     // NÃO cria mais nenhuma linha sozinho: a grade (que tamanhos existem)
@@ -1154,6 +1166,11 @@ const Store = {
     // sozinha — a empresa cadastra as cores explicitamente, ver
     // Store.addCorProduto.
     if('temCor' in dados) patch.tem_cor = ficha.temCor;
+    // Pronta entrega + encomenda (Fase 4, parte 77, ver sql/040) —
+    // independente de temVariacao/temCor/estoque: ver comentário em
+    // _carregarDoSupabase sobre o significado de aceitaEncomenda.
+    if('aceitaEncomenda' in dados) patch.aceita_encomenda = ficha.aceitaEncomenda;
+    if('prazoEncomenda' in dados) patch.prazo_encomenda = ficha.prazoEncomenda;
     if(Object.keys(patch).length){
       _persistir(_sb().from('fichas_tecnicas').update(patch).eq('id', id), `ficha técnica "${ficha.nome}"`);
     }

@@ -22,6 +22,9 @@
   --cat-alerta:#B9770E;
   --cat-alerta-bg:#FDF3E3;
   --cat-ok:#1E9E4F;
+  --cat-ok-bg:#E7F7ED;
+  --cat-info:#1A6FA8;
+  --cat-info-bg:#E8F3FA;
   --cat-sombra:0 6px 20px rgba(33,31,51,0.12);
   --cat-raio:14px;
 }
@@ -164,8 +167,16 @@ button{font-family:inherit;cursor:pointer;}
 .cat-tamanho-chip{min-width:34px;height:34px;padding:0 6px;border-radius:8px;border:1.5px solid var(--cat-borda);background:var(--cat-bg);font-size:12.5px;font-weight:700;color:var(--cat-texto);}
 .cat-tamanho-chip.selecionado{border-color:var(--cat-acento-600);background:var(--cat-acento-100);color:var(--cat-azul-900);}
 .cat-tamanho-chip.esgotado{color:var(--cat-texto-fraco);background:#F4F4F6;border-color:#EEEEF2;text-decoration:line-through;cursor:not-allowed;}
+/* Pronta entrega + encomenda (Fase 4, parte 77, ver sql/040) — um tamanho/
+   cor sem estoque mas que ainda pode ser encomendado NUNCA tem risco
+   (texto cortado, cursor bloqueado) como um esgotado de verdade — só um
+   contorno tracejado, pra diferenciar de um chip disponível sem chamar
+   tanta atenção quanto o "esgotado" de verdade. */
+.cat-tamanho-chip.encomenda{color:var(--cat-info);background:var(--cat-info-bg);border-style:dashed;border-color:var(--cat-info);}
 .cat-esgotado-msg{font-size:12px;font-weight:700;color:var(--cat-alerta);background:var(--cat-alerta-bg);border-radius:8px;padding:5px 8px;margin:2px 0 0;}
 .cat-esgotado-msg.cat-escolha-cor-msg{color:var(--cat-texto-fraco);background:var(--cat-bg);font-weight:600;}
+.cat-prontaentrega-msg{font-size:12px;font-weight:700;color:var(--cat-ok);background:var(--cat-ok-bg);border-radius:8px;padding:5px 8px;margin:2px 0 0;display:inline-block;}
+.cat-encomenda-msg{font-size:12px;font-weight:700;color:var(--cat-info);background:var(--cat-info-bg);border-radius:8px;padding:5px 8px;margin:2px 0 0;}
 
 /* Cores por produto (Fase 4, parte 76, ver sql/039) — "bolinhas" com a cor
    cadastrada pela empresa (fichas_tecnicas_cores.hex), pedido da usuária:
@@ -174,6 +185,10 @@ button{font-family:inherit;cursor:pointer;}
 .cat-cor-bolinha{width:26px;height:26px;border-radius:50%;border:2px solid var(--cat-borda);padding:0;box-shadow:0 0 0 1px rgba(0,0,0,.04) inset;}
 .cat-cor-bolinha.selecionada{border-color:var(--cat-azul-900);box-shadow:0 0 0 2px var(--cat-acento-100);}
 .cat-cor-bolinha.esgotado{opacity:.35;cursor:not-allowed;background-image:linear-gradient(135deg,transparent 46%,#8b8b8b 46%,#8b8b8b 54%,transparent 54%);}
+/* Pronta entrega + encomenda (Fase 4, parte 77) — mesmo princípio do chip
+   de tamanho acima: uma cor sem estoque mas encomendável fica com um
+   anel tracejado, nunca com a mesma aparência "zerada" do esgotado. */
+.cat-cor-bolinha.encomenda{box-shadow:0 0 0 2px var(--cat-info-bg),0 0 0 3px var(--cat-info);}
 .cat-cor-nome-selecionada{font-size:12px;font-weight:600;color:var(--cat-texto-fraco);margin-top:-2px;}
 
 .cat-btn-add{margin-top:auto;padding-top:9px;border:none;background:var(--cat-azul-900);color:#fff;border-radius:9px;padding:10px 12px;font-size:13.5px;font-weight:700;transition:.15s;}
@@ -191,6 +206,9 @@ button{font-family:inherit;cursor:pointer;}
 .cat-carrinho-item-info{flex:1;min-width:0;}
 .cat-carrinho-item-nome{font-size:13.5px;font-weight:600;color:var(--cat-azul-900);}
 .cat-carrinho-item-tam{font-weight:400;color:var(--cat-texto-fraco);}
+/* Fase 4, parte 77 — tag "sob encomenda" ao lado do nome do item no
+   carrinho, mesmo espírito visual do cat-encomenda-msg na vitrine. */
+.cat-carrinho-item-encomenda{font-weight:600;color:var(--cat-info);background:var(--cat-info-bg);border-radius:6px;padding:1px 6px;font-size:11px;white-space:nowrap;}
 .cat-carrinho-item-preco{font-size:12.5px;color:var(--cat-texto-suave);margin-top:2px;}
 .cat-carrinho-item-qtd{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;}
 .cat-carrinho-item-qtd button{width:24px;height:24px;border-radius:6px;border:1px solid var(--cat-borda);background:var(--cat-bg);}

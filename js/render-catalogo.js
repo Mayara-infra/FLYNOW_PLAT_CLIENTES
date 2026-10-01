@@ -450,6 +450,18 @@ function renderCatalogoProduto(root, id){
           <input type="checkbox" id="fi_destaqueCatalogo_${ficha.id}" style="margin:0;" ${ficha.destaqueCatalogo?'checked':''} onchange="Store.updateFicha('${ficha.id}',{destaqueCatalogo:this.checked});App.rerender();showToast('Salvo.');">
           <span>${ficha.destaqueCatalogo?'⭐ Em destaque':'☆ Mostrar em destaque'}</span>
         </label>
+        <!-- Fase 4, parte 77 — pedido da Mayara, pra uma cliente que vende
+             doces/salgados (sem numeração): "ela vai disponibilizar os
+             itens que estão disponível para pronta entrega e outros para
+             encomenda". Independente de estoque/temVariacao/temCor: um
+             produto pode estar disponível AGORA (com estoque) E, ao
+             mesmo tempo, aceitar encomenda — quando o estoque zera, o
+             produto nunca fica "Esgotado" na vitrine, só passa a mostrar
+             "Sob encomenda" (ver js/catalogo-publico.js). -->
+        <label class="catalogo-toggle-visivel">
+          <input type="checkbox" id="fi_aceitaEncomenda_${ficha.id}" style="margin:0;" ${ficha.aceitaEncomenda?'checked':''} onchange="_catalogoAlternarAceitaEncomenda('${ficha.id}', this.checked)">
+          <span>${ficha.aceitaEncomenda?'📦 Aceita encomenda':'Só pronta entrega'}</span>
+        </label>
         <!-- Fase 4, parte 76 — pedido da Mayara: "cadastrar um único
              produto e cadastrar as cores deles". Ligar isto substitui a
              grade de tamanhos "sem cor" (abaixo) por uma grade própria
@@ -465,6 +477,14 @@ function renderCatalogoProduto(root, id){
       <div class="catalogo-box-body">
 
         <p class="small-muted" style="margin:-6px 0 14px;">${escapeHtml(ficha.categoria||'')} — preço, estoque simples e insumos continuam em <a onclick="App.navigate('fichas','${ficha.id}')" style="cursor:pointer;color:var(--acento-600);font-weight:600;">Fichas Técnicas</a>. Aqui é só o catálogo (o que aparece na vitrine pública).</p>
+
+        ${ficha.aceitaEncomenda ? `
+        <div class="field" style="max-width:420px;">
+          <label>Prazo de encomenda <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+          <input type="text" id="fi_prazoEncomenda_${ficha.id}" value="${escapeHtml(ficha.prazoEncomenda||'')}" maxlength="140" placeholder="Ex: com 2 dias de antecedência" onchange="Store.updateFicha('${ficha.id}',{prazoEncomenda:this.value.trim()||null});showToast('Salvo.');">
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Mostrado na vitrine junto com "Sob encomenda" e incluído na mensagem do pedido pelo WhatsApp quando o cliente pede sem ter estoque pronto. Deixe em branco se não quiser informar um prazo.</span></span>
+        </div>
+        ` : ''}
 
         ${ficha.temCor ? _catalogoCoresHtml(ficha) : ''}
 
@@ -618,6 +638,14 @@ function _catalogoCoresHtml(ficha){
       <p class="small-muted" style="margin-top:12px;">Já tem produtos cadastrados em separado por cor (ex: "SAPATO 01 BRANCO" + "SAPATO 01 PRETO")? Use a <a onclick="App.navigate('catalogoMesclarCores','${ficha.id}');return false;" style="cursor:pointer;color:var(--acento-600);font-weight:600;">ferramenta de juntar automaticamente</a> em vez de recriar tudo daqui.</p>
     </div>
   `;
+}
+
+/** Liga/desliga "aceita encomenda" (Fase 4, parte 77) — nunca apaga o prazo já digitado ao desligar, só deixa de valer até religar (mesmo espírito de temCor/temVariacao, acima). */
+function _catalogoAlternarAceitaEncomenda(fichaId, ligado){
+  Store.updateFicha(fichaId, { aceitaEncomenda: ligado });
+  App.rerender();
+  App.navigate('catalogo', fichaId);
+  showToast('Salvo.');
 }
 
 /** Liga/desliga "tem cor" — mesmo espírito do "Tem variação?" de Fichas Técnicas: nunca apaga nada ao desligar, só esconde a seção até religar. Ligar também liga "tem variação" (uma cor sempre tem sua própria grade de tamanhos). */
