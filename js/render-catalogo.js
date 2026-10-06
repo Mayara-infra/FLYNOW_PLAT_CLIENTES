@@ -45,7 +45,12 @@ const CATALOGO_PRESET_TAMANHOS = {
  * cá, retrátil e recolhido por padrão, antes da lista de produtos. */
 function renderCatalogo(root){
   const state = Store.get();
-  const fichas = state.fichas.slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+  // "Arquivar produto" (Fase 4, parte 83) — produto arquivado nunca
+  // aparece aqui (nem como opção de catálogo): já foi descontinuado de
+  // propósito, inclusive desligando visivelCatalogo automaticamente ao
+  // arquivar (ver Store.arquivarFicha). Gerenciar/desarquivar um produto
+  // arquivado é feito em Produtos (Fichas Técnicas), não aqui.
+  const fichas = state.fichas.filter(f=>!f.arquivado).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
   const visiveis = fichas.filter(f=>f.visivelCatalogo).length;
 
   root.innerHTML = `
@@ -901,7 +906,10 @@ let _mesclarCoresLinhas = null;
 
 function renderCatalogoMesclarCores(root, principalIdPreSelecionado){
   const state = Store.get();
-  const fichas = state.fichas.slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+  // Produto arquivado (Fase 4, parte 83) não entra como opção aqui — já
+  // foi descontinuado de propósito, não faz sentido virar nem produto
+  // principal nem cor nova de outro.
+  const fichas = state.fichas.filter(f=>!f.arquivado).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
 
   // Reinicia a lista de linhas só na primeira vez que a tela abre (não a
   // cada re-render, senão perderia o que a usuária já preencheu).

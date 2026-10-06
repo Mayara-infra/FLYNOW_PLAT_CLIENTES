@@ -406,7 +406,9 @@ const Store = {
       // zera, o produto nunca "esgota" de verdade, só passa a mostrar
       // "Sob encomenda" em vez de "Esgotado" (ver js/catalogo-publico.js).
       aceitaEncomenda: !!f.aceita_encomenda,
-      prazoEncomenda: f.prazo_encomenda || null
+      prazoEncomenda: f.prazo_encomenda || null,
+      // "Arquivar produto" (Fase 4, parte 83, ver sql/042).
+      arquivado: !!f.arquivado
     }));
 
     estado.custosFixos = (custosRes.data || []).map(c=>({
@@ -1090,7 +1092,10 @@ const Store = {
       cores: [],
       // Catálogo Online — pronta entrega + encomenda (Fase 4, parte 77, ver sql/040).
       aceitaEncomenda: !!dados.aceitaEncomenda,
-      prazoEncomenda: dados.prazoEncomenda || null
+      prazoEncomenda: dados.prazoEncomenda || null,
+      // "Arquivar produto" (Fase 4, parte 83, ver sql/042) — todo produto
+      // nasce não-arquivado; nunca criado já arquivado.
+      arquivado: false
     };
     this._state.fichas.push(ficha);
     _persistir(_sb().from('fichas_tecnicas').insert({
@@ -1107,7 +1112,8 @@ const Store = {
       preco_mercado_min: ficha.precoMercadoMin, preco_mercado_max: ficha.precoMercadoMax,
       tem_variacao: ficha.temVariacao, visivel_catalogo: ficha.visivelCatalogo, descricao_catalogo: ficha.descricaoCatalogo,
       destaque_catalogo: ficha.destaqueCatalogo, tem_cor: ficha.temCor,
-      aceita_encomenda: ficha.aceitaEncomenda, prazo_encomenda: ficha.prazoEncomenda
+      aceita_encomenda: ficha.aceitaEncomenda, prazo_encomenda: ficha.prazoEncomenda,
+      arquivado: ficha.arquivado
     }), `ficha técnica "${ficha.nome}"`);
     // Catálogo Online — a partir da Fase 4/parte 39, ligar "tem variação"
     // NÃO cria mais nenhuma linha sozinho: a grade (que tamanhos existem)
@@ -1181,6 +1187,8 @@ const Store = {
     // _carregarDoSupabase sobre o significado de aceitaEncomenda.
     if('aceitaEncomenda' in dados) patch.aceita_encomenda = ficha.aceitaEncomenda;
     if('prazoEncomenda' in dados) patch.prazo_encomenda = ficha.prazoEncomenda;
+    // "Arquivar produto" (Fase 4, parte 83, ver sql/042).
+    if('arquivado' in dados) patch.arquivado = ficha.arquivado;
     if(Object.keys(patch).length){
       _persistir(_sb().from('fichas_tecnicas').update(patch).eq('id', id), `ficha técnica "${ficha.nome}"`);
     }
@@ -1661,6 +1669,36 @@ const Store = {
     this._state.fichas = this._state.fichas.filter(f=>f.id!==id);
     _persistir(_sb().from('fichas_tecnicas').delete().eq('id', id), `remoção da ficha "${ficha ? ficha.nome : ''}"`);
     return {ok:true};
+  },
+
+  /**
+   * "Arquivar produto" (Fase 4, parte 83) — pedido da Mayara: um produto já
+   * vendido não pode ser excluído (removeFicha, acima, bloqueia de
+   * propósito — perderia o histórico), mas isso deixava produtos
+   * descontinuados acumulando pra sempre nas listas de Produtos e
+   * Catálogo. Arquivar tira o produto das listas ATIVAS sem apagar nada:
+   * a ficha continua existindo inteira (histórico de vendas, relatórios,
+   * Dashboard, Análise — tudo intacto), só passa a ficar de fora das
+   * telas do dia a dia (ver renderListaFichas/renderListaFichasArquivadas
+   * em js/render-fichas.js e o filtro em js/render-catalogo.js). Também
+   * desliga visivelCatalogo — um produto arquivado nunca deveria continuar
+   * na vitrine pública.
+   */
+  arquivarFicha(id){
+    const ficha = this.getFicha(id);
+    if(!ficha) return {erro:'Produto não encontrado.'};
+    this.updateFicha(id, { arquivado:true, visivelCatalogo:false });
+    return {ok:true, ficha};
+  },
+  /** Desfaz o arquivamento — o produto volta a aparecer nas listas ativas de
+   * Produtos e Catálogo. Não liga visivelCatalogo de volta sozinho: a
+   * empresa decide se quer mostrar esse produto na vitrine de novo, igual
+   * qualquer outro produto (editando em Cadastros → Catálogo). */
+  desarquivarFicha(id){
+    const ficha = this.getFicha(id);
+    if(!ficha) return {erro:'Produto não encontrado.'};
+    this.updateFicha(id, { arquivado:false });
+    return {ok:true, ficha};
   },
 
   addItemFicha(fichaId, item){

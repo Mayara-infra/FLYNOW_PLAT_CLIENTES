@@ -36,8 +36,10 @@ function renderFichas(root){
       <input type="text" id="fi_busca" placeholder="🔎 Buscar produto pelo nome..." value="${escapeHtml(window._buscaProdutos)}" oninput="mudarBuscaProdutos(this.value)">
     </div>
     <div class="card" id="cardListaFichas"></div>
+    <div class="card" id="cardFichasArquivadas" style="margin-top:14px;"></div>
   `;
   renderListaFichas();
+  renderListaFichasArquivadas();
 }
 
 function mudarFiltroTipoProduto(){
@@ -63,16 +65,22 @@ function renderListaFichas(){
   const filtro = window._filtroTipoProduto || 'todos';
   const _semAcento = (t) => (t||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
   const busca = _semAcento(window._buscaProdutos);
+  // "Arquivar produto" (Fase 4, parte 83) — produto arquivado nunca entra
+  // nesta lista ativa; tem uma seção própria, separada e recolhida por
+  // padrão, logo abaixo (ver renderListaFichasArquivadas).
+  const fichasAtivas = state.fichas.filter(f=>!f.arquivado);
   // Ordem alfabética pelo nome (ordenação sensível a acento/maiúscula do
   // português) + filtro por tipo + filtro pelo texto de busca.
-  const fichasFiltradas = (filtro==='todos' ? state.fichas : state.fichas.filter(f=>f.tipoProduto===filtro))
+  const fichasFiltradas = (filtro==='todos' ? fichasAtivas : fichasAtivas.filter(f=>f.tipoProduto===filtro))
     .filter(f => !busca || _semAcento(f.nome).includes(busca))
     .sort((a,b)=>a.nome.localeCompare(b.nome, 'pt-BR', {sensitivity:'base'}));
   const insumosPorId = Object.fromEntries(state.insumos.map(i=>[i.id,i]));
-  const baixoEstoque = Calc.produtosComEstoqueBaixo(state.fichas);
+  // Produto arquivado não dispara mais alerta nenhum aqui (estoque baixo,
+  // vencimento) — ele foi descontinuado de propósito.
+  const baixoEstoque = Calc.produtosComEstoqueBaixo(fichasAtivas);
   // Ajuste 19, ponto 3 — "alerta quando tiver com 15 dias próximo do
   // vencimento" (mesmo princípio já usado acima para estoque baixo).
-  const vencimentoProximo = Calc.produtosComVencimentoProximo(state.fichas);
+  const vencimentoProximo = Calc.produtosComVencimentoProximo(fichasAtivas);
   const selecionados = window._fichasSelecionadas;
   const badgeTipoProduto = (tipo)=> tipo==='revenda'
     ? '<span class="badge badge-neutro" title="Comprado pronto, sem receita">Revenda</span>'
@@ -84,6 +92,7 @@ function renderListaFichas(){
       <span id="fi_contagemSelecao" class="small-muted">${selecionados.size} selecionado(s)</span>
       <div class="actions">
         <button class="btn btn-secondary btn-sm" onclick="_fi_limparSelecao()">Cancelar seleção</button>
+        <button class="btn btn-secondary btn-sm" onclick="arquivarFichasSelecionadas()">📦 Arquivar selecionados</button>
         <button class="btn btn-ghost btn-sm" onclick="excluirFichasSelecionadas()">🗑️ Excluir selecionados</button>
       </div>
     </div>
@@ -124,7 +133,7 @@ function renderListaFichas(){
             <td data-label="Estoque máximo" class="num" style="background:var(--ok-bg);">${f.estoqueMaximo!=null ? fmtNum(f.estoqueMaximo, f.estoqueMaximo%1?2:0) : '<span class="small-muted">—</span>'}</td>
             <td data-label="Vencimento">${f.dataVencimento ? `${fmtData(f.dataVencimento+'T00:00:00')} ${vencPerto?`<span class="badge ${diasVenc<0?'badge-erro':'badge-alerta'}" title="Alerta de vencimento">${diasVenc<0?'vencido':'perto'}</span>`:''}` : '<span class="small-muted">—</span>'}</td>
             <td data-label="" style="text-align:right;" onclick="event.stopPropagation();"><button class="btn btn-secondary btn-sm" onclick="App.navigate('fichas','${f.id}')">Abrir</button></td>
-            <td data-label="" style="text-align:right;" onclick="event.stopPropagation();"><button class="btn-icon" title="Excluir" onclick="excluirFicha('${f.id}')">🗑️</button></td>
+            <td data-label="" style="text-align:right;white-space:nowrap;" onclick="event.stopPropagation();"><button class="btn-icon" title="Arquivar" onclick="arquivarFicha('${f.id}')">📦</button><button class="btn-icon" title="Excluir" onclick="excluirFicha('${f.id}')">🗑️</button></td>
           </tr>
         `;}).join('')}
       </tbody>
@@ -195,6 +204,126 @@ function excluirFichasSelecionadas(){
   }
   showToast(msg || 'Nenhum produto foi excluído.', bloqueados.length>0 ? 'erro' : undefined);
   App.rerender();
+}
+
+/* =====================================================================
+   "ARQUIVAR PRODUTO" (Fase 4, parte 83)
+   ---------------------------------------------------------------------
+   Pedido da Mayara, depois de esbarrar no bloqueio de exclusão de um
+   produto já vendido: "quero um item de arquivar produto, pois assim
+   não fica vários itens nos produtos e catálogo. quero que fique
+   separado com uma setinha para mostar ou não dentro da aba produtos."
+
+   Arquivar NUNCA apaga nada — só tira o produto das listas ativas de
+   Produtos (esta tela) e Catálogo (js/render-catalogo.js), e desliga
+   "visível no catálogo" (some da vitrine pública também). O histórico de
+   vendas/estoque continua 100% intacto em Relatórios/Análise/Dashboard.
+   Um produto arquivado fica numa seção própria aqui embaixo, recolhida
+   por padrão (mesma "setinha" retrátil já usada em Cadastros → Catálogo),
+   de onde dá pra desarquivar a qualquer momento.
+
+   Dica relacionada: se o motivo de arquivar é juntar vários produtos que
+   são, na real, cores diferentes do mesmo item (ex: "Tênis Branco" +
+   "Tênis Preto"), a ferramenta "Mesclar cores" (Cadastros → Catálogo →
+   dentro de um produto) já faz isso automaticamente — transforma os
+   produtos antigos em cores do produto novo, preserva todo o histórico
+   de vendas repontando ele pro produto novo, e remove os antigos sozinha
+   (nem precisa arquivar). Arquivar é para quando não há produto
+   substituto nenhum — só descontinuar mesmo.
+   ===================================================================== */
+function arquivarFicha(id){
+  const ficha = Store.getFicha(id);
+  if(!ficha) return;
+  if(!confirmar(`Arquivar "${ficha.nome}"? Ele some das listas de Produtos e Catálogo (inclusive da vitrine pública, se estiver visível), mas todo o histórico de vendas continua intacto nos relatórios. Dá para desarquivar a qualquer momento.`)) return;
+  const r = Store.arquivarFicha(id);
+  if(r && r.erro){ showToast(r.erro, 'erro'); return; }
+  showToast('Produto arquivado.');
+  App.rerender();
+}
+
+function desarquivarFicha(id){
+  const ficha = Store.getFicha(id);
+  if(!ficha) return;
+  const r = Store.desarquivarFicha(id);
+  if(r && r.erro){ showToast(r.erro, 'erro'); return; }
+  showToast('Produto desarquivado — já aparece de novo nas listas.');
+  App.rerender();
+}
+
+/** Arquiva de uma vez todos os produtos marcados — mesmo padrão de
+ * excluirFichasSelecionadas, mas sem bloqueio nenhum (arquivar nunca
+ * esbarra em "já foi vendido", já que não apaga nada). */
+function arquivarFichasSelecionadas(){
+  const ids = Array.from(window._fichasSelecionadas);
+  if(ids.length===0) return;
+  const nomes = ids.map(id=>{ const f=Store.getFicha(id); return f?f.nome:id; });
+  const resumoNomes = nomes.slice(0,5).join(', ') + (nomes.length>5?` e mais ${nomes.length-5}`:'');
+  if(!confirmar(`Arquivar ${ids.length} produto(s) selecionado(s)? ${resumoNomes}. Eles somem das listas de Produtos e Catálogo, mas o histórico de vendas continua intacto — dá para desarquivar a qualquer momento.`)) return;
+  ids.forEach(id=>Store.arquivarFicha(id));
+  window._fichasSelecionadas.clear();
+  showToast(`${ids.length} produto(s) arquivado(s).`);
+  App.rerender();
+}
+
+/** Setinha retrátil da seção "Produtos arquivados" — mesmo padrão já usado
+ * em Cadastros → Catálogo (localStorage, recolhido por padrão). Chama só
+ * renderListaFichasArquivadas() (não App.rerender()), pra não perder o
+ * texto de busca/filtro digitado na lista ativa acima. */
+function _fichasArquivadasColapsada(){
+  try{ return localStorage.getItem('flynow_fichas_arquivadas_colapsada') !== '0'; }
+  catch(e){ return true; }
+}
+function toggleFichasArquivadasColapsada(){
+  const novoColapsada = !_fichasArquivadasColapsada();
+  try{ localStorage.setItem('flynow_fichas_arquivadas_colapsada', novoColapsada ? '1' : '0'); }
+  catch(e){ /* ignora */ }
+  renderListaFichasArquivadas();
+}
+
+/** Seção separada (card próprio), só com os produtos arquivados — não
+ * participa dos filtros de tipo/busca da lista ativa (lista menor, de
+ * consulta eventual). Fica escondida por completo (nem o card aparece)
+ * quando não há nenhum produto arquivado. */
+function renderListaFichasArquivadas(){
+  const state = Store.get();
+  const card = document.getElementById('cardFichasArquivadas');
+  if(!card) return;
+  const arquivadas = state.fichas.filter(f=>f.arquivado).sort((a,b)=>a.nome.localeCompare(b.nome, 'pt-BR', {sensitivity:'base'}));
+  if(arquivadas.length===0){
+    card.innerHTML = '';
+    card.style.display = 'none';
+    return;
+  }
+  card.style.display = '';
+  const colapsada = _fichasArquivadasColapsada();
+  card.innerHTML = `
+    <div class="card-header card-header-colapsavel" onclick="toggleFichasArquivadasColapsada()">
+      <div>
+        <h2>Produtos arquivados <span class="badge badge-neutro">${arquivadas.length}</span> <span class="card-header-chevron">${colapsada ? '▸' : '▾'}</span></h2>
+        <p>Produtos descontinuados — somem das listas de Produtos e Catálogo (e da vitrine pública), mas o histórico de vendas continua intacto nos relatórios. Desarquive a qualquer momento.</p>
+      </div>
+    </div>
+    ${colapsada ? '' : `
+    <div style="overflow-x:auto;">
+    <table class="data-table">
+      <thead><tr><th>Produto</th><th>Tipo</th><th>Categoria</th><th></th></tr></thead>
+      <tbody>
+        ${arquivadas.map(f=>`
+          <tr>
+            <td data-label="Produto"><b>${escapeHtml(f.nome)}</b></td>
+            <td data-label="Tipo">${f.tipoProduto==='revenda' ? '<span class="badge badge-neutro">Revenda</span>' : '<span class="badge badge-neutro">Fabricado</span>'}</td>
+            <td data-label="Categoria"><span class="badge" style="background:${corCategoria(f.categoria).bg};color:${corCategoria(f.categoria).tx};">${escapeHtml(f.categoria)}</span></td>
+            <td data-label="" style="text-align:right;white-space:nowrap;">
+              <button class="btn btn-secondary btn-sm" onclick="desarquivarFicha('${f.id}')">📤 Desarquivar</button>
+              <button class="btn-icon" title="Excluir" onclick="excluirFicha('${f.id}')">🗑️</button>
+            </td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+    </div>
+    `}
+  `;
 }
 
 /**
@@ -420,7 +549,7 @@ function renderFichaDetalhe(root, id){
     <div class="card">
       <div class="card-header">
         <div>
-          <h2 style="display:flex;align-items:center;gap:8px;">${escapeHtml(ficha.nome)} <button class="btn-icon" title="Editar dados do produto" onclick="abrirEditarFicha('${ficha.id}')">✏️</button> ${ficha.tipoProduto==='revenda' ? '<span class="badge badge-neutro">Revenda</span>' : '<span class="badge badge-neutro">Fabricado</span>'}</h2>
+          <h2 style="display:flex;align-items:center;gap:8px;">${escapeHtml(ficha.nome)} <button class="btn-icon" title="Editar dados do produto" onclick="abrirEditarFicha('${ficha.id}')">✏️</button> ${ficha.tipoProduto==='revenda' ? '<span class="badge badge-neutro">Revenda</span>' : '<span class="badge badge-neutro">Fabricado</span>'} ${ficha.arquivado ? '<span class="badge badge-alerta" title="Este produto está arquivado — some das listas ativas e da vitrine pública, mas o histórico continua intacto.">Arquivado</span>' : ''}</h2>
           <p>${escapeHtml(ficha.categoria)} · unidade de venda: ${escapeHtml(ficha.unidadeVenda)}${ficha.codigo?` · código: ${escapeHtml(ficha.codigo)}`:''}${ficha.fornecedor?` · fornecedor: ${escapeHtml(ficha.fornecedor)}`:''}</p>
         </div>
         <div class="actions">
@@ -542,6 +671,9 @@ function renderFichaDetalhe(root, id){
       <hr class="divider">
       <div class="actions" style="flex-wrap:wrap;">
         <button class="btn btn-secondary btn-sm" onclick="abrirTransformarEmPreparado('${ficha.id}')">🔁 Transformar em insumo preparado</button>
+        ${ficha.arquivado
+          ? `<button class="btn btn-secondary btn-sm" onclick="desarquivarFicha('${ficha.id}')">📤 Desarquivar produto</button>`
+          : `<button class="btn btn-secondary btn-sm" onclick="arquivarFicha('${ficha.id}')">📦 Arquivar produto</button>`}
         <button class="btn btn-ghost" onclick="excluirFicha('${ficha.id}')">Excluir esta ficha técnica</button>
       </div>
     </div>

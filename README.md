@@ -2234,3 +2234,65 @@ O aviso em si já existia desde a Fase 4/parte 42 — ele aparece de propósito 
 ### 81. O que rodar
 
 Nenhum SQL novo. Suba os arquivos alterados: `index.html` (versão `?v=80`), `js/store.js` e `js/render-planejado.js`.
+
+## 82. Logo própria também maior e redonda na barra lateral do sistema
+
+Pedido da Mayara, com print da barra lateral mostrando a logo da VK Shoes pequena e quadrada: *"essa parte da foto ainda não deu certo"* — a entrega #80 tinha deixado a logo redonda/maior só na vitrine pública (o fundo rosa do catálogo); a logo própria da barra lateral do SISTEMA (entrega #77, upload separado em Configurações Gerais → Dados da empresa) continuava com a moldura pequena e quadrada de antes.
+
+**Feito.** Quando a empresa tem uma logo própria cadastrada (a mesma logo que aparece no lugar de "FLYNOW GESTÃO" na barra lateral), a moldura dela agora fica maior e redonda, igual já tinha ficado na vitrine. **Sem** logo própria cadastrada — ou seja, enquanto a barra lateral mostra o logotipo padrão da FLYNOW (que é um logotipo largo/retangular, não um ícone) — a moldura continua retangular, do jeito de sempre: forçar ela num círculo cortaria o logotipo da FLYNOW de um jeito feio. A troca é automática, conforme a empresa tem ou não uma logo própria cadastrada.
+
+**Por baixo do capô.**
+- **`index.html`:** a `div.logo-chip` da barra lateral ganhou `id="sidebarLogoChip"` (pra poder ser controlada por classe via JS); removida a altura fixa (`style="height:22px"`) que vinha direto na tag `<img>`, agora só controlada pelo CSS.
+- **`css/styles.css`:** nova classe `.logo-chip-personalizada` — `width:40px;height:40px;border-radius:50%;overflow:hidden` no chip, `object-fit:cover` na imagem — só aplicada quando há logo própria.
+- **`js/app.js`:** `App.atualizarMarcaSidebar()` passou a ligar/desligar `.logo-chip-personalizada` em `#sidebarLogoChip`, conforme `meta.logoSistemaUrl` existe ou não (mesma função que já trocava a logo/título/subtítulo, chamada automaticamente dentro de `App.render()`).
+
+### 82. Testes realizados
+
+- **`tests/test-marca-sidebar-logo-cliente-render.js`** (3 novas verificações no arquivo já existente): sem logo própria, a moldura não fica redonda; com logo própria cadastrada, fica maior e redonda; removendo a logo, volta a ser retangular.
+- **Regressão completa** (todos os 84 arquivos de teste): 83 passando; a única falha (`tests/test-ui-smoke.js`) é a mesma pré-existente (banco configurado com credenciais reais), sem relação com esta entrega.
+
+### 82. O que rodar
+
+Nenhum SQL novo. Suba os arquivos alterados: `index.html` (versão `?v=81`), `css/styles.css` e `js/app.js`.
+
+## 83. "Arquivar produto" (Produtos + Catálogo) — e uma ferramenta que já existia pra resolver a transição de cores
+
+Duas conversas da Mayara, encadeadas:
+
+1. *"Lembra que pedi para incluir cores nos produtos para deixar um unico produto e opções de cor? agora eu preciso excluir alguns produtos que são o mesmo mas que sp muda a cor que ja estavam cadastrado. Eu tava tentando apagar para cadastrar um novo mas como ja teve venda dele, ele não deixa. qual sua alternativa para essa transição?"*
+2. *"quero um item de arquivar produto, pois assim não fica varios itens nos produtos e catalago. quero que fique separado com uma setinha para mostar ou não dentro da aba produtos."*
+
+**Antes de tudo — sobre a pergunta 1 (a transição de cores): existe uma ferramenta pronta pra isso, melhor que arquivar.** Ao montar esta entrega eu reencontrei a tela **"Juntar em cores"** (já tinha sido construída antes e tem um link discreto dentro da tela de Catálogo de cada produto: *"Já tem produtos cadastrados em separado por cor? Use a ferramenta de juntar automaticamente..."*). Ela foi feita exatamente pro seu caso: você escolhe o produto "principal" (o que vai ficar com as opções de cor) e escolhe os produtos "secundários" (as versões antigas separadas por cor, tipo "SAPATO 01 BRANCO" e "SAPATO 01 PRETO") — a ferramenta:
+
+- Transforma cada secundário numa opção de cor dentro do principal (com o mesmo grid de tamanho/estoque que ele já tinha).
+- **Transfere o histórico** — todas as vendas e movimentos de estoque que apontavam pro produto antigo passam a apontar pro produto novo (já com a cor/tamanho certos). Nada se perde nos relatórios.
+- E só então **apaga os produtos antigos de verdade** — sem bloqueio, porque nesse momento o histórico já foi todo transferido pro produto novo.
+
+Resultado: zero produto "sobrando", histórico intacto, sem precisar arquivar nada manualmente. Pra usar: abra qualquer um dos produtos de cor separada → aba Catálogo → o link "Juntar em cores" no topo da tela.
+
+**Agora, a pergunta 2: "Arquivar produto".** Isso continua útil pro outro caso — um produto que você quer parar de vender e não vai ser substituído/fundido em nada (só descontinuado). Pra esse caso, **feito**:
+
+- Cada produto ativo, na lista de Produtos, ganhou um botão **"Arquivar"** (📦) — ao lado do de excluir. Diferente de excluir, arquivar nunca é bloqueado, mesmo num produto que já teve venda — porque arquivar não apaga nada, só tira o produto da frente.
+- O produto arquivado some da lista ativa de Produtos e some também da lista de Cadastros → Catálogo (incluindo da ferramenta "Juntar em cores", acima) — e automaticamente desliga a visibilidade dele na vitrine pública.
+- Ele vai para uma seção separada, **"Produtos arquivados"**, com uma setinha (▸/▾) pra mostrar ou escolher não mostrar — começa recolhida, do jeito que você pediu.
+- Dentro dela, cada produto arquivado tem um botão **"Desarquivar"** (📤), que devolve ele pra lista ativa (mas não liga a visibilidade na vitrine de volta automaticamente — se quiser mostrar de novo no catálogo, é preciso religar manualmente).
+- Dá pra arquivar vários de uma vez: selecione os produtos (checkbox) e use "Arquivar selecionados", na mesma barra que já tinha "Excluir selecionados".
+- A tela de detalhe do produto também mostra um badge "Arquivado" e troca o botão "Arquivar produto" por "Desarquivar produto".
+- Nada é realmente apagado: histórico de vendas, relatórios, Dashboard e Análise continuam intactos pra um produto arquivado — só some do dia a dia de Produtos e Catálogo.
+
+**Por baixo do capô.**
+- **`sql/042_ficha_arquivada.sql`:** `alter table fichas_tecnicas add column arquivado boolean not null default false`.
+- **`js/store.js`:** `arquivado` mapeado em `_carregarDoSupabase`/`addFicha`/`updateFicha`; novos métodos `Store.arquivarFicha(id)` (seta `arquivado=true` e, se estava visível no catálogo, desliga `visivelCatalogo`) e `Store.desarquivarFicha(id)` (seta `arquivado=false`, sem tocar em `visivelCatalogo`).
+- **`js/render-fichas.js`:** `renderListaFichas` passa a filtrar `!f.arquivado`; novo botão "Arquivar" em cada linha e "Arquivar selecionados" na barra de seleção; nova seção colapsável `renderListaFichasArquivadas` (estado salvo em `localStorage`, chave `flynow_fichas_arquivadas_colapsada`); badge e botão trocado em `renderFichaDetalhe`.
+- **`js/render-catalogo.js`:** a lista de produtos em Cadastros → Catálogo (`renderCatalogo`) e o seletor de produtos da ferramenta "Juntar em cores" (`renderCatalogoMesclarCores`) também passaram a filtrar produtos arquivados.
+- Escopo desta entrega: só Produtos e Catálogo (do jeito que você pediu). Vendas, Combos, Precificação, Simulador, Lista de Compras, Controle de Estoque, Relatórios, Análise e Dashboard continuam mostrando produtos arquivados normalmente quando aparecem em registros do passado (histórico) — se quiser que algum desses também esconda produtos arquivados em telas de cadastro novo, me avisa que a gente estende.
+
+### 83. Testes realizados
+
+- **`tests/test-ficha-arquivar-produto-render.js`** (novo, 21 verificações): botão "Arquivar" em cada linha ativa; arquivar funciona mesmo num produto já vendido (nunca bloqueia); some da lista ativa e aparece na seção separada recolhida, com contador; a setinha abre a seção; arquivar desliga `visivelCatalogo` e some do Catálogo admin; desarquivar devolve pra lista ativa; arquivar em massa via seleção; badge e botão trocado na tela de detalhe; nada é apagado de verdade (histórico de vendas intacto).
+- **Regressão completa** (todos os 84 arquivos de teste, incluindo o novo): 83 passando; a única falha (`tests/test-ui-smoke.js`) é a mesma pré-existente (banco configurado com credenciais reais), sem relação com esta entrega.
+
+### 83. O que rodar
+
+1. Rode `sql/042_ficha_arquivada.sql` no Supabase (SQL Editor).
+2. Suba os arquivos alterados: `index.html` (versão `?v=82`), `js/store.js`, `js/render-fichas.js` e `js/render-catalogo.js`.
