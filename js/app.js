@@ -45,7 +45,15 @@ const NAV_GROUPS = [
   ]},
   { label: 'Fluxo de Caixa', items: [
     {rota:'entradas', label:'Entradas', ic:'💵'},
-    {rota:'saidas', label:'Saídas', ic:'💸'}
+    {rota:'saidas', label:'Saídas', ic:'💸'},
+    // Fase 4, parte 85 — pedido da Mayara: "dentro do fluxo de caixa
+    // quero incluir uma aba vendas". A rota interna é "orcamentos" (não
+    // "vendas") de propósito — "vendas" já existe como um alias morto que
+    // só reaproveita a tela de Entradas (ver TITULOS/switch(rota) abaixo,
+    // herdado do Ajuste 7, quando Vendas e Entradas viraram uma coisa só);
+    // dar um nome novo evita qualquer confusão com esse alias antigo. O
+    // RÓTULO no menu, que é o que ela vê, é "Vendas" como pedido.
+    {rota:'orcamentos', label:'Vendas', ic:'🧾'}
   ]},
   // Etapa 7.3 — grupo próprio de Estoque (antes "Insumos"/"Fichas Técnicas"
   // estavam escondidos dentro de "Precificação", o que a usuária apontou
@@ -184,6 +192,10 @@ const TITULOS = {
   'dashboard':['Dashboard','Visão geral do seu negócio'],
   'entradas':['Entradas','Registre suas vendas e entradas — tudo o que entrou na empresa, num lugar só'],
   'vendas':['Entradas','Registre suas vendas e entradas — tudo o que entrou na empresa, num lugar só'],
+  // Fase 4, parte 85 — orçamento: monta uma venda com vários produtos (um
+  // documento pra imprimir/mandar pro cliente), que vira venda de verdade
+  // (desconta estoque, gera Entrada) só quando aprovado.
+  'orcamentos':['Vendas','Monte um orçamento com vários produtos para um cliente, imprima/gere o PDF para enviar, e aprove quando ele fechar — vira venda de verdade na hora'],
   'saidas':['Saídas','Registre o dinheiro que saiu da empresa'],
   'categorias':['Categorias','Organize suas entradas e saídas em categorias'],
   'planejado':['Planejado x Realizado','Compare o que foi estimado com o que realmente aconteceu, por categoria'],
@@ -332,6 +344,12 @@ const App = {
     const meta = Store.get().meta;
     const logo = document.getElementById('sidebarLogo');
     if(logo) logo.src = meta.logoSistemaUrl || FLYNOW_LOGO_BASE64;
+    // Fase 4, parte 82 — pedido da Mayara: a logo própria da empresa
+    // (diferente da logo padrão da FLYNOW, que é um logotipo largo e não
+    // cairia bem redondo) fica maior e redonda aqui, igual já acontece na
+    // vitrine pública (ver .logo-chip-personalizada em css/styles.css).
+    const chip = document.getElementById('sidebarLogoChip');
+    if(chip) chip.classList.toggle('logo-chip-personalizada', !!meta.logoSistemaUrl);
     const titulo = document.getElementById('sidebarMarcaTitulo');
     if(titulo) titulo.textContent = meta.empresa || (Auth.state && Auth.state.empresaNome) || 'FLYNOW GESTÃO';
     const subtitulo = document.getElementById('sidebarEmpresaNome');
@@ -469,6 +487,7 @@ const App = {
       switch(rota){
         case 'dashboard': renderDashboard(root); break;
         case 'entradas': renderEntradas(root); break;
+        case 'orcamentos': param ? renderOrcamentoDetalhe(root, param) : renderOrcamentos(root); break;
         case 'saidas': renderSaidas(root); break;
         case 'categorias': renderCategorias(root); break;
         case 'planejado': renderPlanejadoXRealizado(root); break;

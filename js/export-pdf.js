@@ -291,6 +291,145 @@ function gerarPDFCombo(comboId){
 }
 
 /* =====================================================================
+   Fase 4, parte 85 — PDF do ORÇAMENTO ("Vendas"), pra imprimir/enviar ao
+   cliente: pedido da Mayara ("e dai eu consiga imprimir um documento
+   (orçamento) para enviar para o cliente, com data de validade, data de
+   entrega, valor do frete"). Mesmo molde visual de gerarPDFCombo (cabeçalho
+   com a marca FLYNOW, tabela de itens) — mostra só dados de venda (nunca
+   custo/lucro, que são informação interna).
+   ===================================================================== */
+function gerarPDFOrcamento(orcamentoId){
+  try{
+    const orc = Store.getOrcamento(orcamentoId);
+    if(!orc){ showToast('Orçamento não encontrado.', 'erro'); return; }
+    if(!orc.itens || orc.itens.length===0){ showToast('Adicione ao menos um produto ao orçamento antes de gerar o PDF.', 'erro'); return; }
+    const state = Store.get();
+    const cliente = orc.clienteId ? Store.getCliente(orc.clienteId) : null;
+    const totalItens = orc.itens.reduce((s,it)=>s + (it.quantidade*it.precoUnitario), 0);
+    const total = totalItens + (orc.frete||0);
+
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({unit:'pt', format:'a4'});
+    const margin = 48; let y = margin;
+    const pageWidth = 595;
+
+    doc.setFillColor(33,31,51);
+    doc.rect(0,0,pageWidth,70,'F');
+    try{
+      doc.setFillColor(255,255,255);
+      doc.roundedRect(margin, 16, 96, 38, 4, 4, 'F');
+      doc.addImage(FLYNOW_LOGO_BASE64, 'PNG', margin+8, 24, 80, 28.05);
+    }catch(e){
+      doc.setFont('helvetica','bold'); doc.setFontSize(17); doc.setTextColor(255,255,255);
+      doc.text('FLYNOW GESTÃO', margin, 32);
+    }
+    doc.setFont('helvetica','normal'); doc.setFontSize(10.5); doc.setTextColor(199,198,224);
+    doc.text('Orçamento', margin+108, 40);
+    doc.text(new Date().toLocaleDateString('pt-BR'), pageWidth-margin, 32, {align:'right'});
+    y = 96;
+
+    doc.setFont('helvetica','bold'); doc.setFontSize(15); doc.setTextColor(33,31,51);
+    doc.text(`Orçamento nº ${orc.numero}`, margin, y); y += 8;
+    doc.setDrawColor(220,225,230); doc.line(margin, y+8, pageWidth-margin, y+8); y += 26;
+
+    doc.setFont('helvetica','normal'); doc.setFontSize(10.5); doc.setTextColor(90,100,110);
+    doc.text('De', margin, y);
+    doc.setFont('helvetica','bold'); doc.setTextColor(33,31,51);
+    doc.text(state.meta.empresa || 'não informado', pageWidth-margin, y, {align:'right'});
+    y += 18;
+    doc.setFont('helvetica','normal'); doc.setTextColor(90,100,110);
+    doc.text('Para', margin, y);
+    doc.setFont('helvetica','bold'); doc.setTextColor(33,31,51);
+    doc.text(cliente ? cliente.nome : 'não informado', pageWidth-margin, y, {align:'right'});
+    y += 18;
+    if(cliente && cliente.telefone){
+      doc.setFont('helvetica','normal'); doc.setTextColor(90,100,110);
+      doc.text('Telefone', margin, y);
+      doc.setFont('helvetica','bold'); doc.setTextColor(33,31,51);
+      doc.text(cliente.telefone, pageWidth-margin, y, {align:'right'});
+      y += 18;
+    }
+    if(orc.dataValidade){
+      doc.setFont('helvetica','normal'); doc.setTextColor(90,100,110);
+      doc.text('Válido até', margin, y);
+      doc.setFont('helvetica','bold'); doc.setTextColor(33,31,51);
+      doc.text(fmtData(orc.dataValidade), pageWidth-margin, y, {align:'right'});
+      y += 18;
+    }
+    if(orc.dataEntregaPrevista){
+      doc.setFont('helvetica','normal'); doc.setTextColor(90,100,110);
+      doc.text('Entrega prevista', margin, y);
+      doc.setFont('helvetica','bold'); doc.setTextColor(33,31,51);
+      doc.text(fmtData(orc.dataEntregaPrevista), pageWidth-margin, y, {align:'right'});
+      y += 18;
+    }
+    y += 8;
+
+    const colX = { produto: margin, qtd: 320, preco: 440, subtotal: pageWidth-margin };
+    doc.setDrawColor(220,225,230); doc.line(margin, y, pageWidth-margin, y); y += 16;
+    doc.setFont('helvetica','bold'); doc.setFontSize(9.5); doc.setTextColor(90,100,110);
+    doc.text('Produto', colX.produto, y);
+    doc.text('Quantidade', colX.qtd, y, {align:'right'});
+    doc.text('Preço unitário', colX.preco, y, {align:'right'});
+    doc.text('Subtotal', colX.subtotal, y, {align:'right'});
+    y += 8; doc.setDrawColor(220,225,230); doc.line(margin, y, pageWidth-margin, y); y += 16;
+
+    doc.setFont('helvetica','normal'); doc.setFontSize(10);
+    orc.itens.forEach(it=>{
+      if(y > 760){ doc.addPage(); y = margin; }
+      const ficha = state.fichas.find(f=>f.id===it.fichaId);
+      doc.setTextColor(33,31,51);
+      let nome = ficha ? ficha.nome : 'Produto removido';
+      if(it.corNome) nome += ` — ${it.corNome}`;
+      if(it.tamanho) nome += ` (Tam. ${it.tamanho})`;
+      const nomeCortado = doc.splitTextToSize(nome, 250)[0];
+      doc.text(nomeCortado, colX.produto, y);
+      doc.setTextColor(90,100,110);
+      doc.text(fmtNum(it.quantidade, it.quantidade%1?2:0), colX.qtd, y, {align:'right'});
+      doc.text(fmtBRL(it.precoUnitario), colX.preco, y, {align:'right'});
+      doc.setFont('helvetica','bold'); doc.setTextColor(33,31,51);
+      doc.text(fmtBRL(it.quantidade*it.precoUnitario), colX.subtotal, y, {align:'right'});
+      doc.setFont('helvetica','normal');
+      y += 18;
+    });
+
+    y += 8; doc.setDrawColor(220,225,230); doc.line(margin, y, pageWidth-margin, y); y += 22;
+    doc.setFont('helvetica','normal'); doc.setFontSize(11); doc.setTextColor(90,100,110);
+    doc.text('Total dos itens', margin, y);
+    doc.text(fmtBRL(totalItens), pageWidth-margin, y, {align:'right'});
+    y += 18;
+    if(orc.frete>0){
+      doc.text('Frete', margin, y);
+      doc.text(fmtBRL(orc.frete), pageWidth-margin, y, {align:'right'});
+      y += 18;
+    }
+    doc.setFont('helvetica','bold'); doc.setFontSize(13); doc.setTextColor(33,31,51);
+    doc.text('Valor total do orçamento', margin, y);
+    doc.text(fmtBRL(total), pageWidth-margin, y, {align:'right'});
+    y += 26;
+
+    if(orc.observacoes){
+      doc.setDrawColor(220,225,230); doc.line(margin, y, pageWidth-margin, y); y += 18;
+      doc.setFont('helvetica','bold'); doc.setFontSize(9.5); doc.setTextColor(90,100,110);
+      doc.text('Observações', margin, y); y += 14;
+      doc.setFont('helvetica','normal'); doc.setFontSize(10); doc.setTextColor(33,31,51);
+      const linhasObs = doc.splitTextToSize(orc.observacoes, pageWidth-margin*2);
+      doc.text(linhasObs, margin, y);
+      y += linhasObs.length*14;
+    }
+
+    doc.setFontSize(8.5); doc.setTextColor(140,140,155);
+    doc.text('FLYNOW GESTÃO · FLYNOW Consultoria de Negócios · orçamento gerado automaticamente, sujeito a confirmação de estoque.', margin, 815);
+
+    doc.save(`orcamento-${orc.numero}-flynow.pdf`);
+    showToast('PDF gerado.');
+  }catch(e){
+    console.error(e);
+    showToast('Não foi possível gerar o PDF. Use a opção Imprimir como alternativa.', 'erro');
+  }
+}
+
+/* =====================================================================
    Exportação em PDF do Fluxo de Caixa (entradas + saídas de um período)
    ---------------------------------------------------------------------
    Pedido da usuária: "quero que inclua tambem um botão para eu puxar o

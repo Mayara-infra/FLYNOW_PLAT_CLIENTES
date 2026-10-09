@@ -2321,3 +2321,37 @@ A lista de Produtos (Fichas Técnicas) já tinha um campo de busca — mas Cadas
 ### 84. O que rodar
 
 Nenhum SQL novo. Suba os arquivos alterados: `index.html` (versão `?v=83`) e `js/render-catalogo.js`.
+
+## 85. Nova aba "Vendas" (orçamento com vários produtos → PDF → vira venda de verdade com 1 clique)
+
+Pedido da Mayara, com print da aba Entradas (hoje só dá pra lançar venda de 1 item por vez): *"Claude, dentro do fluxo de caixa quero incluir uma aba vendas, porque tipo: se um cliente vem me comprar varios itens, eu abro tipo a venda, escolho varios produtos (fica tipo um orçamento, nome da empresa, nome do cliente e seu dados, os itens, quantidade + preço de cada um e preço total, e dai eu consiga imprimir um documento (orçamento para enviar para o cliente, com data de validade, data de entregar, valor do frete). entendeu, antes de fazer me mandar o que você entendeu e sugerir"*.
+
+Antes de construir, te mandei o que entendi e 3 perguntas (via as opções que te mostrei) — você escolheu: **aprovar vira venda de verdade com 1 clique**, **cliente vem do cadastro de Clientes** e **com status (Rascunho/Enviado/Aprovado/Recusado/Expirado)**. É exatamente isso que foi construído.
+
+**Feito.** Nova aba **"Vendas"** dentro de "Fluxo de Caixa" (ao lado de Entradas/Saídas):
+
+- **"+ Novo orçamento"** pede o cliente (do seu cadastro de Clientes — obrigatório), data de validade, data de entrega prevista, frete e observações. Nasce numerado (nº 1, 2, 3...) e com status **Rascunho**.
+- Dentro do orçamento, **"+ Adicionar produto"** escolhe qualquer produto do seu catálogo (com cor/tamanho quando o produto tiver variação), quantidade e preço unitário — dá pra adicionar quantos quiser, editar quantidade ou remover um item direto na tabela, sem reabrir modal. O **total é sempre recalculado automaticamente** (soma dos itens + frete).
+- **Status** com os botões certos pra cada momento: Rascunho → **"Marcar como enviado"** → Enviado → **"Aprovar"** ou **"Marcar como recusado"**. Enviado/Recusado podem **voltar pra Rascunho** se precisar editar de novo. Um orçamento com data de validade vencida (e ainda não aprovado) ganha automaticamente um aviso visual de **"Vencido"** — não é um status novo gravado no banco, é calculado toda vez que a tela abre comparando com a data de hoje.
+- **Imprimir/gerar o PDF** pra enviar ao cliente — mesmo visual de "De/Para", itens com quantidade e preço, frete e total, validade e entrega prevista, exatamente como você pediu. Nunca mostra custo ou lucro (só o que o cliente precisa ver).
+- **Aprovar vira venda de verdade na hora** (1 clique, como você escolheu): gera automaticamente uma Venda com todos os itens do orçamento, desconta o estoque de cada produto (inclusive por cor/tamanho) e gera a Entrada financeira correspondente — o mesmo motor que a aba Vendas já usava pra venda de 1 item, só que agora alimentado pelos vários itens do orçamento. **Aprovado é definitivo**: depois disso o orçamento não pode mais ser editado, excluído, ou aprovado de novo — ele passa a só mostrar um aviso de que já virou a venda nº X.
+- **Lista de orçamentos** com busca (por cliente) e filtro por status.
+- Produto usado em algum orçamento (de qualquer status) não pode ser excluído — mesma lógica que já existia pra produto vendido/em combo — mas pode ser **arquivado** normalmente (ver entrega #83) se não for mais vender.
+
+**Por baixo do capô.**
+- **`sql/043_orcamentos.sql`:** novas tabelas `orcamentos` e `orcamentos_itens` (RLS por empresa, mesma política das demais tabelas) e `vendas.frete` (novo campo, `numeric not null default 0`). `orcamentos_itens.ficha_id` é `on delete restrict` — propositalmente, pra nenhum produto referenciado num orçamento poder ser excluído direto no banco, do mesmo jeito que `combos_itens` (entrega anterior).
+- **`js/store.js`:** `orcamentos` carregado em `_carregarDoSupabase`; `removeFicha` ganhou um 3º bloqueio (além de "já vendido" e "em combo"): produto usado em orçamento; `removeCliente` desvincula (não bloqueia) o cliente de orçamentos antigos; `addVenda` ganhou suporte a `frete`; novos métodos `addOrcamento`, `updateOrcamento`, `removeOrcamento`, `marcarOrcamentoEnviado`, `marcarOrcamentoRecusado`, `voltarOrcamentoParaRascunho` e `aprovarOrcamento` (esse último chama `Store.addVenda` por dentro — não duplica a lógica de estoque/caixa que já existia).
+- **`js/app.js`:** nova rota `orcamentos` dentro do grupo "Fluxo de Caixa"; não aparece no menu do Atendente de caixa (mesma restrição de acesso de Vendas).
+- **`js/render-orcamentos.js`** (novo arquivo): tela de lista, criação, detalhe (itens, edição, status) e aprovação.
+- **`js/export-pdf.js`:** novo `gerarPDFOrcamento`, no mesmo molde visual do PDF de combos que você já conhece.
+
+### 85. Testes realizados
+
+- **`tests/test-orcamentos-vendas-render.js`** (novo, 48 verificações): aba no menu; criação exige cliente; adicionar produto simples e com cor/tamanho (com validação); editar/remover item na tabela; fluxo completo de status (rascunho → enviado → recusado → voltar rascunho → enviado → aprovado); aprovação gera venda de verdade com os itens certos, desconta estoque (inclusive por tamanho/cor) e gera Entrada com o frete somado no total; orçamento aprovado trava edição/exclusão/reaprovação (tela e Store); produto usado em orçamento não pode ser excluído mas pode ser arquivado; conteúdo do PDF (cliente, itens, cor, frete, total, sem custo/lucro, nome do arquivo); busca e filtro por status na lista.
+- Dois testes antigos (`test-personalizar-menu-render.js` e `test-ajuste9-lista6-render.js`) tiveram um pequeno ajuste de contagem, porque passaram a existir 3 itens dentro do grupo "Fluxo de Caixa" em vez de 2 — nada no comportamento deles mudou, só a expectativa de quantidade.
+- **Regressão completa** (todos os 86 arquivos de teste, incluindo o novo): 85 passando; a única falha (`tests/test-ui-smoke.js`) é a mesma pré-existente (banco configurado com credenciais reais), sem relação com esta entrega.
+
+### 85. O que rodar
+
+1. Rode `sql/043_orcamentos.sql` no Supabase (SQL Editor).
+2. Suba os arquivos alterados: `index.html` (versão `?v=84`), `js/store.js`, `js/app.js`, `js/export-pdf.js` e o novo `js/render-orcamentos.js`.

@@ -115,7 +115,9 @@ const path = require('path');
   });
   check('Menu tem os 6 grupos, na ordem pedida', JSON.stringify(menu.grupos)===JSON.stringify(['Painel Gerencial','Fluxo de Caixa','Estoque','Precificação','Cadastros','Configurações']));
   check('"Painel Gerencial" tem Dashboard, 4 Caixinhas, Contratos, Análise Gerencial e Relatórios', JSON.stringify(menu.painelGerencial)===JSON.stringify(['dashboard','caixinhas','contratos','analise','relatorios']));
-  check('"Fluxo de Caixa" agora só tem Entradas e Saídas', JSON.stringify(menu.fluxoCaixa)===JSON.stringify(['entradas','saidas']));
+  // Fase 4, parte 85 — "Vendas" (orçamentos) entrou como 3º item de "Fluxo
+  // de Caixa", ver js/render-orcamentos.js.
+  check('"Fluxo de Caixa" tem Entradas, Saídas e Vendas (orçamentos)', JSON.stringify(menu.fluxoCaixa)===JSON.stringify(['entradas','saidas','orcamentos']));
   check('"Estoque" continua com as 5 telas de sempre', JSON.stringify(menu.estoque)===JSON.stringify(['fichas','insumos','movimentacoes-estoque','controle-estoque','lista-compras']));
   check('"Precificação" tem Taxas, Fichas Técnicas, Precificação e Simulador (sem Serviços)', JSON.stringify(menu.precificacao)===JSON.stringify(['taxas','fichas','precificacao','simulador']));
   // Pedido da usuária — cadastro de Cartões, usado nas Compras no cartão (ver

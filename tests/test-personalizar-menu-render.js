@@ -92,13 +92,15 @@ const path = require('path');
   await page.waitForTimeout(150);
   check('Ocultar "fichas" faz os 2 atalhos sumirem juntos da sidebar', await page.evaluate(() => document.querySelectorAll('.nav-item[data-rota="fichas"]').length === 0));
 
-  /* ---------- Ocultar TODOS os itens de um grupo inteiro (Fluxo de Caixa: entradas + saidas) ---------- */
-  check('Grupo "Fluxo de Caixa" aparece na sidebar antes de ocultar os 2 itens dele', await page.evaluate(() => [...document.querySelectorAll('.nav-group-label')].some(el=>el.textContent.includes('Fluxo de Caixa'))));
+  /* ---------- Ocultar TODOS os itens de um grupo inteiro (Fluxo de Caixa: entradas + saidas + orçamentos/Vendas) ---------- */
+  check('Grupo "Fluxo de Caixa" aparece na sidebar antes de ocultar os 3 itens dele', await page.evaluate(() => [...document.querySelectorAll('.nav-group-label')].some(el=>el.textContent.includes('Fluxo de Caixa'))));
   await page.uncheck('#cfg_aba_entradas');
   await page.waitForTimeout(120);
   await page.uncheck('#cfg_aba_saidas');
+  await page.waitForTimeout(120);
+  await page.uncheck('#cfg_aba_orcamentos');
   await page.waitForTimeout(150);
-  check('Com os 2 itens ocultos, o cabeçalho do grupo "Fluxo de Caixa" some da sidebar (grupo vazio não aparece)', await page.evaluate(() => ![...document.querySelectorAll('.nav-group-label')].some(el=>el.textContent.includes('Fluxo de Caixa'))));
+  check('Com os 3 itens ocultos, o cabeçalho do grupo "Fluxo de Caixa" some da sidebar (grupo vazio não aparece)', await page.evaluate(() => ![...document.querySelectorAll('.nav-group-label')].some(el=>el.textContent.includes('Fluxo de Caixa'))));
   check('Grupos vizinhos continuam normais ("Estoque" ainda aparece)', await page.evaluate(() => [...document.querySelectorAll('.nav-group-label')].some(el=>el.textContent.includes('Estoque'))));
 
   /* ---------- Reexibir uma aba individualmente ---------- */
@@ -109,7 +111,7 @@ const path = require('path');
 
   /* ---------- Reexibir todas de uma vez ---------- */
   const antesDeReexibir = await page.evaluate(() => Store.get().meta.abasOcultas.length);
-  check('Ainda há abas ocultas antes de clicar em "Reexibir todas" (fichas, entradas, saidas)', antesDeReexibir === 3);
+  check('Ainda há abas ocultas antes de clicar em "Reexibir todas" (fichas, entradas, saidas, orçamentos)', antesDeReexibir === 4);
   await page.click('button:has-text("Reexibir todas")');
   await page.waitForTimeout(150);
   check('"Reexibir todas" zera meta.abasOcultas', await page.evaluate(() => Store.get().meta.abasOcultas.length === 0));

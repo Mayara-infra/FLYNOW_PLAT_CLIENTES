@@ -59,6 +59,10 @@ function estadoPadrao(){
     // Etapa 3
     clientes: [],
     vendas: [],
+    // Fase 4, parte 85 — "Vendas" (Orçamentos): documento com vários
+    // itens, pra imprimir/mandar pro cliente ANTES de virar venda de
+    // verdade (ver Store.addOrcamento/aprovarOrcamento).
+    orcamentos: [],
     // Etapa 4
     servicos: [],
     metas: [],
@@ -169,7 +173,7 @@ const Store = {
     const sb = _sb();
     const estado = estadoPadrao();
 
-    const [empresaRes, insumosRes, histRes, itensPreparoRes, fichasRes, itensRes, custosRes, taxasRes, notifRes, categoriasRes, categoriasProdutoRes, entradasRes, saidasRes, planejadoRes, clientesRes, vendasRes, vendasItensRes, servicosRes, servicosItensRes, metasRes, reservasRes, contratosRes, contratosParcelasRes, caixinhasRes, caixinhasLancamentosRes, usuariosEmpresaRes, lojasRes, movimentosEstoqueRes, combosRes, combosItensRes, cartoesRes, comprasCartaoRes, fichasVariacoesRes, fichasFotosRes, fretesRes, fichasCoresRes] = await Promise.all([
+    const [empresaRes, insumosRes, histRes, itensPreparoRes, fichasRes, itensRes, custosRes, taxasRes, notifRes, categoriasRes, categoriasProdutoRes, entradasRes, saidasRes, planejadoRes, clientesRes, vendasRes, vendasItensRes, servicosRes, servicosItensRes, metasRes, reservasRes, contratosRes, contratosParcelasRes, caixinhasRes, caixinhasLancamentosRes, usuariosEmpresaRes, lojasRes, movimentosEstoqueRes, combosRes, combosItensRes, cartoesRes, comprasCartaoRes, fichasVariacoesRes, fichasFotosRes, fretesRes, fichasCoresRes, orcamentosRes, orcamentosItensRes] = await Promise.all([
       sb.from('companies').select('nome, faturamento_medio_mensal, segmento_negocio, saldo_inicial_caixa, saldo_inicial_data, catalogo_ativo, catalogo_slug, whatsapp_catalogo, catalogo_logo_url, catalogo_logo_storage_path, catalogo_cor_primaria, catalogo_cor_secundaria, catalogo_slogan, catalogo_logo_pos_x, catalogo_logo_pos_y, catalogo_logo_escala, catalogo_permite_retirada, abas_ocultas, logo_sistema_url, logo_sistema_storage_path').eq('id', companyId).single(),
       sb.from('insumos').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
       sb.from('insumos_historico_precos').select('*').eq('company_id', companyId).order('data', {ascending:true}),
@@ -208,7 +212,10 @@ const Store = {
       // Catálogo Online — frete por localidade (Fase 4, parte 75, ver sql/038).
       sb.from('fretes').select('*').eq('company_id', companyId).order('localidade', {ascending:true}),
       // Catálogo Online — cores por produto (Fase 4, parte 76, ver sql/039).
-      sb.from('fichas_tecnicas_cores').select('*').eq('company_id', companyId).order('ordem', {ascending:true})
+      sb.from('fichas_tecnicas_cores').select('*').eq('company_id', companyId).order('ordem', {ascending:true}),
+      // Fase 4, parte 85 — "Vendas" (Orçamentos), ver sql/043.
+      sb.from('orcamentos').select('*').eq('company_id', companyId).order('numero', {ascending:false}),
+      sb.from('orcamentos_itens').select('*').eq('company_id', companyId).order('ordem', {ascending:true})
     ]);
 
     if(empresaRes.data){
@@ -496,7 +503,9 @@ const Store = {
       // descrição e os campos informativos de taxas/desconto).
       clienteNome: v.cliente_nome || '', categoriaId: v.categoria_id || null,
       descricao: v.descricao || '', taxas: v.taxas==null ? null : Number(v.taxas),
-      desconto: v.desconto==null ? null : Number(v.desconto)
+      desconto: v.desconto==null ? null : Number(v.desconto),
+      // Fase 4, parte 85 — ver sql/043 (frete da venda, quando aprovada a partir de um orçamento).
+      frete: v.frete==null ? 0 : Number(v.frete)
     }));
 
     // ---------------- Etapa 4 ----------------
@@ -599,6 +608,28 @@ const Store = {
       observacoes: c.observacoes || '',
       criadoPor: c.criado_por || null, criadoEm: c.criado_em,
       itens: itensComboPorCombo[c.id] || []
+    }));
+
+    // Fase 4, parte 85 — "Vendas" (Orçamentos), ver sql/043. Mesmo formato
+    // de item de vendas_itens (produto, quantidade, preço, tamanho/cor).
+    const itensPorOrcamento = {};
+    (orcamentosItensRes.data || []).forEach(it=>{
+      (itensPorOrcamento[it.orcamento_id] ||= []).push({
+        id: it.id, fichaId: it.ficha_id,
+        quantidade: Number(it.quantidade), precoUnitario: Number(it.preco_unitario),
+        tamanho: it.tamanho!=null ? it.tamanho : null,
+        corId: it.cor_id || null, corNome: it.cor_nome || null,
+        ordem: it.ordem || 0
+      });
+    });
+    estado.orcamentos = (orcamentosRes.data || []).map(o=>({
+      id: o.id, numero: o.numero, clienteId: o.cliente_id,
+      dataEmissao: o.data_emissao, dataValidade: o.data_validade || null,
+      dataEntregaPrevista: o.data_entrega_prevista || null,
+      frete: Number(o.frete) || 0, observacoes: o.observacoes || '',
+      status: o.status, vendaId: o.venda_id || null,
+      criadoPor: o.criado_por || null, criadoEm: o.criado_em,
+      itens: (itensPorOrcamento[o.id] || []).sort((a,b)=>(a.ordem||0)-(b.ordem||0))
     }));
 
     // Pedido da usuária — cadastro de cartões + compras parceladas no cartão
@@ -1665,6 +1696,13 @@ const Store = {
     // aconteceria, mas a exclusão real falharia).
     const emCombo = (this._state.combos||[]).filter(c=>c.itens.some(it=>it.fichaId===id));
     if(emCombo.length>0) return {erro:`Este produto está sendo usado no(s) combo(s) "${emCombo.map(c=>c.nome).join('", "')}" e não pode ser excluído. Remova-o do(s) combo(s) primeiro.`};
+    // Fase 4, parte 85 — mesmo princípio de combos_itens acima:
+    // orcamentos_itens.ficha_id também é "on delete restrict" no banco
+    // (ver sql/043), então bloqueamos aqui também para não deixar o Store
+    // local fora de sincronia. Se o produto não vai mais ser vendido, a
+    // saída é ARQUIVAR (Fase 4, parte 83) em vez de excluir.
+    const emOrcamento = (this._state.orcamentos||[]).filter(o=>o.itens.some(it=>it.fichaId===id));
+    if(emOrcamento.length>0) return {erro:`Este produto está em um ou mais orçamentos (nº ${emOrcamento.map(o=>o.numero).join(', ')}) e não pode ser excluído. Remova-o do(s) orçamento(s) primeiro, ou arquive o produto em vez de excluir.`};
     const ficha = this.getFicha(id);
     this._state.fichas = this._state.fichas.filter(f=>f.id!==id);
     _persistir(_sb().from('fichas_tecnicas').delete().eq('id', id), `remoção da ficha "${ficha ? ficha.nome : ''}"`);
@@ -2630,6 +2668,11 @@ const Store = {
     // delete set null").
     this._state.vendas.forEach(v=>{ if(v.clienteId===id) v.clienteId = null; });
     this._state.entradas.forEach(e=>{ if(e.clienteId===id) e.clienteId = null; });
+    // Fase 4, parte 85 — mesmo princípio acima: orcamentos.cliente_id
+    // também é "on delete set null" no banco (ver sql/043). "||[]" de
+    // propósito: testes/fixtures mais antigos que montam Store._state na
+    // mão (sem passar por _carregarDoSupabase) podem não ter esta chave.
+    (this._state.orcamentos||[]).forEach(o=>{ if(o.clienteId===id) o.clienteId = null; });
   },
 
   /* ---------------- ETAPA 3: VENDAS ---------------- */
@@ -2664,7 +2707,14 @@ const Store = {
       corId: it.tipo === 'servico' ? null : (it.corId || null),
       corNome: it.tipo === 'servico' ? null : (it.corNome || null)
     }));
-    const valorTotal = itens.reduce((s,it)=>s + (it.quantidade*it.precoUnitario), 0);
+    // Fase 4, parte 85 — "Vendas" (Orçamentos): frete é opcional e, quando
+    // informado, entra na soma do valorTotal (é dinheiro que realmente
+    // entra no caixa junto com os itens) — diferente de taxas/desconto,
+    // abaixo, que são só informativos e nunca alteram o valor da venda/
+    // Entrada gerada. Usado hoje só por Store.aprovarOrcamento, mas fica
+    // disponível pra qualquer chamador de addVenda.
+    const frete = dados.frete!=null && dados.frete!=='' ? Number(dados.frete) : 0;
+    const valorTotal = itens.reduce((s,it)=>s + (it.quantidade*it.precoUnitario), 0) + frete;
     const venda = {
       id, data: dados.data, clienteId: dados.clienteId || null, formaPagamento: dados.formaPagamento || '',
       status: dados.status || 'pago', valorTotal, itens, criadoEm: new Date().toISOString(),
@@ -2672,7 +2722,8 @@ const Store = {
       clienteNome: dados.clienteNome || '', categoriaId: dados.categoriaId || null,
       descricao: dados.descricao || '',
       taxas: dados.taxas!=null && dados.taxas!=='' ? Number(dados.taxas) : null,
-      desconto: dados.desconto!=null && dados.desconto!=='' ? Number(dados.desconto) : null
+      desconto: dados.desconto!=null && dados.desconto!=='' ? Number(dados.desconto) : null,
+      frete
     };
     this._state.vendas.unshift(venda);
 
@@ -2680,7 +2731,7 @@ const Store = {
     let escrita = _sb().from('vendas').insert({
       id, company_id: companyId, data: venda.data, cliente_id: venda.clienteId, cliente_nome: venda.clienteNome || null,
       categoria_id: venda.categoriaId, descricao: venda.descricao || null,
-      taxas: venda.taxas, desconto: venda.desconto,
+      taxas: venda.taxas, desconto: venda.desconto, frete: venda.frete,
       forma_pagamento: venda.formaPagamento, status: venda.status, valor_total: venda.valorTotal
     }).then(async r=>{
       if(r.error) return r;
@@ -2889,6 +2940,196 @@ const Store = {
       taxas: venda.taxas, desconto: venda.desconto,
       vendaId
     });
+  },
+
+  /* ----------------------------------------------------------------
+     Fase 4, parte 85 — "Vendas" (Orçamentos)
+     ------------------------------------------------------------------
+     Pedido da Mayara: um documento com VÁRIOS produtos (carrinho),
+     associado a um cliente já cadastrado, com data de validade, data de
+     entrega prevista e frete — pensado pra imprimir/gerar PDF e enviar
+     ao cliente ANTES de fechar negócio (ver sql/043). Nunca mexe em
+     estoque nem no Fluxo de Caixa sozinho: só quando é APROVADO é que
+     vira uma venda de verdade, reaproveitando Store.addVenda (que já
+     desconta estoque e gera a Entrada financeira) — ver aprovarOrcamento,
+     abaixo. Fluxo de status: rascunho → enviado → aprovado/recusado
+     (aprovado é definitivo — trava edição; recusado/rascunho podem ser
+     reabertos um pro outro, ver voltarOrcamentoParaRascunho).
+     ---------------------------------------------------------------- */
+  getOrcamento(id){
+    return this._state.orcamentos.find(o=>o.id===id) || null;
+  },
+  /** Próximo número sequencial (1, 2, 3...) — não reaproveita número de um orçamento excluído. */
+  _proximoNumeroOrcamento(){
+    return this._state.orcamentos.reduce((max,o)=>Math.max(max, o.numero||0), 0) + 1;
+  },
+  /**
+   * dados: { clienteId, dataValidade, dataEntregaPrevista, frete, observacoes,
+   *          itens:[{fichaId, quantidade, precoUnitario, tamanho, corId, corNome}] }
+   * Sempre nasce como 'rascunho' — dá pra editar à vontade até mandar pro
+   * cliente (marcarOrcamentoEnviado) ou aprovar direto.
+   */
+  addOrcamento(dados){
+    const id = uuidv4();
+    const numero = this._proximoNumeroOrcamento();
+    const itens = (dados.itens||[]).map((it,i)=>({
+      id: uuidv4(), fichaId: it.fichaId,
+      quantidade: Number(it.quantidade)||0, precoUnitario: Number(it.precoUnitario)||0,
+      tamanho: it.tamanho!=null && it.tamanho!=='' ? String(it.tamanho) : null,
+      corId: it.corId || null, corNome: it.corNome || null,
+      ordem: i
+    }));
+    const orcamento = {
+      id, numero, clienteId: dados.clienteId || null,
+      dataEmissao: dados.dataEmissao || new Date().toISOString().substring(0,10),
+      dataValidade: dados.dataValidade || null,
+      dataEntregaPrevista: dados.dataEntregaPrevista || null,
+      frete: dados.frete!=null && dados.frete!=='' ? Number(dados.frete) : 0,
+      observacoes: dados.observacoes || '',
+      status: 'rascunho', vendaId: null,
+      criadoPor: Auth.state.userId || null, criadoEm: new Date().toISOString(),
+      itens
+    };
+    this._state.orcamentos.unshift(orcamento);
+
+    const companyId = this._companyId;
+    let escrita = _sb().from('orcamentos').insert({
+      id, company_id: companyId, numero, cliente_id: orcamento.clienteId,
+      data_emissao: orcamento.dataEmissao, data_validade: orcamento.dataValidade,
+      data_entrega_prevista: orcamento.dataEntregaPrevista, frete: orcamento.frete,
+      observacoes: orcamento.observacoes || null, status: orcamento.status,
+      criado_por: orcamento.criadoPor
+    }).then(async r=>{
+      if(r.error) return r;
+      if(itens.length===0) return r;
+      return _sb().from('orcamentos_itens').insert(itens.map(it=>({
+        id: it.id, company_id: companyId, orcamento_id: id, ficha_id: it.fichaId,
+        quantidade: it.quantidade, preco_unitario: it.precoUnitario, tamanho: it.tamanho,
+        cor_id: it.corId, cor_nome: it.corNome, ordem: it.ordem
+      })));
+    });
+    Object.defineProperty(orcamento, '_prontoEscrita', { value: _persistir(escrita, 'orçamento'), enumerable:false, configurable:true });
+    return orcamento;
+  },
+  /**
+   * Edita um orçamento ainda não aprovado — cabeçalho (cliente, datas,
+   * frete, observações) e, se `dados.itens` for passado, substitui a
+   * lista de itens inteira (mais simples e seguro que tentar "diferenciar"
+   * o que mudou linha a linha — mesmo princípio já usado em telas como
+   * Combos). Um orçamento aprovado nunca pode ser editado (já virou uma
+   * venda de verdade — editar aqui deixaria o documento e a venda gerada
+   * dessincronizados).
+   */
+  updateOrcamento(id, dados){
+    const orc = this.getOrcamento(id);
+    if(!orc) return {erro:'Orçamento não encontrado.'};
+    if(orc.status==='aprovado') return {erro:'Este orçamento já foi aprovado e virou venda — não é mais possível editar. Veja a venda gerada.'};
+    if('clienteId' in dados) orc.clienteId = dados.clienteId || null;
+    if('dataValidade' in dados) orc.dataValidade = dados.dataValidade || null;
+    if('dataEntregaPrevista' in dados) orc.dataEntregaPrevista = dados.dataEntregaPrevista || null;
+    if('frete' in dados) orc.frete = dados.frete!=null && dados.frete!=='' ? Number(dados.frete) : 0;
+    if('observacoes' in dados) orc.observacoes = dados.observacoes || '';
+    const temNovosItens = Array.isArray(dados.itens);
+    if(temNovosItens){
+      orc.itens = dados.itens.map((it,i)=>({
+        id: uuidv4(), fichaId: it.fichaId,
+        quantidade: Number(it.quantidade)||0, precoUnitario: Number(it.precoUnitario)||0,
+        tamanho: it.tamanho!=null && it.tamanho!=='' ? String(it.tamanho) : null,
+        corId: it.corId || null, corNome: it.corNome || null,
+        ordem: i
+      }));
+    }
+    const companyId = this._companyId;
+    let escrita = _sb().from('orcamentos').update({
+      cliente_id: orc.clienteId, data_validade: orc.dataValidade, data_entrega_prevista: orc.dataEntregaPrevista,
+      frete: orc.frete, observacoes: orc.observacoes || null
+    }).eq('id', id);
+    if(temNovosItens){
+      const itensAtuais = orc.itens;
+      escrita = escrita.then(async r=>{
+        if(r.error) return r;
+        const del = await _sb().from('orcamentos_itens').delete().eq('orcamento_id', id);
+        if(del.error) return del;
+        if(itensAtuais.length===0) return del;
+        return _sb().from('orcamentos_itens').insert(itensAtuais.map(it=>({
+          id: it.id, company_id: companyId, orcamento_id: id, ficha_id: it.fichaId,
+          quantidade: it.quantidade, preco_unitario: it.precoUnitario, tamanho: it.tamanho,
+          cor_id: it.corId, cor_nome: it.corNome, ordem: it.ordem
+        })));
+      });
+    }
+    _persistir(escrita, 'orçamento');
+    return {ok:true, orcamento:orc};
+  },
+  /** Interno — troca de status com lista de status de origem permitidos (evita repetir a mesma validação 3x). */
+  _mudarStatusOrcamento(id, novoStatus, statusPermitidos){
+    const orc = this.getOrcamento(id);
+    if(!orc) return {erro:'Orçamento não encontrado.'};
+    if(!statusPermitidos.includes(orc.status)) return {erro:`Não é possível mudar este orçamento de "${orc.status}" para "${novoStatus}".`};
+    orc.status = novoStatus;
+    _persistir(_sb().from('orcamentos').update({ status: novoStatus }).eq('id', id), 'orçamento (status)');
+    return {ok:true, orcamento:orc};
+  },
+  /** Rascunho → Enviado (marca que já foi mandado pro cliente, aguardando resposta). */
+  marcarOrcamentoEnviado(id){
+    return this._mudarStatusOrcamento(id, 'enviado', ['rascunho']);
+  },
+  /** Enviado (ou Rascunho) → Recusado — cliente não fechou. */
+  marcarOrcamentoRecusado(id){
+    return this._mudarStatusOrcamento(id, 'recusado', ['rascunho','enviado']);
+  },
+  /** Enviado/Recusado → Rascunho de novo — pra poder editar e remandar. Nunca a partir de "aprovado" (definitivo). */
+  voltarOrcamentoParaRascunho(id){
+    return this._mudarStatusOrcamento(id, 'rascunho', ['enviado','recusado']);
+  },
+  /**
+   * Aprova o orçamento e gera a venda de verdade com 1 clique — pedido
+   * explícito da Mayara. Reaproveita Store.addVenda tal como já existe
+   * (desconta estoque dos produtos, gera a Entrada financeira quando
+   * status='pago', tudo igual a uma venda lançada manualmente) — nenhuma
+   * lógica de estoque/caixa é duplicada aqui.
+   * dadosVenda: { data, formaPagamento, status:'pago'|'fiado' } — campos
+   * que o orçamento em si não carrega (são decisão do momento da venda,
+   * não do documento/proposta).
+   */
+  aprovarOrcamento(id, dadosVenda){
+    const orc = this.getOrcamento(id);
+    if(!orc) return {erro:'Orçamento não encontrado.'};
+    if(orc.status==='aprovado') return {erro:'Este orçamento já foi aprovado.'};
+    if(!orc.itens || orc.itens.length===0) return {erro:'Adicione ao menos um produto ao orçamento antes de aprovar.'};
+    const cliente = orc.clienteId ? this.getCliente(orc.clienteId) : null;
+    const venda = this.addVenda({
+      data: (dadosVenda && dadosVenda.data) || new Date().toISOString().substring(0,10),
+      clienteId: orc.clienteId,
+      clienteNome: cliente ? cliente.nome : '',
+      formaPagamento: (dadosVenda && dadosVenda.formaPagamento) || '',
+      status: (dadosVenda && dadosVenda.status) || 'pago',
+      frete: orc.frete,
+      descricao: `Venda gerada do orçamento nº ${orc.numero}`,
+      itens: orc.itens.map(it=>({
+        tipo:'produto', fichaId: it.fichaId, quantidade: it.quantidade, precoUnitario: it.precoUnitario,
+        tamanho: it.tamanho, corId: it.corId, corNome: it.corNome
+      }))
+    });
+    orc.status = 'aprovado';
+    orc.vendaId = venda.id;
+    _persistir(_sb().from('orcamentos').update({ status:'aprovado', venda_id: venda.id }).eq('id', id), 'orçamento (aprovação)');
+    return {ok:true, orcamento:orc, venda};
+  },
+  /**
+   * Exclui o orçamento (e seus itens, em cascata no banco). Um orçamento
+   * já aprovado nunca pode ser excluído por aqui — ele já virou uma venda
+   * de verdade (Store.removeVenda cuida de desfazer uma venda, se for o
+   * caso); excluir o documento perderia o rastro de qual orçamento deu
+   * origem a ela.
+   */
+  removeOrcamento(id){
+    const orc = this.getOrcamento(id);
+    if(!orc) return {erro:'Orçamento não encontrado.'};
+    if(orc.status==='aprovado') return {erro:'Este orçamento já foi aprovado e virou venda — não pode ser excluído (perderia o vínculo com a venda gerada).'};
+    this._state.orcamentos = this._state.orcamentos.filter(o=>o.id!==id);
+    _persistir(_sb().from('orcamentos').delete().eq('id', id), `remoção do orçamento nº ${orc.numero}`);
+    return {ok:true};
   },
 
   /* ---------------- ETAPA 4: SERVIÇOS ---------------- */
