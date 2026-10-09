@@ -2296,3 +2296,28 @@ Resultado: zero produto "sobrando", histórico intacto, sem precisar arquivar na
 
 1. Rode `sql/042_ficha_arquivada.sql` no Supabase (SQL Editor).
 2. Suba os arquivos alterados: `index.html` (versão `?v=82`), `js/store.js`, `js/render-fichas.js` e `js/render-catalogo.js`.
+
+## 84. Campo de busca + filtro por categoria na aba Catálogo
+
+Pedido da Mayara, com print da lista de Catálogo cheia de produtos (53 no caso, precisando rolar a tela toda pra achar um): *"QUERO UM CAMPUS DE PESQUISA E DE FILTRO POR CATEGORIA DENTRO DA ABA CATALAGO"*.
+
+A lista de Produtos (Fichas Técnicas) já tinha um campo de busca — mas Cadastros → Catálogo (a tela que lista os mesmos produtos pra gerenciar visibilidade/pronta entrega/encomenda na vitrine) ainda não tinha nenhum jeito de filtrar.
+
+**Feito.** A tela de Catálogo ganhou, bem acima da lista de produtos:
+- Um campo de **busca por nome** (mesmo comportamento de Produtos: ignora acento e maiúscula/minúscula).
+- Um **select de categoria** — lista só as categorias que de fato têm produto no catálogo (ordenado, sem repetir), com "Todas as categorias" como opção inicial.
+- Os dois filtros se combinam (busca "nike" + categoria "Sapatos" mostra só os Nikes daquela categoria).
+- Sem nenhum resultado, aparece "Nenhum produto encontrado...". Limpar a busca ou voltar pra "Todas as categorias" devolve a lista inteira.
+- Clicar numa das pílulas (Visível/Pronta entrega/Sob encomenda) direto na lista **não reseta mais** o filtro nem apaga o que foi digitado — antes, clicar numa pílula recarregava a tela inteira (`App.rerender()`), o que voltaria o filtro do zero a cada clique; agora só a lista de produtos é redesenhada.
+
+**Por baixo do capô.**
+- **`js/render-catalogo.js`:** `window._catalogoBusca`/`window._catalogoFiltroCategoria` (reiniciados ao abrir a tela, mesmo padrão de `window._buscaProdutos` em Fichas Técnicas); a lista de produtos foi isolada numa função própria, `renderCatalogoListaProdutos()`, que redesenha só o container `#catalogoListaProdutosContainer` (sem recarregar a tela toda, pra não perder foco do campo de busca nem recolher os cards de Configurações da vitrine/Frete); `_catalogoOpcoesFiltroCategoriaHtml()` monta o select a partir das categorias realmente presentes entre os produtos; as 3 funções de pílula (`_catalogoListaAlternarVisivel`/`ProntaEntrega`/`Encomenda`) passaram a chamar `renderCatalogoListaProdutos()` em vez de `App.rerender()`.
+
+### 84. Testes realizados
+
+- **`tests/test-catalogo-busca-filtro-categoria-render.js`** (novo, 16 verificações): campo de busca e select de categoria aparecem; select lista só as categorias presentes, ordenadas, sem repetir; busca por nome (maiúscula/acento) filtra; filtro por categoria filtra; busca + categoria juntos (E); "Nenhum produto encontrado" quando não bate nada; limpar os filtros devolve a lista cheia; produto arquivado nunca aparece; clicar numa pílula não reseta o filtro ativo nem o texto digitado.
+- **Regressão completa** (todos os 85 arquivos de teste, incluindo o novo): 84 passando; a única falha (`tests/test-ui-smoke.js`) é a mesma pré-existente (banco configurado com credenciais reais), sem relação com esta entrega.
+
+### 84. O que rodar
+
+Nenhum SQL novo. Suba os arquivos alterados: `index.html` (versão `?v=83`) e `js/render-catalogo.js`.

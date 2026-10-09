@@ -31,6 +31,17 @@ const CATALOGO_PRESET_TAMANHOS = {
   roupas:   { nome: 'Roupas (PP, P, M, G, GG, XG)', linhas: ['PP','P','M','G','GG','XG'].map((t,i)=>({ tamanho: t, ordem: i+1 })) }
 };
 
+/* Fase 4, parte 84 — pedido da Mayara, com print da lista de Catálogo
+ * cheia de produtos (53 no caso): "quero um campo de pesquisa e de
+ * filtro por categoria dentro da aba catalago". Mesmo padrão já usado em
+ * Produtos/Fichas Técnicas (window._buscaProdutos) — texto digitado
+ * filtra pelo nome (sem acento/maiúscula) e o select de categoria filtra
+ * pela categoria do produto; os dois juntos (e). Reiniciados sempre que
+ * a tela é aberta de novo, pra nunca reabrir o Catálogo já filtrado de
+ * uma visita anterior sem a usuária perceber. */
+window._catalogoBusca = window._catalogoBusca || '';
+window._catalogoFiltroCategoria = window._catalogoFiltroCategoria || 'todas';
+
 /** Cadastros → Catálogo: lista todos os produtos cadastrados, cada linha leva
  * para renderCatalogoProduto (onde o catálogo daquele produto é editado).
  *
@@ -45,13 +56,14 @@ const CATALOGO_PRESET_TAMANHOS = {
  * cá, retrátil e recolhido por padrão, antes da lista de produtos. */
 function renderCatalogo(root){
   const state = Store.get();
+  window._catalogoBusca = '';
+  window._catalogoFiltroCategoria = 'todas';
   // "Arquivar produto" (Fase 4, parte 83) — produto arquivado nunca
   // aparece aqui (nem como opção de catálogo): já foi descontinuado de
   // propósito, inclusive desligando visivelCatalogo automaticamente ao
   // arquivar (ver Store.arquivarFicha). Gerenciar/desarquivar um produto
   // arquivado é feito em Produtos (Fichas Técnicas), não aqui.
   const fichas = state.fichas.filter(f=>!f.arquivado).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
-  const visiveis = fichas.filter(f=>f.visivelCatalogo).length;
 
   root.innerHTML = `
     <div class="card catalogo-config-card">
@@ -180,20 +192,84 @@ function renderCatalogo(root){
       ${fichas.length===0 ? `
         <p class="small-muted">Nenhum produto cadastrado ainda. Cadastre primeiro em Produtos (menu Estoque).</p>
       ` : `
-        <p class="small-muted" style="margin-bottom:14px;">${visiveis} de ${fichas.length} produto(s) visível(is) no catálogo agora.</p>
-        <div class="catalogo-lista-scroll">
-          <div class="catalogo-lista-legenda">
-            <span class="catalogo-legenda-item"><span class="catalogo-legenda-dot catalogo-legenda-dot-visivel"></span>Visível no catálogo</span>
-            <span class="catalogo-legenda-item"><span class="catalogo-legenda-dot catalogo-legenda-dot-prontaentrega"></span>Pronta entrega</span>
-            <span class="catalogo-legenda-item"><span class="catalogo-legenda-dot catalogo-legenda-dot-encomenda"></span>Sob encomenda</span>
-            <span class="catalogo-legenda-dica">Clique numa pílula pra marcar/desmarcar, sem precisar abrir o produto</span>
+        <div class="toolbar-row" style="margin-bottom:12px;">
+          <div class="field" style="margin:0;max-width:320px;flex:1;">
+            <input type="text" id="cat_busca" placeholder="🔎 Buscar produto pelo nome..." value="${escapeHtml(window._catalogoBusca)}" oninput="mudarCatalogoBusca(this.value)">
           </div>
-          <div class="catalogo-lista">
-            ${fichas.map(f=>_catalogoListaLinhaHtml(f)).join('')}
+          <div class="field" style="margin:0;min-width:200px;">
+            <select id="cat_filtroCategoria" onchange="mudarCatalogoFiltroCategoria(this.value)">
+              ${_catalogoOpcoesFiltroCategoriaHtml(fichas, window._catalogoFiltroCategoria)}
+            </select>
           </div>
         </div>
+        <div id="catalogoListaProdutosContainer"></div>
       `}
     </div>
+  `;
+  if(fichas.length>0) renderCatalogoListaProdutos();
+}
+
+/** Opções do select de filtro por categoria — monta a partir das categorias
+ * realmente presentes entre os produtos do catálogo (não da lista cadastrada
+ * em Categorias, que pode ter categoria sem nenhum produto ainda, ou produto
+ * velho com um nome de categoria que já nem existe mais lá). */
+function _catalogoOpcoesFiltroCategoriaHtml(fichas, categoriaAtual){
+  const categorias = [...new Set(fichas.map(f=>f.categoria).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR',{sensitivity:'base'}));
+  return `
+    <option value="todas" ${categoriaAtual==='todas'?'selected':''}>Todas as categorias</option>
+    ${categorias.map(c=>`<option value="${escapeHtml(c)}" ${categoriaAtual===c?'selected':''}>${escapeHtml(c)}</option>`).join('')}
+  `;
+}
+
+/** Filtra a lista pelo texto digitado (busca por nome) — pedido da Mayara:
+ * "quero um campo de pesquisa e de filtro por categoria dentro da aba
+ * catalago". Mesmo padrão de window._buscaProdutos em Fichas Técnicas. */
+function mudarCatalogoBusca(valor){
+  window._catalogoBusca = valor || '';
+  renderCatalogoListaProdutos();
+}
+
+function mudarCatalogoFiltroCategoria(valor){
+  window._catalogoFiltroCategoria = valor || 'todas';
+  renderCatalogoListaProdutos();
+}
+
+/** Recalcula e redesenha só a lista de produtos (busca + categoria), sem
+ * re-renderizar a tela inteira — assim o campo de busca não perde o foco
+ * a cada letra digitada, e os cards de Configurações da vitrine/Frete
+ * (retráteis) não piscam/recolhem à toa. */
+function renderCatalogoListaProdutos(){
+  const container = document.getElementById('catalogoListaProdutosContainer');
+  if(!container) return;
+  const state = Store.get();
+  const fichas = state.fichas.filter(f=>!f.arquivado).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+  const visiveis = fichas.filter(f=>f.visivelCatalogo).length;
+  const _semAcento = (t) => (t||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
+  const busca = _semAcento(window._catalogoBusca);
+  const categoria = window._catalogoFiltroCategoria || 'todas';
+  const fichasFiltradas = fichas
+    .filter(f => categoria==='todas' || f.categoria===categoria)
+    .filter(f => !busca || _semAcento(f.nome).includes(busca));
+  const filtroAtivo = !!busca || categoria!=='todas';
+
+  container.innerHTML = `
+    <p class="small-muted" style="margin-bottom:4px;">${visiveis} de ${fichas.length} produto(s) visível(is) no catálogo agora.</p>
+    ${filtroAtivo ? `<p class="small-muted" style="margin-bottom:14px;">Mostrando ${fichasFiltradas.length} de ${fichas.length} produto(s)${busca?` para "${escapeHtml(window._catalogoBusca)}"`:''}${categoria!=='todas'?` em "${escapeHtml(categoria)}"`:''}.</p>` : ''}
+    ${fichasFiltradas.length===0 ? `
+      <p class="small-muted">Nenhum produto encontrado${busca?` para "${escapeHtml(window._catalogoBusca)}"`:''}${categoria!=='todas'?` na categoria "${escapeHtml(categoria)}"`:''}.</p>
+    ` : `
+      <div class="catalogo-lista-scroll">
+        <div class="catalogo-lista-legenda">
+          <span class="catalogo-legenda-item"><span class="catalogo-legenda-dot catalogo-legenda-dot-visivel"></span>Visível no catálogo</span>
+          <span class="catalogo-legenda-item"><span class="catalogo-legenda-dot catalogo-legenda-dot-prontaentrega"></span>Pronta entrega</span>
+          <span class="catalogo-legenda-item"><span class="catalogo-legenda-dot catalogo-legenda-dot-encomenda"></span>Sob encomenda</span>
+          <span class="catalogo-legenda-dica">Clique numa pílula pra marcar/desmarcar, sem precisar abrir o produto</span>
+        </div>
+        <div class="catalogo-lista">
+          ${fichasFiltradas.map(f=>_catalogoListaLinhaHtml(f)).join('')}
+        </div>
+      </div>
+    `}
   `;
 }
 
@@ -475,7 +551,7 @@ function _catalogoListaAlternarVisivel(fichaId){
   const ficha = Store.getFicha(fichaId);
   if(!ficha) return;
   Store.updateFicha(fichaId, { visivelCatalogo: !ficha.visivelCatalogo });
-  App.rerender();
+  renderCatalogoListaProdutos();
   showToast(ficha.visivelCatalogo ? 'Produto visível no catálogo.' : 'Produto tirado do catálogo.');
 }
 
@@ -494,7 +570,7 @@ function _catalogoListaAlternarProntaEntrega(fichaId){
   if(!ficha || ficha.temVariacao) return;
   const ligarAgora = !(ficha.estoqueQtd > 0);
   Store.updateFicha(fichaId, { estoqueQtd: ligarAgora ? 1 : 0 });
-  App.rerender();
+  renderCatalogoListaProdutos();
   showToast(ligarAgora ? 'Marcado como pronta entrega.' : 'Marcado sem estoque (fora de pronta entrega).');
 }
 
@@ -506,7 +582,7 @@ function _catalogoListaAlternarEncomenda(fichaId){
   const ficha = Store.getFicha(fichaId);
   if(!ficha) return;
   Store.updateFicha(fichaId, { aceitaEncomenda: !ficha.aceitaEncomenda });
-  App.rerender();
+  renderCatalogoListaProdutos();
   showToast(ficha.aceitaEncomenda ? 'Produto aceita encomenda.' : 'Encomenda desligada para este produto.');
 }
 
