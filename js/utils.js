@@ -18,6 +18,34 @@ function fmtNum(v, casas=0){
   const n = Number(v);
   return (isFinite(n) ? n : 0).toLocaleString('pt-BR', {minimumFractionDigits:casas, maximumFractionDigits:casas});
 }
+/* Fase 4, parte 86 — endereço completo do cliente (cadastro de Clientes),
+   usado na tela do orçamento e no PDF gerado pra enviar ao cliente. Todos os
+   campos são opcionais; monta só com o que existir e devolve '' se não tiver
+   nenhum (pra quem chama poder decidir se esconde a linha toda). */
+function formatarEnderecoCliente(cliente){
+  if(!cliente) return '';
+  const rua = (cliente.enderecoRua||'').trim();
+  const numero = (cliente.enderecoNumero||'').trim();
+  const complemento = (cliente.enderecoComplemento||'').trim();
+  const bairro = (cliente.enderecoBairro||'').trim();
+  const cidade = (cliente.enderecoCidade||'').trim();
+  const estado = (cliente.enderecoEstado||'').trim();
+  const cep = (cliente.enderecoCep||'').trim();
+
+  const linha1Partes = [];
+  if(rua) linha1Partes.push(numero ? `${rua}, ${numero}` : rua);
+  else if(numero) linha1Partes.push(numero);
+  if(complemento) linha1Partes.push(complemento);
+  const linha1 = linha1Partes.join(' - ');
+
+  const linha2Partes = [];
+  if(bairro) linha2Partes.push(bairro);
+  if(cidade || estado) linha2Partes.push([cidade, estado].filter(Boolean).join(' - '));
+  const linha2 = linha2Partes.join(', ');
+
+  const partesFinais = [linha1, linha2, cep ? `CEP ${cep}` : ''].filter(Boolean);
+  return partesFinais.join(', ');
+}
 function escapeHtml(str){
   if(str==null) return '';
   return String(str).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

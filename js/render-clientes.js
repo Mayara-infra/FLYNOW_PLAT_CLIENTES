@@ -81,6 +81,16 @@ function abrirFormCliente(id){
       <div class="field"><label>Telefone</label><input type="text" id="cli_telefone" value="${item?escapeHtml(item.telefone):''}" placeholder="Opcional"></div>
       <div class="field"><label>Observações</label><input type="text" id="cli_observacoes" value="${item?escapeHtml(item.observacoes):''}" placeholder="Opcional"></div>
     </div>
+    <h4 style="margin:18px 0 10px;">Endereço (opcional — aparece no orçamento/PDF)</h4>
+    <div class="form-grid">
+      <div class="field" style="grid-column:1/-1;"><label>Rua / Logradouro</label><input type="text" id="cli_enderecoRua" value="${item?escapeHtml(item.enderecoRua):''}"></div>
+      <div class="field"><label>Número</label><input type="text" id="cli_enderecoNumero" value="${item?escapeHtml(item.enderecoNumero):''}"></div>
+      <div class="field"><label>Complemento</label><input type="text" id="cli_enderecoComplemento" value="${item?escapeHtml(item.enderecoComplemento):''}" placeholder="Apto, bloco, etc."></div>
+      <div class="field"><label>Bairro</label><input type="text" id="cli_enderecoBairro" value="${item?escapeHtml(item.enderecoBairro):''}"></div>
+      <div class="field"><label>Cidade</label><input type="text" id="cli_enderecoCidade" value="${item?escapeHtml(item.enderecoCidade):''}"></div>
+      <div class="field"><label>Estado (UF)</label><input type="text" id="cli_enderecoEstado" maxlength="2" style="text-transform:uppercase;" value="${item?escapeHtml(item.enderecoEstado):''}" placeholder="Ex: SP"></div>
+      <div class="field"><label>CEP</label><input type="text" id="cli_enderecoCep" value="${item?escapeHtml(item.enderecoCep):''}"></div>
+    </div>
     <div class="modal-actions">
       <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
       <button class="btn btn-primary" onclick="salvarCliente(${item?`'${item.id}'`:'null'})">Salvar</button>
@@ -91,7 +101,13 @@ function abrirFormCliente(id){
 function salvarCliente(id){
   const nome = txtInput('cli_nome');
   if(!nome){ setErro('cli_nome', true); showToast('Informe o nome do cliente.', 'erro'); return; }
-  const dados = { nome, telefone: txtInput('cli_telefone'), observacoes: txtInput('cli_observacoes') };
+  const dados = {
+    nome, telefone: txtInput('cli_telefone'), observacoes: txtInput('cli_observacoes'),
+    enderecoRua: txtInput('cli_enderecoRua'), enderecoNumero: txtInput('cli_enderecoNumero'),
+    enderecoComplemento: txtInput('cli_enderecoComplemento'), enderecoBairro: txtInput('cli_enderecoBairro'),
+    enderecoCidade: txtInput('cli_enderecoCidade'), enderecoEstado: (txtInput('cli_enderecoEstado')||'').toUpperCase(),
+    enderecoCep: txtInput('cli_enderecoCep')
+  };
   if(id) Store.updateCliente(id, dados); else Store.addCliente(dados);
   Modal.closeCustom();
   App.rerender();

@@ -227,6 +227,7 @@ function renderOrcamentoDetalhe(root, id){
             ${vencido ? `<span class="badge badge-alerta" title="Data de validade já passou">⚠️ validade vencida</span>` : ''}
           </h2>
           <p>${cliente?`Cliente: <b>${escapeHtml(cliente.nome)}</b>${cliente.telefone?` · ${escapeHtml(cliente.telefone)}`:''}`:'<span style="color:var(--erro)">Sem cliente selecionado</span>'} · Emitido em ${fmtData(orc.dataEmissao)}</p>
+          ${cliente && formatarEnderecoCliente(cliente) ? `<p class="small-muted" style="margin-top:2px;">📍 ${escapeHtml(formatarEnderecoCliente(cliente))}</p>` : ''}
         </div>
         <div class="actions">
           <button class="btn btn-secondary btn-sm" onclick="gerarPDFOrcamento('${orc.id}')">📄 Gerar PDF</button>

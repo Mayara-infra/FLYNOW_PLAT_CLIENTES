@@ -349,6 +349,16 @@ function gerarPDFOrcamento(orcamentoId){
       doc.text(cliente.telefone, pageWidth-margin, y, {align:'right'});
       y += 18;
     }
+    const enderecoCliente = cliente ? formatarEnderecoCliente(cliente) : '';
+    if(enderecoCliente){
+      doc.setFont('helvetica','normal'); doc.setTextColor(90,100,110);
+      doc.text('Endereço', margin, y);
+      doc.setFont('helvetica','bold'); doc.setTextColor(33,31,51);
+      // Endereço pode ser longo — quebra em até 2 linhas pra não vazar da página.
+      const enderecoLinhas = doc.splitTextToSize(enderecoCliente, 320);
+      doc.text(enderecoLinhas, pageWidth-margin, y, {align:'right'});
+      y += 18 * enderecoLinhas.length;
+    }
     if(orc.dataValidade){
       doc.setFont('helvetica','normal'); doc.setTextColor(90,100,110);
       doc.text('Válido até', margin, y);

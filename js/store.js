@@ -477,7 +477,11 @@ const Store = {
 
     // ---------------- Etapa 3 ----------------
     estado.clientes = (clientesRes.data || []).map(c=>({
-      id: c.id, nome: c.nome, telefone: c.telefone || '', observacoes: c.observacoes || '', criadoEm: c.criado_em
+      id: c.id, nome: c.nome, telefone: c.telefone || '', observacoes: c.observacoes || '', criadoEm: c.criado_em,
+      // Fase 4, parte 86 — endereço completo (opcional), usado no orçamento/PDF.
+      enderecoCep: c.endereco_cep || '', enderecoRua: c.endereco_rua || '', enderecoNumero: c.endereco_numero || '',
+      enderecoComplemento: c.endereco_complemento || '', enderecoBairro: c.endereco_bairro || '',
+      enderecoCidade: c.endereco_cidade || '', enderecoEstado: c.endereco_estado || ''
     }));
 
     const itensPorVenda = {};
@@ -2640,10 +2644,19 @@ const Store = {
   /* ---------------- ETAPA 3: CLIENTES ---------------- */
   addCliente(dados){
     const id = uuidv4();
-    const item = { id, nome: dados.nome, telefone: dados.telefone || '', observacoes: dados.observacoes || '', criadoEm: new Date().toISOString() };
+    const item = {
+      id, nome: dados.nome, telefone: dados.telefone || '', observacoes: dados.observacoes || '', criadoEm: new Date().toISOString(),
+      // Fase 4, parte 86 — endereço completo (todos os campos opcionais).
+      enderecoCep: dados.enderecoCep || '', enderecoRua: dados.enderecoRua || '', enderecoNumero: dados.enderecoNumero || '',
+      enderecoComplemento: dados.enderecoComplemento || '', enderecoBairro: dados.enderecoBairro || '',
+      enderecoCidade: dados.enderecoCidade || '', enderecoEstado: dados.enderecoEstado || ''
+    };
     this._state.clientes.push(item);
     _persistir(_sb().from('clientes').insert({
-      id, company_id: this._companyId, nome: item.nome, telefone: item.telefone, observacoes: item.observacoes
+      id, company_id: this._companyId, nome: item.nome, telefone: item.telefone, observacoes: item.observacoes,
+      endereco_cep: item.enderecoCep, endereco_rua: item.enderecoRua, endereco_numero: item.enderecoNumero,
+      endereco_complemento: item.enderecoComplemento, endereco_bairro: item.enderecoBairro,
+      endereco_cidade: item.enderecoCidade, endereco_estado: item.enderecoEstado
     }), `cliente "${item.nome}"`);
     return item;
   },
@@ -2655,7 +2668,10 @@ const Store = {
     if(!item) return null;
     Object.assign(item, dados);
     _persistir(_sb().from('clientes').update({
-      nome: item.nome, telefone: item.telefone, observacoes: item.observacoes
+      nome: item.nome, telefone: item.telefone, observacoes: item.observacoes,
+      endereco_cep: item.enderecoCep, endereco_rua: item.enderecoRua, endereco_numero: item.enderecoNumero,
+      endereco_complemento: item.enderecoComplemento, endereco_bairro: item.enderecoBairro,
+      endereco_cidade: item.enderecoCidade, endereco_estado: item.enderecoEstado
     }).eq('id', id), `cliente "${item.nome}"`);
     return item;
   },

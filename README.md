@@ -2355,3 +2355,32 @@ Antes de construir, te mandei o que entendi e 3 perguntas (via as opções que t
 
 1. Rode `sql/043_orcamentos.sql` no Supabase (SQL Editor).
 2. Suba os arquivos alterados: `index.html` (versão `?v=84`), `js/store.js`, `js/app.js`, `js/export-pdf.js` e o novo `js/render-orcamentos.js`.
+
+## 86. Endereço completo no cadastro de Clientes (aparece no orçamento/PDF)
+
+Pedido da Mayara, na sequência direta da entrega #85: *"quero que no cadastro do cliente eu cadastre o endereço completo, para que possa aparecer no orçamento quando fizer"*.
+
+**Feito.** O formulário de cliente (Cadastros → Clientes) ganhou uma seção nova, **"Endereço (opcional)"**, com Rua/Logradouro, Número, Complemento, Bairro, Cidade, Estado (UF) e CEP — todos opcionais, já que nem todo cliente precisa de endereço completo e nenhum cliente antigo tinha isso cadastrado.
+
+- O Estado é salvo sempre em maiúscula, não importa como você digitar.
+- O endereço aparece formatado (ex: *"Rua das Flores, 123 - Apto 4B, Aldeota, Fortaleza - CE, CEP 60150-160"*) em dois lugares: na **tela de detalhe do orçamento** (abaixo do nome/telefone do cliente) e no **PDF do orçamento** (nova linha "Endereço", quebrando em 2 linhas se for longo, pra nunca vazar da página).
+- Se o cliente não tiver nenhum campo de endereço preenchido, a linha simplesmente não aparece em nenhum dos dois lugares — sem espaço vazio ou "não informado" poluindo a tela/PDF.
+- Cliente com endereço parcial (por exemplo, só cidade e estado, sem rua) mostra só o que tem, sem vírgula ou hífen sobrando.
+
+**Por baixo do capô.**
+- **`sql/044_clientes_endereco.sql`:** 7 colunas novas em `clientes` (`endereco_cep`, `endereco_rua`, `endereco_numero`, `endereco_complemento`, `endereco_bairro`, `endereco_cidade`, `endereco_estado`), todas opcionais.
+- **`js/utils.js`:** nova função `formatarEnderecoCliente(cliente)` — monta a linha de endereço só com os campos que existirem, e devolve string vazia se não tiver nenhum (reaproveitada nos dois lugares que mostram endereço, pra nunca ficar fora de sincronia).
+- **`js/store.js`:** os 7 campos novos mapeados em `_carregarDoSupabase`, `addCliente` e `updateCliente`.
+- **`js/render-clientes.js`:** novos campos no formulário de cliente (`abrirFormCliente`/`salvarCliente`).
+- **`js/render-orcamentos.js`:** linha de endereço (📍) na tela de detalhe do orçamento, logo abaixo do cliente.
+- **`js/export-pdf.js`:** nova linha "Endereço" no PDF do orçamento (`gerarPDFOrcamento`), com quebra automática de linha pra endereços longos.
+
+### 86. Testes realizados
+
+- **`tests/test-cliente-endereco-render.js`** (novo, 27 verificações): campos novos aparecem no formulário; criar cliente com endereço completo persiste tudo certo (Store e payload do banco, com Estado sempre em maiúscula); editar um cliente antigo sem endereço não quebra e aceita endereço parcial; endereço aparece formatado na tela do orçamento e no PDF; cliente sem nenhum campo de endereço não mostra linha nenhuma; `formatarEnderecoCliente` nunca quebra com cliente nulo ou campos faltando.
+- **Regressão completa** (todos os 87 arquivos de teste, incluindo o novo): 86 passando; a única falha (`tests/test-ui-smoke.js`) é a mesma pré-existente (banco configurado com credenciais reais), sem relação com esta entrega.
+
+### 86. O que rodar
+
+1. Rode `sql/044_clientes_endereco.sql` no Supabase (SQL Editor).
+2. Suba os arquivos alterados: `index.html` (versão `?v=85`), `js/utils.js`, `js/store.js`, `js/render-clientes.js`, `js/render-orcamentos.js` e `js/export-pdf.js`.
