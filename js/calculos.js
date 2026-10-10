@@ -1197,6 +1197,26 @@ const Calc = {
     return this.parcelasCartaoNoMes(comprasCartao, mes, ano).reduce((s,l)=>s+(Number(l.parcela.valor)||0), 0);
   },
 
+  /**
+   * Fase 4, parte 89 — pedido da usuária: "quero uma coluna de quantas
+   * parcelas eu já paguei, tipo 2/5, 5/12". Conta quantas parcelas da
+   * compra já venceram até hoje (dataPrevista <= hoje), de um total de N —
+   * é só uma CONTAGEM POR DATA (mesmo espírito do resto desta tela: nunca
+   * vira Saída nem status "pago" de verdade sozinha, é sempre previsão).
+   * `hojeStr` é opcional (testável), formato 'AAAA-MM-DD'; sem ele usa a
+   * data de hoje de verdade.
+   * Devolve: { pagas, total, faltamUltima } — `faltamUltima` é true quando
+   * só falta 1 parcela pra terminar (a atual já é a última, ou já pagou
+   * todas) — usado pra mostrar um emoji comemorando que já está acabando.
+   */
+  parcelasPagasCompraCartao(compra, hojeStr){
+    const hoje = hojeStr || new Date().toISOString().substring(0,10);
+    const todas = this.parcelasCompraCartao(compra);
+    const pagas = todas.filter(p=>p.dataPrevista <= hoje).length;
+    const total = todas.length;
+    return { pagas, total, faltamUltima: (total - pagas) <= 1 };
+  },
+
   /* ---------------------------------------------------------------
      ANÁLISE FLYNOW (Dashboard)
      Mesma regra de sempre: nunca inventa dado. A "meta sugerida" é uma

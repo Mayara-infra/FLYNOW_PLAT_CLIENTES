@@ -85,7 +85,7 @@ function renderCardComprasCartaoHtml(state, mes, ano){
       ${compras.length===0 ? `<p class="small-muted">Nenhuma compra no cartão cadastrada.</p>` : `
       <div style="overflow-x:auto;">
       <table class="data-table">
-        <thead><tr><th>Cartão</th><th>Item</th><th>Fornecedor</th><th>Categoria</th><th class="num">Valor total</th><th>Parcelas</th><th class="num">Parcela em ${NOMES_MESES[mes-1]}/${ano}</th><th></th></tr></thead>
+        <thead><tr><th>Cartão</th><th>Item</th><th>Fornecedor</th><th>Categoria</th><th class="num">Valor total</th><th>Parcelas</th><th>Pagas</th><th class="num">Parcela em ${NOMES_MESES[mes-1]}/${ano}</th><th></th></tr></thead>
         <tbody>
           ${[...compras].sort((a,b)=>b.dataCompra.localeCompare(a.dataCompra)).map(c=>{
             const cartao = c.cartaoId ? state.cartoes.find(ct=>ct.id===c.cartaoId) : null;
@@ -100,6 +100,7 @@ function renderCardComprasCartaoHtml(state, mes, ano){
               <td data-label="Categoria">${categoria?escapeHtml(categoria.nome):'<span class="small-muted" title="Sem categoria, não aparece no comparativo acima">não definida</span>'}</td>
               <td data-label="Valor total" class="num">${fmtBRL(c.valorTotal)}</td>
               <td data-label="Parcelas">${c.parcelas}x de ${fmtBRL(c.valorTotal/c.parcelas)} <button class="btn-icon" title="Ver todas as parcelas" onclick="verParcelasCompraCartao('${c.id}')">👁️</button></td>
+              <td data-label="Pagas">${_progressoParcelasCartaoHtml(c)}</td>
               <td data-label="Parcela em ${NOMES_MESES[mes-1]}/${ano}" class="num">${parcelaDoMes ? `<b>${fmtBRL(parcelaDoMes.valor)}</b>` : '<span class="small-muted">—</span>'}</td>
               <td data-label="" style="text-align:right;">
                 <button class="btn-icon" onclick="abrirFormCompraCartao('${c.id}')">✏️</button>
@@ -112,6 +113,22 @@ function renderCardComprasCartaoHtml(state, mes, ano){
       </div>`}
     </div>
   `;
+}
+
+/**
+ * Fase 4, parte 89 — pedido da usuária: "quero uma coluna de quantas
+ * parcelas eu já paguei, tipo 2/5, 5/12, e tambem me avisar quando for a
+ * ultima parcela colocar um emogi comemorando que ja esta acabando".
+ * Mostra "X/Y" (quantas parcelas já venceram até hoje, do total) e, quando
+ * só falta 1 parcela pra terminar (a atual já é a última, ou já pagou
+ * todas), acrescenta um 🎉 — ver Calc.parcelasPagasCompraCartao.
+ */
+function _progressoParcelasCartaoHtml(compra){
+  const { pagas, total, faltamUltima } = Calc.parcelasPagasCompraCartao(compra);
+  const texto = `${pagas}/${total}`;
+  if(!faltamUltima) return texto;
+  const completo = pagas >= total;
+  return `${texto} <span title="${completo?'Última parcela já paga — compra quitada!':'Só falta a última parcela!'}">🎉</span>`;
 }
 
 /**

@@ -2452,3 +2452,26 @@ Pedido da Mayara, com 1 print (uma "Editar entrada" gerada automaticamente mostr
 1. Rode `sql/046_orcamento_arquivado.sql` no Supabase (SQL Editor).
 2. Suba os arquivos alterados: `index.html` (versão `?v=87`), `js/store.js` e `js/render-orcamentos.js`.
 3. Nada precisa ser preenchido manualmente — a próxima vez que você aprovar um orçamento, é só escolher a categoria na tela de aprovação (o cliente já vem sozinho).
+
+## 89. Progresso das parcelas no cartão — coluna "X/Y" + emoji quando está acabando
+
+Pedido da Mayara, com 1 print da tela "Planejado x Realizado":
+
+*"QUERO UMA COLUNA DE QUANTAS PARECLAS EU JA PAGUEI, TIPO 2/5, 5/12, E TAMBEM ME AVISAR QUANDO FOR A ULTIMA PARCELA COLOCAR UM EMOGI COMEMORANDO QUE JA ESTA ACABANDO"*
+
+**Feito.** A tabela "Compras no cartão de crédito" (dentro de Planejado x Realizado) ganhou uma nova coluna, **"Pagas"**, mostrando quantas parcelas já venceram até hoje sobre o total — exatamente no formato que você pediu, tipo **"2/9"** ou **"4/5"**. Quando só falta a última parcela pra quitar a compra (ou ela já foi totalmente quitada), aparece um **🎉** do lado, pra você bater o olho e já saber que está acabando.
+
+Importante: essa contagem é só pela **data** de cada parcela (mesmo espírito do resto dessa tela — nunca vira uma Saída nem um "pago" de verdade sozinha, é sempre previsão). Ou seja, ela conta como "paga" qualquer parcela cujo mês/dia de vencimento já passou, não importa se você realmente já quitou a fatura do cartão ou não — é um indicador de progresso no tempo, não um controle de pagamento de fatura.
+
+**Por baixo do capô.**
+- **`js/calculos.js`:** nova função `Calc.parcelasPagasCompraCartao(compra, hojeStr)` — reaproveita `Calc.parcelasCompraCartao` (já existente) e conta quantas parcelas têm `dataPrevista` menor ou igual a hoje. Devolve `{ pagas, total, faltamUltima }`, onde `faltamUltima` fica `true` quando só resta 1 parcela (a atual já é a última) ou quando já pagou todas — esse é o sinal usado pra mostrar o emoji.
+- **`js/render-planejado.js`:** nova coluna "Pagas" na tabela de Compras no cartão, com o novo helper `_progressoParcelasCartaoHtml`.
+
+### 89. Testes realizados
+
+- **`tests/test-progresso-parcelas-cartao-render.js`** (novo, 14 verificações): confere o cálculo de `Calc.parcelasPagasCompraCartao` com 3 cenários (no meio do caminho, quase acabando, já quitada) e confirma que a coluna nova aparece na tabela com o texto certo ("2/9", "4/5", "3/3") e o emoji 🎉 só aparece quando falta a última parcela ou já terminou — nunca no meio do caminho. Como o cálculo usa a data de hoje de verdade quando chamado pela tela (sem o parâmetro opcional `hojeStr`), o teste "congela" a data do sistema num valor fixo (10/10/2026) só dentro da página de teste, pra o resultado não depender do dia em que o teste é rodado.
+- **Regressão completa** (todos os 89 arquivos de teste, incluindo o novo): 88 passando; a única falha (`tests/test-ui-smoke.js`) é a mesma pré-existente (banco configurado com credenciais reais), sem relação com esta entrega.
+
+### 89. O que rodar
+
+1. Nenhuma mudança de banco — suba só os arquivos alterados: `index.html` (versão `?v=88`), `js/calculos.js` e `js/render-planejado.js`.
