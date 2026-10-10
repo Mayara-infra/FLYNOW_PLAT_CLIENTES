@@ -647,6 +647,8 @@ const Store = {
       frete: Number(o.frete) || 0, observacoes: o.observacoes || '',
       status: o.status, vendaId: o.venda_id || null,
       criadoPor: o.criado_por || null, criadoEm: o.criado_em,
+      // Fase 4, parte 88 — "arquivar" (ver sql/046), mesmo princípio de Produtos.
+      arquivado: !!o.arquivado,
       itens: (itensPorOrcamento[o.id] || []).sort((a,b)=>(a.ordem||0)-(b.ordem||0))
     }));
 
@@ -2832,6 +2834,14 @@ const Store = {
       const entradaGerada = this.addEntrada({
         data: venda.data, valor: venda.valorTotal, formaPagamento: venda.formaPagamento,
         clienteNome: venda.clienteNome || (cliente ? cliente.nome : ''),
+        // Fase 4, parte 88: a Entrada gerada automaticamente também precisa do
+        // clienteId (não só do nome em texto) — sem isso ela aparecia como
+        // "Sem cliente identificado" na tela de Entradas mesmo quando a venda
+        // já tinha um cliente de verdade vinculado. Confirmado que isso não
+        // causa contagem em dobro em Calc.faturamentoPorCliente (passagem
+        // única) nem em Calc.topClientesPeriodo (que já se protege via
+        // `if(!e.clienteId || e.vendaId) return;`, baseado em vendaId).
+        clienteId: venda.clienteId || null,
         categoriaId: venda.categoriaId,
         descricao: venda.descricao || `Venda${itens.length>1?` (${itens.length} itens)`:''}`,
         taxas: venda.taxas, desconto: venda.desconto,
@@ -2867,6 +2877,9 @@ const Store = {
       data: dataRecebimento || new Date().toISOString().substring(0,10),
       valor: venda.valorTotal, formaPagamento: venda.formaPagamento,
       clienteNome: venda.clienteNome || (cliente ? cliente.nome : ''),
+      // Fase 4, parte 88 — mesma correção de addVenda acima: manter o
+      // clienteId na Entrada gerada no recebimento do fiado.
+      clienteId: venda.clienteId || null,
       categoriaId: venda.categoriaId,
       descricao: venda.descricao || `Recebimento de venda fiado`,
       taxas: venda.taxas, desconto: venda.desconto,
@@ -3027,6 +3040,7 @@ const Store = {
       observacoes: dados.observacoes || '',
       status: 'rascunho', vendaId: null,
       criadoPor: Auth.state.userId || null, criadoEm: new Date().toISOString(),
+      arquivado: false,
       itens
     };
     this._state.orcamentos.unshift(orcamento);
@@ -3051,24 +3065,32 @@ const Store = {
     return orcamento;
   },
   /**
-   * Edita um orçamento ainda não aprovado — cabeçalho (cliente, datas,
-   * frete, observações) e, se `dados.itens` for passado, substitui a
-   * lista de itens inteira (mais simples e seguro que tentar "diferenciar"
-   * o que mudou linha a linha — mesmo princípio já usado em telas como
-   * Combos). Um orçamento aprovado nunca pode ser editado (já virou uma
-   * venda de verdade — editar aqui deixaria o documento e a venda gerada
-   * dessincronizados).
+   * Edita um orçamento — cabeçalho (cliente, datas, frete, observações) e,
+   * se `dados.itens` for passado, substitui a lista de itens inteira (mais
+   * simples e seguro que tentar "diferenciar" o que mudou linha a linha —
+   * mesmo princípio já usado em telas como Combos).
+   *
+   * Fase 4, parte 88 — pedido da Mayara ("...a opção de... editar [um
+   * orçamento já aprovado]"): o CABEÇALHO pode ser editado a qualquer
+   * momento, mesmo depois de aprovado (ex: corrigir um dado do cliente,
+   * ajustar uma observação). Os ITENS, porém, continuam travados depois de
+   * aprovado — a venda de verdade já foi gerada com aquela composição
+   * exata (estoque descontado, Entrada lançada); deixar editar os itens
+   * aqui dessincronizaria o documento da venda já concluída, sem refletir
+   * em nada do que já aconteceu no caixa/estoque.
    */
   updateOrcamento(id, dados){
     const orc = this.getOrcamento(id);
     if(!orc) return {erro:'Orçamento não encontrado.'};
-    if(orc.status==='aprovado') return {erro:'Este orçamento já foi aprovado e virou venda — não é mais possível editar. Veja a venda gerada.'};
+    const temNovosItens = Array.isArray(dados.itens);
+    if(orc.status==='aprovado' && temNovosItens){
+      return {erro:'Este orçamento já virou uma venda de verdade — os itens não podem mais ser alterados (o estoque e a Entrada já foram gerados com essa composição). Você ainda pode editar os dados do cabeçalho (cliente, datas, frete, observações).'};
+    }
     if('clienteId' in dados) orc.clienteId = dados.clienteId || null;
     if('dataValidade' in dados) orc.dataValidade = dados.dataValidade || null;
     if('dataEntregaPrevista' in dados) orc.dataEntregaPrevista = dados.dataEntregaPrevista || null;
     if('frete' in dados) orc.frete = dados.frete!=null && dados.frete!=='' ? Number(dados.frete) : 0;
     if('observacoes' in dados) orc.observacoes = dados.observacoes || '';
-    const temNovosItens = Array.isArray(dados.itens);
     if(temNovosItens){
       orc.itens = dados.itens.map((it,i)=>({
         id: uuidv4(), fichaId: it.fichaId,
@@ -3127,9 +3149,11 @@ const Store = {
    * (desconta estoque dos produtos, gera a Entrada financeira quando
    * status='pago', tudo igual a uma venda lançada manualmente) — nenhuma
    * lógica de estoque/caixa é duplicada aqui.
-   * dadosVenda: { data, formaPagamento, status:'pago'|'fiado' } — campos
-   * que o orçamento em si não carrega (são decisão do momento da venda,
-   * não do documento/proposta).
+   * dadosVenda: { data, formaPagamento, status:'pago'|'fiado', categoriaId }
+   * — campos que o orçamento em si não carrega (são decisão do momento da
+   * venda, não do documento/proposta). categoriaId (Fase 4, parte 88 —
+   * pedido da Mayara: a Entrada gerada "vai incompleta... quero que já vá
+   * com todas essas informações") é opcional, escolhida na hora de aprovar.
    */
   aprovarOrcamento(id, dadosVenda){
     const orc = this.getOrcamento(id);
@@ -3143,6 +3167,7 @@ const Store = {
       clienteNome: cliente ? cliente.nome : '',
       formaPagamento: (dadosVenda && dadosVenda.formaPagamento) || '',
       status: (dadosVenda && dadosVenda.status) || 'pago',
+      categoriaId: (dadosVenda && dadosVenda.categoriaId) || null,
       frete: orc.frete,
       descricao: `Venda gerada do orçamento nº ${orc.numero}`,
       itens: orc.itens.map(it=>({
@@ -3156,19 +3181,44 @@ const Store = {
     return {ok:true, orcamento:orc, venda};
   },
   /**
-   * Exclui o orçamento (e seus itens, em cascata no banco). Um orçamento
-   * já aprovado nunca pode ser excluído por aqui — ele já virou uma venda
-   * de verdade (Store.removeVenda cuida de desfazer uma venda, se for o
-   * caso); excluir o documento perderia o rastro de qual orçamento deu
-   * origem a ela.
+   * Exclui o orçamento (e seus itens, em cascata no banco).
+   *
+   * Fase 4, parte 88 — pedido da Mayara ("...a opção de excluir os
+   * orçamento mesmo que ja aprovado"): um orçamento já aprovado AGORA
+   * também pode ser excluído. Isso remove só o documento/proposta — a
+   * VENDA já gerada (estoque descontado, Entrada lançada) nunca é
+   * desfeita por aqui (ela é um registro financeiro à parte; pra desfazer
+   * a venda em si, use Store.removeVenda na tela de Vendas/Entradas). Se
+   * quiser manter o documento mas só tirá-lo da lista principal, prefira
+   * Store.arquivarOrcamento — ele não apaga nada.
    */
   removeOrcamento(id){
     const orc = this.getOrcamento(id);
     if(!orc) return {erro:'Orçamento não encontrado.'};
-    if(orc.status==='aprovado') return {erro:'Este orçamento já foi aprovado e virou venda — não pode ser excluído (perderia o vínculo com a venda gerada).'};
     this._state.orcamentos = this._state.orcamentos.filter(o=>o.id!==id);
     _persistir(_sb().from('orcamentos').delete().eq('id', id), `remoção do orçamento nº ${orc.numero}`);
     return {ok:true};
+  },
+  /**
+   * "Arquivar" (Fase 4, parte 88) — mesmo princípio de Produtos (ver
+   * Store.arquivarFicha): some da lista principal de Vendas sem apagar
+   * nada. Funciona em QUALQUER status, inclusive aprovado — é exatamente
+   * o caso de uso principal (orçamento antigo que já virou venda, mas
+   * continua poluindo a lista ativa).
+   */
+  arquivarOrcamento(id){
+    const orc = this.getOrcamento(id);
+    if(!orc) return {erro:'Orçamento não encontrado.'};
+    orc.arquivado = true;
+    _persistir(_sb().from('orcamentos').update({ arquivado:true }).eq('id', id), `orçamento nº ${orc.numero} (arquivar)`);
+    return {ok:true, orcamento:orc};
+  },
+  desarquivarOrcamento(id){
+    const orc = this.getOrcamento(id);
+    if(!orc) return {erro:'Orçamento não encontrado.'};
+    orc.arquivado = false;
+    _persistir(_sb().from('orcamentos').update({ arquivado:false }).eq('id', id), `orçamento nº ${orc.numero} (desarquivar)`);
+    return {ok:true, orcamento:orc};
   },
 
   /* ---------------- ETAPA 4: SERVIÇOS ---------------- */

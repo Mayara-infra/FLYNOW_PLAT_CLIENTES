@@ -68,8 +68,10 @@ function renderOrcamentos(root){
       </div>
     </div>
     <div class="card" id="cardOrcamentos"></div>
+    <div class="card" id="cardOrcamentosArquivados" style="margin-top:14px;"></div>
   `;
   renderListaOrcamentos();
+  renderListaOrcamentosArquivados();
 }
 
 function mudarBuscaOrcamentos(valor){
@@ -92,7 +94,11 @@ function renderListaOrcamentos(){
   const clientesPorId = Object.fromEntries(state.clientes.map(c=>[c.id,c]));
   const filtroStatus = window._filtroStatusOrcamentos || 'todos';
   const busca = semAcento(window._buscaOrcamentos);
+  // Fase 4, parte 88 — orçamento arquivado some desta lista ativa, igual ao
+  // padrão já usado em Produtos (ver renderListaFichas); tem seção própria,
+  // recolhida por padrão, logo abaixo (ver renderListaOrcamentosArquivados).
   const filtrados = state.orcamentos
+    .filter(o => !o.arquivado)
     .filter(o => filtroStatus==='todos' || o.status===filtroStatus)
     .filter(o => {
       if(!busca) return true;
@@ -119,8 +125,9 @@ function renderListaOrcamentos(){
             <td data-label="Validade">${o.dataValidade?fmtData(o.dataValidade):'<span class="small-muted">—</span>'}${vencido?' <span class="badge badge-alerta" title="Data de validade já passou">vencido</span>':''}</td>
             <td data-label="Total" class="num">${fmtBRL(_orcamentoTotal(o))}</td>
             <td data-label="Status">${_orcamentoBadgeStatusHtml(o.status)}</td>
-            <td data-label="" style="text-align:right;" onclick="event.stopPropagation();">
-              ${o.status!=='aprovado' ? `<button class="btn-icon" title="Excluir" onclick="excluirOrcamento('${o.id}')">🗑️</button>` : ''}
+            <td data-label="" style="text-align:right;white-space:nowrap;" onclick="event.stopPropagation();">
+              <button class="btn-icon" title="Arquivar" onclick="arquivarOrcamento('${o.id}')">📦</button>
+              <button class="btn-icon" title="Excluir" onclick="excluirOrcamento('${o.id}')">🗑️</button>
             </td>
           </tr>`;
         }).join('')}
@@ -193,11 +200,107 @@ function salvarNovoOrcamento(){
 function excluirOrcamento(id){
   const orc = Store.getOrcamento(id);
   if(!orc) return;
-  if(!confirmar(`Excluir o orçamento nº ${orc.numero}? Esta ação não pode ser desfeita.`)) return;
+  // Fase 4, parte 88 — pedido da Mayara: dá para excluir mesmo já aprovado.
+  // Deixa bem claro no aviso que isso NÃO desfaz a venda/estoque/Entrada já
+  // gerados (só remove o documento/proposta em si) — quem quiser desfazer a
+  // venda de verdade precisa ir até Vendas/Entradas e remover ela lá.
+  const aviso = orc.status==='aprovado'
+    ? `Excluir o orçamento nº ${orc.numero}? Esta ação não pode ser desfeita. Este orçamento já virou uma venda de verdade — excluir aqui remove só o documento/proposta, a venda já gerada (estoque e Entrada) continua intacta em Vendas/Entradas.`
+    : `Excluir o orçamento nº ${orc.numero}? Esta ação não pode ser desfeita.`;
+  if(!confirmar(aviso)) return;
   const r = Store.removeOrcamento(id);
   if(r && r.erro){ showToast(r.erro, 'erro'); return; }
   showToast('Orçamento excluído.');
   App.rerender();
+}
+
+/** "Arquivar" (Fase 4, parte 88) — mesmo princípio de Produtos (ver
+ * arquivarFicha em js/render-fichas.js): some da lista ativa sem apagar
+ * nada, funciona em qualquer status (inclusive aprovado — é o caso de uso
+ * principal, orçamento antigo que já virou venda mas continua poluindo a
+ * lista do dia a dia). */
+function arquivarOrcamento(id){
+  const orc = Store.getOrcamento(id);
+  if(!orc) return;
+  if(!confirmar(`Arquivar o orçamento nº ${orc.numero}? Ele some da lista principal de Vendas, mas continua existindo inteiro (inclusive o vínculo com a venda gerada, se já tiver sido aprovado). Dá para desarquivar a qualquer momento.`)) return;
+  const r = Store.arquivarOrcamento(id);
+  if(r && r.erro){ showToast(r.erro, 'erro'); return; }
+  showToast('Orçamento arquivado.');
+  App.rerender();
+}
+function desarquivarOrcamento(id){
+  const orc = Store.getOrcamento(id);
+  if(!orc) return;
+  const r = Store.desarquivarOrcamento(id);
+  if(r && r.erro){ showToast(r.erro, 'erro'); return; }
+  showToast('Orçamento desarquivado — já aparece de novo na lista.');
+  App.rerender();
+}
+
+/** Setinha retrátil da seção "Orçamentos arquivados" — mesmo padrão já usado
+ * em Produtos/Catálogo (localStorage, recolhido por padrão). Chama só
+ * renderListaOrcamentosArquivados() (não App.rerender()), pra não perder o
+ * texto de busca/filtro digitado na lista ativa acima. */
+function _orcamentosArquivadosColapsada(){
+  try{ return localStorage.getItem('flynow_orcamentos_arquivados_colapsada') !== '0'; }
+  catch(e){ return true; }
+}
+function toggleOrcamentosArquivadosColapsada(){
+  const novoColapsada = !_orcamentosArquivadosColapsada();
+  try{ localStorage.setItem('flynow_orcamentos_arquivados_colapsada', novoColapsada ? '1' : '0'); }
+  catch(e){ /* ignora */ }
+  renderListaOrcamentosArquivados();
+}
+
+/** Seção separada (card próprio), só com os orçamentos arquivados — não
+ * participa dos filtros de status/busca da lista ativa acima. Fica
+ * escondida por completo (nem o card aparece) quando não há nenhum
+ * orçamento arquivado. */
+function renderListaOrcamentosArquivados(){
+  const state = Store.get();
+  const card = document.getElementById('cardOrcamentosArquivados');
+  if(!card) return;
+  const clientesPorId = Object.fromEntries(state.clientes.map(c=>[c.id,c]));
+  const arquivados = state.orcamentos.filter(o=>o.arquivado).sort((a,b)=>b.numero-a.numero);
+  if(arquivados.length===0){
+    card.innerHTML = '';
+    card.style.display = 'none';
+    return;
+  }
+  card.style.display = '';
+  const colapsada = _orcamentosArquivadosColapsada();
+  card.innerHTML = `
+    <div class="card-header card-header-colapsavel" onclick="toggleOrcamentosArquivadosColapsada()">
+      <div>
+        <h2>Orçamentos arquivados <span class="badge badge-neutro">${arquivados.length}</span> <span class="card-header-chevron">${colapsada ? '▸' : '▾'}</span></h2>
+        <p>Orçamentos tirados da lista principal — inclusive os que já viraram venda. Nada é apagado; desarquive a qualquer momento.</p>
+      </div>
+    </div>
+    ${colapsada ? '' : `
+    <div style="overflow-x:auto;">
+    <table class="data-table">
+      <thead><tr><th>Nº</th><th>Cliente</th><th class="num">Total</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+        ${arquivados.map(o=>{
+          const cliente = o.clienteId ? clientesPorId[o.clienteId] : null;
+          return `
+          <tr>
+            <td data-label="Nº"><b>${o.numero}</b></td>
+            <td data-label="Cliente">${cliente?escapeHtml(cliente.nome):'<span class="small-muted">Sem cliente</span>'}</td>
+            <td data-label="Total" class="num">${fmtBRL(_orcamentoTotal(o))}</td>
+            <td data-label="Status">${_orcamentoBadgeStatusHtml(o.status)}</td>
+            <td data-label="" style="text-align:right;white-space:nowrap;">
+              <button class="btn btn-secondary btn-sm" onclick="App.navigate('orcamentos','${o.id}')">Abrir</button>
+              <button class="btn btn-secondary btn-sm" onclick="desarquivarOrcamento('${o.id}')">📤 Desarquivar</button>
+              <button class="btn-icon" title="Excluir" onclick="excluirOrcamento('${o.id}')">🗑️</button>
+            </td>
+          </tr>
+        `}).join('')}
+      </tbody>
+    </table>
+    </div>
+    `}
+  `;
 }
 
 /* ---------------------------- DETALHE ---------------------------- */
@@ -210,6 +313,12 @@ function renderOrcamentoDetalhe(root, id){
   const state = Store.get();
   const cliente = orc.clienteId ? Store.getCliente(orc.clienteId) : null;
   const vencido = _orcamentoVencido(orc);
+  // Fase 4, parte 88 — pedido da Mayara: o cabeçalho (cliente, datas, frete,
+  // observações) pode ser editado e o orçamento pode ser excluído mesmo já
+  // aprovado; só os ITENS continuam travados depois de aprovado (a venda já
+  // foi gerada com aquela composição exata — ver comentário em
+  // Store.updateOrcamento). `podeEditar` (sem sufixo) manteve o nome antigo
+  // só para os itens, pra não precisar renomear tudo abaixo.
   const podeEditar = orc.status!=='aprovado';
   const totalItens = (orc.itens||[]).reduce((s,it)=>s + (it.quantidade*it.precoUnitario), 0);
   const total = totalItens + (orc.frete||0);
@@ -222,8 +331,9 @@ function renderOrcamentoDetalhe(root, id){
         <div>
           <h2 style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             Orçamento nº ${orc.numero}
-            ${podeEditar ? `<button class="btn-icon" title="Editar dados do orçamento" onclick="abrirEditarOrcamento('${orc.id}')">✏️</button>` : ''}
+            <button class="btn-icon" title="Editar dados do orçamento" onclick="abrirEditarOrcamento('${orc.id}')">✏️</button>
             ${_orcamentoBadgeStatusHtml(orc.status)}
+            ${orc.arquivado ? `<span class="badge badge-neutro" title="Some da lista principal de Vendas">📦 Arquivado</span>` : ''}
             ${vencido ? `<span class="badge badge-alerta" title="Data de validade já passou">⚠️ validade vencida</span>` : ''}
           </h2>
           <p>${cliente?`Cliente: <b>${escapeHtml(cliente.nome)}</b>${cliente.telefone?` · ${escapeHtml(cliente.telefone)}`:''}`:'<span style="color:var(--erro)">Sem cliente selecionado</span>'} · Emitido em ${fmtData(orc.dataEmissao)}${(()=>{ const v = orc.criadoPor ? (state.usuariosEmpresa||[]).find(u=>u.id===orc.criadoPor) : null; return v ? ` · Vendedor: ${escapeHtml(v.nome)}` : ''; })()}</p>
@@ -291,7 +401,10 @@ function renderOrcamentoDetalhe(root, id){
         ${orc.status==='recusado' ? `
           <button class="btn btn-secondary" onclick="_orc_voltarRascunho('${orc.id}')">↺ Reabrir como rascunho</button>
         ` : ''}
-        ${orc.status!=='aprovado' ? `<button class="btn btn-ghost" onclick="excluirOrcamento('${orc.id}')">Excluir este orçamento</button>` : ''}
+        ${orc.arquivado
+          ? `<button class="btn btn-secondary" onclick="desarquivarOrcamento('${orc.id}')">📤 Desarquivar</button>`
+          : `<button class="btn btn-secondary" onclick="arquivarOrcamento('${orc.id}')">📦 Arquivar</button>`}
+        <button class="btn btn-ghost" onclick="excluirOrcamento('${orc.id}')">Excluir este orçamento</button>
       </div>
     </div>
   `;
@@ -532,13 +645,26 @@ function abrirAprovarOrcamento(id){
   const orc = Store.getOrcamento(id);
   if(!orc) return;
   if(!orc.itens || orc.itens.length===0){ showToast('Adicione ao menos um produto antes de aprovar.', 'erro'); return; }
+  const state = Store.get();
+  // Fase 4, parte 88 — pedido da Mayara: a Entrada gerada "vai incompleta...
+  // quero que já vá com todas essas informações" — categoria escolhida aqui
+  // (igual à tela de Entradas), pra Store.aprovarOrcamento já repassar pro
+  // Store.addVenda/addEntrada (o cliente já vem sozinho, de orc.clienteId).
+  const categorias = state.categorias.filter(c=>c.tipo==='entrada');
   const hoje = new Date().toISOString().substring(0,10);
   const html = `
     <button class="modal-close" onclick="Modal.closeCustom()">×</button>
     <h3>Aprovar orçamento nº ${orc.numero}</h3>
-    <p class="small-muted" style="margin-top:-6px;">Isso gera uma venda de verdade agora: desconta o estoque de cada produto e, se marcado como "Pago", já lança o valor total (${fmtBRL(_orcamentoTotal(orc))}) em Entradas.</p>
+    <p class="small-muted" style="margin-top:-6px;">Isso gera uma venda de verdade agora: desconta o estoque de cada produto e, se marcado como "Pago", já lança o valor total (${fmtBRL(_orcamentoTotal(orc))}) em Entradas — já com o cliente e a categoria abaixo.</p>
     <div class="form-grid single">
       <div class="field"><label>Data da venda</label><input type="date" id="oap_data" value="${hoje}"></div>
+      <div class="field">
+        <label>Categoria</label>
+        <select id="oap_categoriaId">
+          <option value="">Sem categoria</option>
+          ${categorias.map(c=>`<option value="${c.id}">${escapeHtml(c.nome)}</option>`).join('')}
+        </select>
+      </div>
       <div class="field">
         <label>Forma de pagamento</label>
         <select id="oap_formaPagamento">
@@ -564,6 +690,7 @@ function abrirAprovarOrcamento(id){
 async function confirmarAprovarOrcamento(id){
   const dadosVenda = {
     data: txtInput('oap_data') || new Date().toISOString().substring(0,10),
+    categoriaId: txtInput('oap_categoriaId') || null,
     formaPagamento: txtInput('oap_formaPagamento'),
     status: txtInput('oap_status') || 'pago'
   };

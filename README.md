@@ -2419,3 +2419,36 @@ Pedido da Mayara, com 2 prints (o PDF atual + um modelo de inspiração de outra
 1. Rode `sql/045_empresa_cnpj_endereco.sql` no Supabase (SQL Editor).
 2. Suba os arquivos alterados: `index.html` (versão `?v=86`), `js/store.js`, `js/render-config.js`, `js/render-orcamentos.js` e `js/export-pdf.js`.
 3. Se ainda não tiver cadastrado, vá em Configurações → Dados da empresa e preencha a **logo** (já existia), o **CNPJ** e o **endereço** — eles só aparecem no PDF depois de cadastrados.
+
+## 88. Entrada completa ao aprovar orçamento (cliente + categoria) + excluir/editar/arquivar orçamento já aprovado
+
+Pedido da Mayara, com 1 print (uma "Editar entrada" gerada automaticamente mostrando "Categoria: Sem categoria" e "Cliente: Sem cliente identificado"):
+
+*"a venda vai para entrada mas vai incompleta, eu quero que já va com todas essas informações, para eu não ter que preencher de novo. e tambem a opção de excluir os orçamento mesmo que ja aprovado, ou editar e aqruivar"*
+
+**Feito — os 2 pedidos.**
+
+1. **Entrada gerada automaticamente agora sai completa.** Ao aprovar um orçamento (ou marcar uma venda fiado como recebida), a Entrada financeira gerada sozinha já vem com o **cliente** vinculado de verdade (não só o nome em texto — aparece certinho na tela de Entradas e conta no "Valor faturado" dele em Clientes/Dashboard) e, novo nesta entrega, a tela de aprovação ganhou um campo de **Categoria** pra você escolher na hora — a Entrada já nasce categorizada, sem precisar editar depois.
+2. **Orçamento já aprovado: editar, excluir e arquivar.** Agora, mesmo depois de aprovado (já virou venda de verdade), você pode: editar os dados do cabeçalho (cliente, datas, frete, observações) a qualquer momento; **excluir** o orçamento inteiro — isso remove só o documento/proposta, a venda já gerada (estoque descontado, Entrada lançada) continua intacta em Vendas/Entradas, exatamente como estava; e **arquivar** (novo botão, mesmo princípio de "Arquivar produto") pra tirar da lista principal sem apagar nada, com uma seção própria "Orçamentos arquivados" (recolhida por padrão) pra achar de novo quando precisar. Os **itens** do orçamento continuam travados depois de aprovado — a venda já foi gerada com aquela composição exata (estoque e Entrada já lançados), então editar os itens aqui desincronizaria tudo.
+
+**Por baixo do capô.**
+- **`sql/046_orcamento_arquivado.sql`:** 1 coluna nova em `orcamentos` (`arquivado`, booleano, padrão `false`).
+- **`js/store.js`:**
+  - `addVenda`/`marcarVendaRecebida`: a Entrada gerada automaticamente passou a levar `clienteId` (antes só `clienteNome`) — conferido que isso não duplica nada em `Calc.faturamentoPorCliente`/`Calc.topClientesPeriodo` (cada Entrada ainda conta uma única vez).
+  - `aprovarOrcamento`: passou a aceitar e repassar `categoriaId` pra Entrada gerada.
+  - `updateOrcamento`: só bloqueia mais quando `dados.itens` é passado (edição dos itens) e o orçamento já está aprovado — o resto do cabeçalho (cliente, datas, frete, observações) pode ser editado a qualquer momento, em qualquer status.
+  - `removeOrcamento`: não bloqueia mais exclusão de orçamento aprovado — exclui só o documento, nunca toca na venda/Entrada já geradas (elas não guardam referência de volta pro orçamento).
+  - `arquivarOrcamento`/`desarquivarOrcamento` (novos): mesmo princípio de `arquivarFicha`/`desarquivarFicha` (entrega #83) — funcionam em qualquer status, nunca apagam nada.
+- **`js/render-orcamentos.js`:** campo "Categoria" no modal de aprovação (`abrirAprovarOrcamento`); botões de editar/excluir/arquivar visíveis mesmo com o orçamento aprovado (só os controles de editar/remover item continuam escondidos); nova seção "Orçamentos arquivados" na lista (recolhida por padrão, localStorage) e botão de arquivar/desarquivar na tela de detalhe e na lista.
+
+### 88. Testes realizados
+
+- **`tests/test-orcamentos-vendas-render.js`** (ampliado): a Entrada gerada na aprovação agora é conferida com `clienteId` e `categoriaId` certos; os botões de editar/excluir/arquivar aparecem mesmo com o orçamento aprovado; editar o cabeçalho (observações) funciona depois de aprovado, mas editar os itens continua bloqueado; excluir e arquivar/desarquivar um orçamento já aprovado funcionam e não afetam a venda/Entrada já geradas; o teste do bloqueio de excluir produto usado num orçamento (seção 8) foi ajustado para usar outro produto de fixture, já que a Bolsa passou a ser reaproveitada nos novos testes de exclusão/arquivamento.
+- **`tests/test-store-mock.js`** (3 verificações ajustadas): como a Entrada de uma venda agora sempre guarda o `clienteId` direto (não só via `vendaId`), ela continua "lembrando" do cliente mesmo se a venda de origem for excluída depois — os 3 testes que checavam os valores exatos de faturamento/ranking por cliente foram atualizados pra somar esse valor que antes se perdia (comportamento antigo), e não mais duplicado pela mesma Entrada contada duas vezes (continua contando uma única vez).
+- **Regressão completa** (todos os 88 arquivos de teste): 87 passando; a única falha (`tests/test-ui-smoke.js`) é a mesma pré-existente (banco configurado com credenciais reais), sem relação com esta entrega.
+
+### 88. O que rodar
+
+1. Rode `sql/046_orcamento_arquivado.sql` no Supabase (SQL Editor).
+2. Suba os arquivos alterados: `index.html` (versão `?v=87`), `js/store.js` e `js/render-orcamentos.js`.
+3. Nada precisa ser preenchido manualmente — a próxima vez que você aprovar um orçamento, é só escolher a categoria na tela de aprovação (o cliente já vem sozinho).

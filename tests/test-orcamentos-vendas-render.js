@@ -87,7 +87,10 @@ const path = require('path');
       insumos:[],
       fichas:[tenis, sapatoComCor, bolsa],
       categoriasProduto: [], custosFixos:[], taxas:[], notificacoes:[], fretes:[],
-      categorias:[], entradas:[], saidas:[], planejado:[], comprasCartao:[], cartoes:[],
+      // Fase 4, parte 88 — categoria de entrada usada no teste da seção (6)/(7)
+      // pra conferir que a Entrada gerada na aprovação já sai com a categoria
+      // escolhida (não só "sem categoria").
+      categorias:[ { id:'cat-vendas', nome:'Vendas', tipo:'entrada' } ], entradas:[], saidas:[], planejado:[], comprasCartao:[], cartoes:[],
       clientes:[ { id:'cli-1', nome:'Lohanna Ferreira', telefone:'85988887777', observacoes:'', criadoEm:new Date().toISOString() } ],
       vendas:[], orcamentos:[],
       servicos:[], metas:[], reservas:[], contratos:[], combos:[], movimentosEstoque:[],
@@ -235,7 +238,7 @@ const path = require('path');
   await page.waitForTimeout(100);
   await page.evaluate((id) => { abrirAprovarOrcamento(id); }, orcamentoId);
   await page.waitForTimeout(100);
-  await page.evaluate(() => { document.getElementById('oap_status').value = 'pago'; document.getElementById('oap_formaPagamento').value = 'PIX'; });
+  await page.evaluate(() => { document.getElementById('oap_status').value = 'pago'; document.getElementById('oap_formaPagamento').value = 'PIX'; document.getElementById('oap_categoriaId').value = 'cat-vendas'; });
   await page.evaluate((id) => { confirmarAprovarOrcamento(id); }, orcamentoId);
   await page.waitForTimeout(250);
 
@@ -254,25 +257,81 @@ const path = require('path');
     const entrada = Store.get().entradas.find(e=>e.vendaId===Store.get().vendas[0].id);
     return entrada && entrada.valor===465;
   }));
+  // Fase 4, parte 88 — pedido da Mayara: "a venda vai para entrada mas vai
+  // incompleta... quero que já va com todas essas informações". A Entrada
+  // gerada automaticamente precisa vir com o cliente E a categoria já
+  // identificados (antes ficava "Sem cliente identificado"/"Sem categoria").
+  check('A Entrada gerada vem com o clienteId do orçamento (não fica "Sem cliente identificado")', await page.evaluate(() => {
+    const entrada = Store.get().entradas.find(e=>e.vendaId===Store.get().vendas[0].id);
+    return entrada && entrada.clienteId === 'cli-1';
+  }));
+  check('A Entrada gerada vem com a categoria escolhida na aprovação (não fica "Sem categoria")', await page.evaluate(() => {
+    const entrada = Store.get().entradas.find(e=>e.vendaId===Store.get().vendas[0].id);
+    return entrada && entrada.categoriaId === 'cat-vendas';
+  }));
 
-  /* ---------------- (7) Depois de aprovado: trava edição/exclusão ---------------- */
+  /* ---------------- (7) Depois de aprovado: cabeçalho editável, itens travados, exclusão permitida ---------------- */
   const textoDepoisAprovado = await page.locator('#viewRoot').innerText();
   check('Tela do orçamento aprovado mostra o badge "Aprovado"', /aprovado/i.test(textoDepoisAprovado));
   check('Tela do orçamento aprovado avisa que a venda já foi gerada', /virou uma venda de verdade/.test(textoDepoisAprovado));
   check('Não aparece mais "+ Adicionar produto" num orçamento aprovado', await page.evaluate(() => !document.querySelector('button[onclick^="abrirAdicionarProdutoOrcamento"]')));
-  check('Não aparece mais botão de excluir um orçamento aprovado', await page.evaluate(() => !document.querySelector('button[onclick^="excluirOrcamento"]')));
-  check('Store.updateOrcamento bloqueia editar um orçamento já aprovado', await page.evaluate((id) => {
-    const r = Store.updateOrcamento(id, { frete: 999 });
-    return r && !!r.erro;
+  // Fase 4, parte 88 — pedido da Mayara: "...a opção de excluir os orçamento
+  // mesmo que ja aprovado, ou editar e arquivar" — o botão de editar
+  // cabeçalho e o de excluir agora aparecem mesmo depois de aprovado.
+  check('O botão de editar dados do orçamento aparece mesmo depois de aprovado', await page.evaluate(() => !!document.querySelector('button[onclick^="abrirEditarOrcamento"]')));
+  check('O botão de excluir aparece mesmo depois de aprovado (Fase 4, parte 88)', await page.evaluate(() => !!document.querySelector('button[onclick^="excluirOrcamento"]')));
+  check('O botão de arquivar aparece na tela de detalhe', await page.evaluate(() => !!document.querySelector('button[onclick^="arquivarOrcamento"]')));
+  check('Store.updateOrcamento permite editar o CABEÇALHO (ex: observações) mesmo depois de aprovado', await page.evaluate((id) => {
+    const r = Store.updateOrcamento(id, { observacoes: 'Nota adicionada depois de aprovado' });
+    return r && r.ok===true && Store.getOrcamento(id).observacoes === 'Nota adicionada depois de aprovado';
   }, orcamentoId));
-  check('Store.removeOrcamento bloqueia excluir um orçamento já aprovado', await page.evaluate((id) => {
-    const r = Store.removeOrcamento(id);
+  check('Store.updateOrcamento ainda bloqueia editar os ITENS de um orçamento já aprovado', await page.evaluate((id) => {
+    const r = Store.updateOrcamento(id, { itens: [{ fichaId:'f-tenis', quantidade:1, precoUnitario:100 }] });
     return r && !!r.erro;
   }, orcamentoId));
   check('Store.aprovarOrcamento bloqueia aprovar de novo um orçamento já aprovado', await page.evaluate((id) => {
     const r = Store.aprovarOrcamento(id, {});
     return r && !!r.erro;
   }, orcamentoId));
+
+  /* ---------------- (7b) Excluir e arquivar um orçamento já aprovado (num 3º orçamento, descartável) ---------------- */
+  // Orçamento próprio, só pra esses testes — não pode ser o nº 1 (orcamentoId)
+  // porque ele ainda é usado adiante (seção 9, PDF) e precisa ficar intacto.
+  // Usa o Tênis (não a Bolsa) de propósito: a seção (8), mais abaixo, precisa
+  // da Bolsa ainda "virgem" (nunca vendida) pra testar o bloqueio de excluir
+  // um produto usado num orçamento NÃO aprovado — se a Bolsa já tivesse uma
+  // venda gerada aqui, o bloqueio de lá disparia pelo motivo errado ("já foi
+  // vendido") em vez do motivo que queremos testar ("está em um orçamento").
+  await page.evaluate(() => {
+    const novo = Store.addOrcamento({ clienteId:'cli-1', itens:[{ fichaId:'f-tenis', quantidade:1, precoUnitario:100 }] });
+    window.__orcamento3Id = novo.id;
+  });
+  const r3Aprovar = await page.evaluate(() => Store.aprovarOrcamento(window.__orcamento3Id, { status:'pago' }));
+  check('(7b) 3º orçamento aprovado com sucesso (preparação)', !!(r3Aprovar && r3Aprovar.ok));
+  const vendasAntesExcluir3 = await page.evaluate(() => Store.get().vendas.length);
+  check('(7b) Excluir um orçamento já aprovado agora funciona (não é mais bloqueado)', await page.evaluate(() => {
+    const r = Store.removeOrcamento(window.__orcamento3Id);
+    return r && r.ok===true;
+  }));
+  check('(7b) O orçamento excluído realmente saiu da lista', await page.evaluate(() => !Store.getOrcamento(window.__orcamento3Id)));
+  check('(7b) Excluir o orçamento NÃO desfaz a venda/estoque/Entrada já gerados por ele', await page.evaluate((antes) => Store.get().vendas.length===antes, vendasAntesExcluir3));
+
+  /* ---------------- (7c) Arquivar/desarquivar funciona em qualquer status ---------------- */
+  const rArquivar1 = await page.evaluate((id) => Store.arquivarOrcamento(id), orcamentoId);
+  check('(7c) Arquivar um orçamento já aprovado funciona', !!(rArquivar1 && rArquivar1.ok));
+  await page.evaluate(() => { App.navigate('orcamentos'); });
+  await page.waitForTimeout(150);
+  // Neste ponto só existe o orçamento nº1 (orcamento3 já foi excluído em
+  // 7b, e o nº2/bolsa da seção 8 ainda nem foi criado) — arquivado ele, a
+  // lista ativa deve ficar vazia (mostra o estado "Nenhum orçamento
+  // encontrado", não a tabela).
+  check('(7c) Orçamento arquivado some da lista ativa (#cardOrcamentos)', await page.evaluate(() => document.querySelectorAll('#cardOrcamentos tbody tr').length===0));
+  check('(7c) Orçamento arquivado aparece na seção "Orçamentos arquivados"', await page.evaluate(() => !!document.querySelector('#cardOrcamentosArquivados .card-header-chevron')));
+  const rDesarquivar1 = await page.evaluate((id) => Store.desarquivarOrcamento(id), orcamentoId);
+  check('(7c) Desarquivar o mesmo orçamento funciona', !!(rDesarquivar1 && rDesarquivar1.ok));
+  check('(7c) Orçamento desarquivado volta pra lista ativa', await page.evaluate((id) => !Store.getOrcamento(id).arquivado, orcamentoId));
+  await page.evaluate((id) => { App.navigate('orcamentos', id); }, orcamentoId);
+  await page.waitForTimeout(150);
 
   /* ---------------- (8) Produto usado num orçamento não pode ser excluído ---------------- */
   // Cria um 2º orçamento rascunho com a "Bolsa Trama" (produto que ainda não

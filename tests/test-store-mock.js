@@ -11,7 +11,7 @@ const vm = require('vm');
 const nodeCrypto = require('crypto');
 
 const toastLog = [];
-const db = { companies:{}, insumos:[], insumos_historico_precos:[], insumos_itens_preparo:[], fichas_tecnicas:[], fichas_tecnicas_itens:[], custos_fixos:[], taxas:[], notificacoes:[], categorias:[], categorias_produto:[], entradas:[], saidas:[], planejado:[], clientes:[], vendas:[], vendas_itens:[], servicos:[], servicos_itens:[], metas:[], reservas:[], contratos:[], contratos_parcelas:[], caixinhas:[], caixinhas_lancamentos:[], users:[], lojas:[], movimentos_estoque:[], combos:[], combos_itens:[], cartoes:[], compras_cartao:[], fichas_tecnicas_variacoes:[], fichas_tecnicas_fotos:[], fretes:[], fichas_tecnicas_cores:[] };
+const db = { companies:{}, insumos:[], insumos_historico_precos:[], insumos_itens_preparo:[], fichas_tecnicas:[], fichas_tecnicas_itens:[], custos_fixos:[], taxas:[], notificacoes:[], categorias:[], categorias_produto:[], entradas:[], saidas:[], planejado:[], clientes:[], vendas:[], vendas_itens:[], servicos:[], servicos_itens:[], metas:[], reservas:[], contratos:[], contratos_parcelas:[], caixinhas:[], caixinhas_lancamentos:[], users:[], lojas:[], movimentos_estoque:[], combos:[], combos_itens:[], cartoes:[], compras_cartao:[], fichas_tecnicas_variacoes:[], fichas_tecnicas_fotos:[], fretes:[], fichas_tecnicas_cores:[], orcamentos:[], orcamentos_itens:[] };
 db.companies['company-teste'] = { id:'company-teste', nome:'Donana Lanchonete', faturamento_medio_mensal: 15000 };
 
 function matchEq(rows, field, value){ return rows.filter(r=>r[field]===value); }
@@ -441,7 +441,17 @@ const testBody = `
   check('removeVenda remove a venda do banco falso', !__db.vendas.some(v=>v.id===vendaPaga.id));
   check('removeVenda NÃO apaga a Entrada gerada (não some dinheiro do caixa silenciosamente)', __db.entradas.some(e=>e.id===entradaDaVenda.id));
   check('removeVenda desvincula a Entrada da venda removida (venda_id vira null localmente)', Store.get().entradas.find(e=>e.id===entradaDaVenda.id).vendaId === null);
-  check('a Entrada gerada por uma venda nunca teve clienteId preenchido (só clienteNome) — evita duplicidade ao contar faturamento por cliente', Store.get().entradas.find(e=>e.id===entradaDaVenda.id).clienteId == null);
+  // Fase 4, parte 88 — pedido da Mayara: "a venda vai para entrada mas vai
+  // incompleta... quero que já va com todas essas informações". A Entrada
+  // gerada por uma venda agora SEMPRE sai com o clienteId preenchido (não só
+  // o clienteNome em texto livre) — e, por ser gravado direto na Entrada (não
+  // só inferido via vendaId→venda.clienteId), esse vínculo sobrevive mesmo
+  // que a venda de origem seja removida depois (como aqui). Não duplica nada
+  // em faturamentoPorCliente/topClientesPeriodo porque os dois já contam a
+  // mesma Entrada uma única vez (passagem única, sem somar por dois
+  // caminhos ao mesmo tempo) — ver os testes mais abaixo que conferem os
+  // valores exatos com essa Entrada "órfã" ainda contando pro João.
+  check('a Entrada gerada por uma venda já sai com o clienteId preenchido (não só clienteNome)', Store.get().entradas.find(e=>e.id===entradaDaVenda.id).clienteId === clienteJoao.id);
 
   // ---------------- Ajuste "Cliente na Entrada" — dropdown de clientes cadastrados no
   // formulário de "Nova entrada", vinculando entradas AVULSAS (sem produto/serviço,
@@ -460,7 +470,13 @@ const testBody = `
 
   const topClientesComEntradaAvulsa = Calc.topClientesPeriodo(Calc.filtrarVendasPorMes(Store.get().vendas,8,2026), Store.get().clientes, 5, Calc.filtrarPorMes(Store.get().entradas,8,2026));
   const linhaJoaoTop = topClientesComEntradaAvulsa.find(p=>p.clienteId===clienteJoao.id);
-  check('topClientesPeriodo (Dashboard) inclui a entrada avulsa do cliente no ranking', !!linhaJoaoTop && Math.abs(linhaJoaoTop.valor-70)<0.001);
+  // Fase 4, parte 88 — o total do João aqui passou a ser 50+70=120, não só
+  // 70: a Entrada da vendaPaga (removida acima, mas nunca apagada) já vem
+  // com clienteId=João desde que foi gerada, e como ficou sem vendaId
+  // depois do removeVenda, entra na soma via entradas (e.clienteId, sem
+  // e.vendaId) igual a uma entrada avulsa de verdade — o que é correto,
+  // esse dinheiro do João realmente entrou no caixa em agosto.
+  check('topClientesPeriodo (Dashboard) inclui a entrada avulsa do cliente no ranking', !!linhaJoaoTop && Math.abs(linhaJoaoTop.valor-120)<0.001);
 
   // updateEntrada também persiste clienteId (edição do vínculo depois de criada).
   const clienteMaria = Store.addCliente({ nome:'Maria' });
@@ -908,13 +924,16 @@ const testBody = `
   check('a Entrada gerada guarda o vínculo com a parcela específica (parcelaContratoId)', !!entradaDaParcela && entradaDaParcela.parcelaContratoId === parcela1.id);
 
   // Pedido da usuária: "Valor faturado" (tela de Clientes) deve somar só as
-  // Entradas de verdade. Neste ponto do teste, o João já tem uma venda paga
-  // mais antiga (vendaMista, R$132) e agora também a Entrada gerada por
-  // esta parcela já recebida (500) — total 632. As outras 2 parcelas do
-  // contrato (ainda pendentes, 500 cada, 1000 no total) NÃO devem entrar,
-  // mesmo sendo parte do mesmo contrato de R$1500.
+  // Entradas de verdade. Neste ponto do teste, o João tem: a Entrada "órfã"
+  // da 1ª venda dele, removida lá em cima mas nunca apagada (50 — ver Fase
+  // 4, parte 88: ela já nasceu com clienteId=João, então continua contando
+  // mesmo sem a venda de origem), a venda paga mais recente (vendaMista,
+  // R$132) e agora também a Entrada gerada por esta parcela já recebida
+  // (500) — total 50+132+500=682. As outras 2 parcelas do contrato (ainda
+  // pendentes, 500 cada, 1000 no total) NÃO devem entrar, mesmo sendo parte
+  // do mesmo contrato de R$1500.
   const faturamentoJoaoComContrato = Calc.faturamentoPorCliente(clienteJoao.id, Store.get().vendas, Store.get().contratos, Store.get().entradas);
-  check('faturamentoPorCliente soma a Entrada gerada por uma parcela de contrato já recebida (132 da venda + 500 da parcela = 632)', Math.abs(faturamentoJoaoComContrato - 632) < 0.001);
+  check('faturamentoPorCliente soma a Entrada gerada por uma parcela de contrato já recebida (50 órfã + 132 da venda + 500 da parcela = 682)', Math.abs(faturamentoJoaoComContrato - 682) < 0.001);
   check('faturamentoPorCliente NÃO soma as parcelas ainda pendentes do contrato (não conta o total de R$1500 do contrato, só o que já foi recebido de verdade)', faturamentoJoaoComContrato < 1499);
 
   // removeParcelaContrato — pedido posterior da usuária: excluir também
