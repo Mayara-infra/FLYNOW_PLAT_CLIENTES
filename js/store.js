@@ -661,7 +661,9 @@ const Store = {
       id: c.id, cartaoId: c.cartao_id || null, categoriaId: c.categoria_id || null,
       item: c.item, fornecedor: c.fornecedor || '', valorTotal: Number(c.valor_total),
       parcelas: Number(c.parcelas), diaPagamento: Number(c.dia_pagamento),
-      dataCompra: c.data_compra, criadoEm: c.criado_em
+      dataCompra: c.data_compra, criadoEm: c.criado_em,
+      // Fase 4, parte 90 — "arquivar depois de finalizado" (ver sql/047).
+      arquivado: !!c.arquivado
     }));
 
     // Catálogo Online — frete por localidade (Fase 4, parte 75, ver sql/038).
@@ -2634,7 +2636,8 @@ const Store = {
       item: dados.item, fornecedor: dados.fornecedor || '', valorTotal: Number(dados.valorTotal) || 0,
       parcelas: Math.max(1, Math.round(Number(dados.parcelas) || 1)),
       diaPagamento: Math.min(31, Math.max(1, Math.round(Number(dados.diaPagamento) || 1))),
-      dataCompra: dados.dataCompra, criadoEm: new Date().toISOString()
+      dataCompra: dados.dataCompra, criadoEm: new Date().toISOString(),
+      arquivado: false
     };
     this._state.comprasCartao.unshift(item);
     _persistir(_sb().from('compras_cartao').insert({
@@ -2664,6 +2667,33 @@ const Store = {
   removeCompraCartao(id){
     this._state.comprasCartao = this._state.comprasCartao.filter(c=>c.id!==id);
     _persistir(_sb().from('compras_cartao').delete().eq('id', id), 'remoção de compra no cartão');
+  },
+  /**
+   * "Arquivar" uma compra no cartão (Fase 4, parte 90) — pedido da usuária:
+   * "colocar um sinal de finalizado e a opção de arquivar depois de
+   * finalizado". Só libera arquivar quando TODAS as parcelas já venceram
+   * (ver Calc.parcelasPagasCompraCartao, campo `finalizado`) — enquanto
+   * ainda está parcelando, ela continua relevante pro Planejado x
+   * Realizado dos próximos meses, e arquivar faria ela sumir da lista sem
+   * motivo. Nunca apaga nada (mesmo princípio de arquivarFicha/
+   * arquivarOrcamento) — só tira da lista ativa de "Compras no cartão".
+   */
+  arquivarCompraCartao(id){
+    const item = this.getCompraCartao(id);
+    if(!item) return {erro:'Compra no cartão não encontrada.'};
+    if(!Calc.parcelasPagasCompraCartao(item).finalizado){
+      return {erro:'Essa compra ainda não terminou de parcelar — só dá pra arquivar depois que a última parcela vencer.'};
+    }
+    item.arquivado = true;
+    _persistir(_sb().from('compras_cartao').update({ arquivado:true }).eq('id', id), 'compra no cartão (arquivar)');
+    return {ok:true, compra:item};
+  },
+  desarquivarCompraCartao(id){
+    const item = this.getCompraCartao(id);
+    if(!item) return {erro:'Compra no cartão não encontrada.'};
+    item.arquivado = false;
+    _persistir(_sb().from('compras_cartao').update({ arquivado:false }).eq('id', id), 'compra no cartão (desarquivar)');
+    return {ok:true, compra:item};
   },
 
   /* ---------------- ETAPA 3: CLIENTES ---------------- */

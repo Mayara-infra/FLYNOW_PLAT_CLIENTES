@@ -1,19 +1,33 @@
 /* =====================================================================
-   Fase 4, parte 89 — "Compras no cartão" (Planejado x Realizado) ganha
-   uma coluna de progresso das parcelas. Pedido da Mayara, com 1 print da
-   tela de "Planejado x Realizado":
+   Fase 4, partes 89 e 90 — "Compras no cartão" (Planejado x Realizado)
+   ganha uma coluna de progresso das parcelas, um selo de "Finalizado" e
+   a opção de arquivar depois de finalizado. Pedido da Mayara, em 2
+   mensagens (a 2ª seguindo direto da 1ª, com 1 print da tela):
 
    "QUERO UMA COLUNA DE QUANTAS PARECLAS EU JA PAGUEI, TIPO 2/5, 5/12, E
    TAMBEM ME AVISAR QUANDO FOR A ULTIMA PARCELA COLOCAR UM EMOGI
-   COMEMORANDO QUE JA ESTA ACABANDO"
+   COMEMORANDO QUE JA ESTA ACABANDO" (parte 89)
+
+   "E TAMBEM COLOCAR UM SINAL DE FINALIZADO E A OPÇÃO DE ARQUIVAR DEPOIS
+   DE FINALIZADO" (parte 90)
 
    Cobre:
    (1) Calc.parcelasPagasCompraCartao — contagem "pagas/total" por data
-       (dataPrevista <= hoje), com `hojeStr` controlado (determinístico).
+       (dataPrevista <= hoje), com `hojeStr` controlado (determinístico);
+       campos `faltamUltima` (só quando falta EXATAMENTE 1, ainda não
+       finalizado) e `finalizado` (quando TODAS já venceram).
    (2) A tabela "Compras no cartão" ganhou a coluna "Pagas" mostrando
        "X/Y" pra cada compra.
-   (3) Quando só falta a última parcela (ou já pagou todas), aparece o
-       emoji 🎉 — e NÃO aparece quando ainda está no meio do caminho.
+   (3) Quando só falta a última parcela, aparece o emoji 🎉; quando já
+       finalizou (todas as parcelas venceram), aparece o selo "✅
+       Finalizado" (não mais o emoji) — e nenhum dos dois aparece no meio
+       do caminho.
+   (4) Arquivar só é permitido quando a compra está finalizada
+       (Store.arquivarCompraCartao bloqueia, com mensagem clara, uma
+       compra que ainda está parcelando); o botão de arquivar na tabela
+       só aparece nas linhas finalizadas; arquivar tira da lista ativa e
+       joga numa seção própria "Compras no cartão arquivadas" (recolhida
+       por padrão); desarquivar traz de volta.
    Pra (2)/(3), a data "de hoje" usada pela tela de verdade (sem
    `hojeStr`) é congelada via um `window.Date` falso, já que
    `renderCardComprasCartaoHtml`/`_progressoParcelasCartaoHtml` chamam
@@ -124,10 +138,16 @@ const path = require('path');
   const calcQuaseFim = await page.evaluate(() => Calc.parcelasPagasCompraCartao(Store.getCompraCartao('cc-quase-fim'), '2026-10-10'));
   check('Calc.parcelasPagasCompraCartao conta certo quase no fim (4/5)', calcQuaseFim.pagas===4 && calcQuaseFim.total===5);
   check('Calc.parcelasPagasCompraCartao marca "falta a última" quando só resta 1 parcela', calcQuaseFim.faltamUltima===true);
+  check('Calc.parcelasPagasCompraCartao: quase no fim ainda NÃO é "finalizado"', calcQuaseFim.finalizado===false);
 
   const calcQuitada = await page.evaluate(() => Calc.parcelasPagasCompraCartao(Store.getCompraCartao('cc-quitada'), '2026-10-10'));
   check('Calc.parcelasPagasCompraCartao conta certo quando já quitou tudo (3/3)', calcQuitada.pagas===3 && calcQuitada.total===3);
-  check('Calc.parcelasPagasCompraCartao marca "falta a última" (0, já quitada) também', calcQuitada.faltamUltima===true);
+  // Fase 4, parte 90 — "falta a última" e "finalizado" agora são
+  // mutuamente exclusivos: quando JÁ terminou (pagas===total), vira
+  // `finalizado`, não mais `faltamUltima` (esse é só pro "falta 1 e ainda
+  // não venceu").
+  check('Calc.parcelasPagasCompraCartao: já quitada NÃO marca mais "falta a última" (virou "finalizado")', calcQuitada.faltamUltima===false);
+  check('Calc.parcelasPagasCompraCartao marca "finalizado" quando todas as parcelas já venceram', calcQuitada.finalizado===true);
 
   const calcSemHojeExplicito = await page.evaluate(() => Calc.parcelasPagasCompraCartao(Store.getCompraCartao('cc-quitada')));
   check('Calc.parcelasPagasCompraCartao funciona sem passar hojeStr (usa a data real/congelada)', calcSemHojeExplicito.pagas===3 && calcSemHojeExplicito.total===3);
@@ -160,11 +180,66 @@ const path = require('path');
     return tr ? tr.querySelector('td[data-label="Pagas"]').innerHTML : null;
   });
   check('Linha "totalmente quitada" mostra "3/3"', !!htmlLinhaQuitada && htmlLinhaQuitada.includes('3/3'));
-  check('Linha "totalmente quitada" também mostra o emoji 🎉 (já terminou)', !!htmlLinhaQuitada && htmlLinhaQuitada.includes('🎉'));
+  // Fase 4, parte 90 — "sinal de finalizado": a linha já terminada mostra o
+  // selo "✅ Finalizado", não mais o emoji 🎉 (esse é só pra "está acabando").
+  check('Linha "totalmente quitada" mostra o selo "Finalizado" (não mais o emoji 🎉)', !!htmlLinhaQuitada && htmlLinhaQuitada.includes('Finalizado') && !htmlLinhaQuitada.includes('🎉'));
+
+  /* ---------------- (4) Arquivar só depois de finalizado ---------------- */
+  const rArquivarMeio = await page.evaluate(() => Store.arquivarCompraCartao('cc-meio'));
+  check('Store.arquivarCompraCartao BLOQUEIA uma compra que ainda está no meio do parcelamento', !!(rArquivarMeio && rArquivarMeio.erro));
+  const rArquivarQuaseFim = await page.evaluate(() => Store.arquivarCompraCartao('cc-quase-fim'));
+  check('Store.arquivarCompraCartao BLOQUEIA uma compra "quase acabando" (ainda falta 1 parcela)', !!(rArquivarQuaseFim && rArquivarQuaseFim.erro));
+  check('Compra bloqueada continua sem arquivado=true', await page.evaluate(() => Store.getCompraCartao('cc-meio').arquivado !== true));
+
+  check('Botão de arquivar NÃO aparece nas linhas ainda não finalizadas', await page.evaluate(() => {
+    const trMeio = [...document.querySelectorAll('#cardComprasCartao tbody tr')].find(tr=>tr.textContent.includes('Capsulas de café'));
+    const trQuase = [...document.querySelectorAll('#cardComprasCartao tbody tr')].find(tr=>tr.textContent.includes('Movel escritorio'));
+    return !trMeio.querySelector('button[onclick^="arquivarCompraCartao"]') && !trQuase.querySelector('button[onclick^="arquivarCompraCartao"]');
+  }));
+  check('Botão de arquivar aparece na linha já finalizada (Kit escritorio)', await page.evaluate(() => {
+    const tr = [...document.querySelectorAll('#cardComprasCartao tbody tr')].find(tr=>tr.textContent.includes('Kit escritorio'));
+    return !!tr.querySelector('button[onclick^="arquivarCompraCartao"]');
+  }));
+
+  const rArquivarQuitada = await page.evaluate(() => Store.arquivarCompraCartao('cc-quitada'));
+  check('Store.arquivarCompraCartao funciona numa compra já finalizada', !!(rArquivarQuitada && rArquivarQuitada.ok));
+  check('A compra arquivada fica com arquivado=true', await page.evaluate(() => Store.getCompraCartao('cc-quitada').arquivado === true));
+
+  // App.navigate('planejado') de novo é um no-op aqui (já estamos nessa
+  // rota — só muda location.hash, que já é o mesmo, então não dispara
+  // hashchange nenhum) — App.rerender() força o redesenho da tela.
+  await page.evaluate(() => { App.rerender(); });
+  await page.waitForTimeout(200);
+  check('Compra arquivada some da tabela principal de Compras no cartão', await page.evaluate(() => {
+    return ![...document.querySelectorAll('#cardComprasCartao tbody tr')].some(tr=>tr.textContent.includes('Kit escritorio'));
+  }));
+  check('As outras 2 compras (não arquivadas) continuam na tabela principal', await page.evaluate(() => {
+    const textos = [...document.querySelectorAll('#cardComprasCartao tbody tr')].map(tr=>tr.textContent);
+    return textos.some(t=>t.includes('Capsulas de café')) && textos.some(t=>t.includes('Movel escritorio'));
+  }));
+  check('Seção "Compras no cartão arquivadas" aparece (recolhida por padrão, com a contagem certa)', await page.evaluate(() => {
+    const card = document.getElementById('cardComprasCartaoArquivadas');
+    return !!card && /Compras no cartão arquivadas/.test(card.textContent) && card.textContent.includes('1');
+  }));
+  // Abre a seção (mesmo padrão retrátil de Produtos/Orçamentos arquivados) pra conferir que a compra está mesmo lá dentro.
+  await page.evaluate(() => { toggleComprasCartaoArquivadasColapsada(); });
+  await page.waitForTimeout(150);
+  check('Abrindo a seção, a compra arquivada aparece listada dentro dela', await page.evaluate(() => {
+    const card = document.getElementById('cardComprasCartaoArquivadas');
+    return !!card && card.textContent.includes('Kit escritorio');
+  }));
+
+  const rDesarquivar = await page.evaluate(() => Store.desarquivarCompraCartao('cc-quitada'));
+  check('Store.desarquivarCompraCartao funciona', !!(rDesarquivar && rDesarquivar.ok));
+  await page.evaluate(() => { App.rerender(); });
+  await page.waitForTimeout(200);
+  check('Depois de desarquivar, a compra volta a aparecer na tabela principal', await page.evaluate(() => {
+    return [...document.querySelectorAll('#cardComprasCartao tbody tr')].some(tr=>tr.textContent.includes('Kit escritorio'));
+  }));
 
   check('Nenhum erro de JS disparado durante todo o teste', pageErrors.length === 0);
 
-  console.log('=== RESULTADO (Progresso de parcelas — "Compras no cartão", Fase 4 parte 89) ===');
+  console.log('=== RESULTADO (Progresso de parcelas + Finalizado/Arquivar — "Compras no cartão", Fase 4 partes 89/90) ===');
   let allOk = true;
   checks.forEach(c=>{
     console.log((c.ok?'OK  ':'FAIL')+' - '+c.name);

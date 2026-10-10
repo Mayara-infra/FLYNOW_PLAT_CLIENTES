@@ -2475,3 +2475,27 @@ Importante: essa contagem é só pela **data** de cada parcela (mesmo espírito 
 ### 89. O que rodar
 
 1. Nenhuma mudança de banco — suba só os arquivos alterados: `index.html` (versão `?v=88`), `js/calculos.js` e `js/render-planejado.js`.
+
+## 90. Selo de "Finalizado" + opção de arquivar a compra no cartão depois de finalizada
+
+Pedido da Mayara, direto em seguida do #89:
+
+*"E TAMBEM COLOCAR UM SINAL DE FINALIZADO E A OPÇÃO DE ARQUIVAR DEPOIS DE FINALIZADO"*
+
+**Feito.** Quando uma compra no cartão termina de parcelar (todas as parcelas já venceram), a coluna "Pagas" troca o emoji de "quase lá" por um selo **"✅ Finalizado"** — e só a partir daí aparece um botão de **Arquivar** (📦) naquela linha. Arquivar tira a compra da lista principal de "Compras no cartão" (ela vai pra uma seção própria "Compras no cartão arquivadas", recolhida por padrão, igual já funciona em Produtos e Orçamentos) sem apagar nada — pode desarquivar quando quiser. Enquanto a compra ainda está parcelando (mesmo que falte só a última), o botão de arquivar nem aparece — faz sentido arquivar só depois que ela realmente "acabou".
+
+**Por baixo do capô.**
+- **`sql/047_compra_cartao_arquivada.sql`:** 1 coluna nova em `compras_cartao` (`arquivado`, booleano, padrão `false`) — mesmo princípio das entregas #83/#88.
+- **`js/calculos.js`:** `Calc.parcelasPagasCompraCartao` ganhou um 3º campo no retorno, `finalizado` (true quando todas as parcelas já venceram). O campo `faltamUltima` (emoji 🎉) agora é exclusivo do "falta exatamente 1 e ainda não venceu" — antes ele também cobria o caso "já terminou", que virou o `finalizado` novo.
+- **`js/store.js`:** `arquivarCompraCartao`/`desarquivarCompraCartao` (novos) — `arquivarCompraCartao` **bloqueia** (com mensagem clara) se a compra ainda não está finalizada, é a única "arquivar" do sistema com essa trava (Produtos e Orçamentos arquivam em qualquer status).
+- **`js/render-planejado.js`:** coluna "Pagas" mostra o selo "✅ Finalizado" quando aplicável; botão de arquivar só nas linhas finalizadas; nova seção retrátil "Compras no cartão arquivadas" na tela de Planejado x Realizado.
+
+### 90. Testes realizados
+
+- **`tests/test-progresso-parcelas-cartao-render.js`** (ampliado, agora cobre as partes 89 e 90 juntas): confere que `finalizado` e `faltamUltima` nunca ficam `true` ao mesmo tempo; que o selo "Finalizado" substitui o emoji na linha certa; que `Store.arquivarCompraCartao` bloqueia as compras "no meio do caminho" e "quase acabando", mas funciona na finalizada; que o botão de arquivar só aparece nas linhas finalizadas; e o fluxo completo de arquivar → sumir da lista principal → aparecer na seção de arquivadas → desarquivar → voltar pra lista.
+- **Regressão completa** (todos os 89 arquivos de teste): 88 passando; a única falha (`tests/test-ui-smoke.js`) é a mesma pré-existente (banco configurado com credenciais reais), sem relação com esta entrega.
+
+### 90. O que rodar
+
+1. Rode `sql/047_compra_cartao_arquivada.sql` no Supabase (SQL Editor).
+2. Suba os arquivos alterados: `index.html` (versão `?v=89`), `js/calculos.js`, `js/store.js` e `js/render-planejado.js`.

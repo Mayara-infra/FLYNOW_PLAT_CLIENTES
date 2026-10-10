@@ -73,7 +73,11 @@ function renderPlanejadoXRealizado(root){
  * fatura do cartão é paga de verdade.
  */
 function renderCardComprasCartaoHtml(state, mes, ano){
-  const compras = state.comprasCartao || [];
+  // Fase 4, parte 90 — arquivada some da lista ativa (mesmo padrão de
+  // Produtos/Orçamentos, ver renderListaFichas/renderListaOrcamentos) —
+  // tem seção própria, recolhida por padrão, logo abaixo.
+  const compras = (state.comprasCartao || []).filter(c=>!c.arquivado);
+  const todasCompras = state.comprasCartao || [];
   return `
     <div class="card" id="cardComprasCartao">
       <div class="card-header">
@@ -82,7 +86,7 @@ function renderCardComprasCartaoHtml(state, mes, ano){
         <div class="actions"><button class="btn btn-secondary btn-sm" onclick="abrirFormCompraCartao()">+ Nova compra no cartão</button></div>
       </div>
       ${state.cartoes.length===0 ? `<div class="note-box info"><span class="icon">ℹ️</span><span>Cadastre pelo menos um cartão em <a href="#" onclick="App.navigate('cartoes');return false;">Cartões</a> antes de lançar uma compra.</span></div>` : ''}
-      ${compras.length===0 ? `<p class="small-muted">Nenhuma compra no cartão cadastrada.</p>` : `
+      ${todasCompras.length===0 ? `<p class="small-muted">Nenhuma compra no cartão cadastrada.</p>` : (compras.length===0 ? `<p class="small-muted">Nenhuma compra ativa no momento.</p>` : `
       <div style="overflow-x:auto;">
       <table class="data-table">
         <thead><tr><th>Cartão</th><th>Item</th><th>Fornecedor</th><th>Categoria</th><th class="num">Valor total</th><th>Parcelas</th><th>Pagas</th><th class="num">Parcela em ${NOMES_MESES[mes-1]}/${ano}</th><th></th></tr></thead>
@@ -92,6 +96,7 @@ function renderCardComprasCartaoHtml(state, mes, ano){
             const categoria = c.categoriaId ? state.categorias.find(cat=>cat.id===c.categoriaId) : null;
             const todasParcelas = Calc.parcelasCompraCartao(c);
             const parcelaDoMes = todasParcelas.find(p=>p.mes===mes && p.ano===ano);
+            const progresso = Calc.parcelasPagasCompraCartao(c);
             return `
             <tr>
               <td data-label="Cartão">${cartao?escapeHtml(cartao.nome):'<span class="small-muted">—</span>'}</td>
@@ -100,9 +105,10 @@ function renderCardComprasCartaoHtml(state, mes, ano){
               <td data-label="Categoria">${categoria?escapeHtml(categoria.nome):'<span class="small-muted" title="Sem categoria, não aparece no comparativo acima">não definida</span>'}</td>
               <td data-label="Valor total" class="num">${fmtBRL(c.valorTotal)}</td>
               <td data-label="Parcelas">${c.parcelas}x de ${fmtBRL(c.valorTotal/c.parcelas)} <button class="btn-icon" title="Ver todas as parcelas" onclick="verParcelasCompraCartao('${c.id}')">👁️</button></td>
-              <td data-label="Pagas">${_progressoParcelasCartaoHtml(c)}</td>
+              <td data-label="Pagas">${_progressoParcelasCartaoHtml(progresso)}</td>
               <td data-label="Parcela em ${NOMES_MESES[mes-1]}/${ano}" class="num">${parcelaDoMes ? `<b>${fmtBRL(parcelaDoMes.valor)}</b>` : '<span class="small-muted">—</span>'}</td>
-              <td data-label="" style="text-align:right;">
+              <td data-label="" style="text-align:right;white-space:nowrap;">
+                ${progresso.finalizado ? `<button class="btn-icon" title="Arquivar (já finalizada)" onclick="arquivarCompraCartao('${c.id}')">📦</button>` : ''}
                 <button class="btn-icon" onclick="abrirFormCompraCartao('${c.id}')">✏️</button>
                 <button class="btn-icon" onclick="excluirCompraCartao('${c.id}')">🗑️</button>
               </td>
@@ -110,8 +116,9 @@ function renderCardComprasCartaoHtml(state, mes, ano){
           `;}).join('')}
         </tbody>
       </table>
-      </div>`}
+      </div>`)}
     </div>
+    ${renderCardComprasCartaoArquivadasHtml(state)}
   `;
 }
 
@@ -120,15 +127,74 @@ function renderCardComprasCartaoHtml(state, mes, ano){
  * parcelas eu já paguei, tipo 2/5, 5/12, e tambem me avisar quando for a
  * ultima parcela colocar um emogi comemorando que ja esta acabando".
  * Mostra "X/Y" (quantas parcelas já venceram até hoje, do total) e, quando
- * só falta 1 parcela pra terminar (a atual já é a última, ou já pagou
- * todas), acrescenta um 🎉 — ver Calc.parcelasPagasCompraCartao.
+ * só falta 1 parcela pra terminar, acrescenta um 🎉.
+ *
+ * Fase 4, parte 90 — pedido da usuária: "colocar um sinal de finalizado"
+ * quando TODAS as parcelas já venceram — mostra um selo "✅ Finalizado"
+ * em vez do 🎉 (nesse ponto já não "está acabando", já acabou) — ver
+ * Calc.parcelasPagasCompraCartao.
  */
-function _progressoParcelasCartaoHtml(compra){
-  const { pagas, total, faltamUltima } = Calc.parcelasPagasCompraCartao(compra);
+function _progressoParcelasCartaoHtml(progresso){
+  const { pagas, total, faltamUltima, finalizado } = progresso;
   const texto = `${pagas}/${total}`;
-  if(!faltamUltima) return texto;
-  const completo = pagas >= total;
-  return `${texto} <span title="${completo?'Última parcela já paga — compra quitada!':'Só falta a última parcela!'}">🎉</span>`;
+  if(finalizado) return `${texto} <span class="badge badge-verde" title="Todas as parcelas já venceram — pode arquivar.">✅ Finalizado</span>`;
+  if(faltamUltima) return `${texto} <span title="Só falta a última parcela!">🎉</span>`;
+  return texto;
+}
+
+/**
+ * Fase 4, parte 90 — pedido da usuária: "a opção de arquivar depois de
+ * finalizado". Seção separada (card próprio, recolhida por padrão), só
+ * com as compras já finalizadas que foram arquivadas — mesmo padrão já
+ * usado em Produtos (renderListaFichasArquivadas) e Orçamentos
+ * (renderListaOrcamentosArquivados). Fica escondida por completo quando
+ * não há nenhuma compra arquivada.
+ */
+function _comprasCartaoArquivadasColapsada(){
+  try{ return localStorage.getItem('flynow_compras_cartao_arquivadas_colapsada') !== '0'; }
+  catch(e){ return true; }
+}
+function toggleComprasCartaoArquivadasColapsada(){
+  const novoColapsada = !_comprasCartaoArquivadasColapsada();
+  try{ localStorage.setItem('flynow_compras_cartao_arquivadas_colapsada', novoColapsada ? '1' : '0'); }
+  catch(e){ /* ignora */ }
+  App.rerender();
+}
+function renderCardComprasCartaoArquivadasHtml(state){
+  const arquivadas = (state.comprasCartao||[]).filter(c=>c.arquivado).sort((a,b)=>b.dataCompra.localeCompare(a.dataCompra));
+  if(arquivadas.length===0) return '';
+  const colapsada = _comprasCartaoArquivadasColapsada();
+  return `
+    <div class="card" id="cardComprasCartaoArquivadas" style="margin-top:14px;">
+      <div class="card-header card-header-colapsavel" onclick="toggleComprasCartaoArquivadasColapsada()">
+        <div>
+          <h2>Compras no cartão arquivadas <span class="badge badge-neutro">${arquivadas.length}</span> <span class="card-header-chevron">${colapsada ? '▸' : '▾'}</span></h2>
+          <p>Compras já finalizadas e tiradas da lista principal — nada foi apagado. Desarquive a qualquer momento.</p>
+        </div>
+      </div>
+      ${colapsada ? '' : `
+      <div style="overflow-x:auto;">
+      <table class="data-table">
+        <thead><tr><th>Item</th><th>Fornecedor</th><th class="num">Valor total</th><th>Parcelas</th><th></th></tr></thead>
+        <tbody>
+          ${arquivadas.map(c=>`
+            <tr>
+              <td data-label="Item">${escapeHtml(c.item)}</td>
+              <td data-label="Fornecedor">${escapeHtml(c.fornecedor)||'<span class="small-muted">—</span>'}</td>
+              <td data-label="Valor total" class="num">${fmtBRL(c.valorTotal)}</td>
+              <td data-label="Parcelas">${c.parcelas}x de ${fmtBRL(c.valorTotal/c.parcelas)} <span class="badge badge-verde" title="Todas as parcelas já venceram">✅ Finalizado</span></td>
+              <td data-label="" style="text-align:right;white-space:nowrap;">
+                <button class="btn btn-secondary btn-sm" onclick="desarquivarCompraCartao('${c.id}')">📤 Desarquivar</button>
+                <button class="btn-icon" title="Excluir" onclick="excluirCompraCartao('${c.id}')">🗑️</button>
+              </td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+      </div>
+      `}
+    </div>
+  `;
 }
 
 /**
@@ -352,6 +418,29 @@ function salvarCompraCartao(id){
 function excluirCompraCartao(id){
   if(!confirmar('Excluir esta compra no cartão? As parcelas previstas dela somem do Planejado — isso não mexe em nenhuma Saída já lançada.')) return;
   Store.removeCompraCartao(id);
+  App.rerender();
+}
+/**
+ * Fase 4, parte 90 — pedido da usuária: "a opção de arquivar depois de
+ * finalizado". Store.arquivarCompraCartao já bloqueia (com mensagem
+ * clara) se a compra ainda não terminou de parcelar — aqui só confirma e
+ * mostra o retorno.
+ */
+function arquivarCompraCartao(id){
+  const compra = Store.getCompraCartao(id);
+  if(!compra) return;
+  if(!confirmar(`Arquivar "${compra.item}"? Ela some da lista principal de Compras no cartão, mas continua existindo inteira — pode desarquivar a qualquer momento.`)) return;
+  const r = Store.arquivarCompraCartao(id);
+  if(r && r.erro){ showToast(r.erro, 'erro'); return; }
+  showToast('Compra no cartão arquivada.');
+  App.rerender();
+}
+function desarquivarCompraCartao(id){
+  const compra = Store.getCompraCartao(id);
+  if(!compra) return;
+  const r = Store.desarquivarCompraCartao(id);
+  if(r && r.erro){ showToast(r.erro, 'erro'); return; }
+  showToast('Compra no cartão desarquivada — já aparece de novo na lista.');
   App.rerender();
 }
 function verParcelasCompraCartao(id){

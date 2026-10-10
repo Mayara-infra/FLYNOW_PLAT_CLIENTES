@@ -1198,23 +1198,30 @@ const Calc = {
   },
 
   /**
-   * Fase 4, parte 89 — pedido da usuária: "quero uma coluna de quantas
-   * parcelas eu já paguei, tipo 2/5, 5/12". Conta quantas parcelas da
-   * compra já venceram até hoje (dataPrevista <= hoje), de um total de N —
-   * é só uma CONTAGEM POR DATA (mesmo espírito do resto desta tela: nunca
-   * vira Saída nem status "pago" de verdade sozinha, é sempre previsão).
-   * `hojeStr` é opcional (testável), formato 'AAAA-MM-DD'; sem ele usa a
-   * data de hoje de verdade.
-   * Devolve: { pagas, total, faltamUltima } — `faltamUltima` é true quando
-   * só falta 1 parcela pra terminar (a atual já é a última, ou já pagou
-   * todas) — usado pra mostrar um emoji comemorando que já está acabando.
+   * Fase 4, partes 89 e 90 — pedido da usuária: "quero uma coluna de
+   * quantas parcelas eu já paguei, tipo 2/5, 5/12" e, depois, "colocar um
+   * sinal de finalizado e a opção de arquivar depois de finalizado". Conta
+   * quantas parcelas da compra já venceram até hoje (dataPrevista <= hoje),
+   * de um total de N — é só uma CONTAGEM POR DATA (mesmo espírito do resto
+   * desta tela: nunca vira Saída nem status "pago" de verdade sozinha, é
+   * sempre previsão). `hojeStr` é opcional (testável), formato
+   * 'AAAA-MM-DD'; sem ele usa a data de hoje de verdade.
+   * Devolve: { pagas, total, faltamUltima, finalizado }.
+   * - `faltamUltima`: true só quando falta EXATAMENTE 1 parcela pra
+   *   terminar (a atual já é a última, mas ainda não venceu) — usado pra
+   *   mostrar o emoji 🎉 de "já está acabando".
+   * - `finalizado`: true quando TODAS as parcelas já venceram (pagas ===
+   *   total) — usado pro selo "✅ Finalizado" e pra liberar o botão de
+   *   Arquivar (Store.arquivarCompraCartao só deixa arquivar quando este
+   *   campo é true).
    */
   parcelasPagasCompraCartao(compra, hojeStr){
     const hoje = hojeStr || new Date().toISOString().substring(0,10);
     const todas = this.parcelasCompraCartao(compra);
     const pagas = todas.filter(p=>p.dataPrevista <= hoje).length;
     const total = todas.length;
-    return { pagas, total, faltamUltima: (total - pagas) <= 1 };
+    const finalizado = total>0 && pagas >= total;
+    return { pagas, total, faltamUltima: !finalizado && (total - pagas) <= 1, finalizado };
   },
 
   /* ---------------------------------------------------------------
