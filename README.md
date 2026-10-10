@@ -2384,3 +2384,38 @@ Pedido da Mayara, na sequência direta da entrega #85: *"quero que no cadastro d
 
 1. Rode `sql/044_clientes_endereco.sql` no Supabase (SQL Editor).
 2. Suba os arquivos alterados: `index.html` (versão `?v=85`), `js/utils.js`, `js/store.js`, `js/render-clientes.js`, `js/render-orcamentos.js` e `js/export-pdf.js`.
+
+## 87. Redesign do PDF de orçamento — logo da sua empresa (não mais a da FLYNOW), campos em células, CNPJ/endereço/vendedor
+
+Pedido da Mayara, com 2 prints (o PDF atual + um modelo de inspiração de outra empresa):
+
+1. *"não quero a logo da flynow, tem que vim a logo da empresa (no caso ai do demetrio)"*
+2. *"quero mais limpo, quero que os campus fiquem mais destacados, em celulas, que venha com os dados da empresa (nome, CNPJ, endereço, vendedor (usuario)). esses dados podem ficar nas configurações nos dados da empresa."*
+3. *"coloquei um modelo para se inspirar, não precisa ter foto(ou pode ser opcional)"*
+
+**Feito — os 3 pontos.**
+
+1. **Logo própria, nunca mais a da FLYNOW.** O PDF de orçamento agora usa a **logo da sua empresa** (a mesma que você já cadastra em Configurações → Dados da empresa → "Logo da empresa na barra lateral", desde a entrega #79) no cabeçalho. Sem logo cadastrada, o cabeçalho mostra só o nome da empresa em texto — em nenhuma hipótese volta a aparecer a logo da FLYNOW nesse documento, já que ele vai direto pro cliente final do seu cliente (ex: o cliente da Demétrio), que nem sabe o que é FLYNOW.
+2. **Layout mais limpo, em células.** O documento inteiro foi redesenhado: sem a faixa roxa que tinha antes, cabeçalho com o nome/logo/CNPJ/endereço da empresa à esquerda e uma caixinha com "Orçamento nº / Criado em / Válido até" à direita, um bloco de células bordadas pro Cliente/Vendedor/Telefone/Entrega prevista/Endereço do cliente, tabela de itens com cabeçalho destacado e linhas zebradas, e o total final numa caixinha destacada.
+3. **Dados da empresa, vindo das Configurações.** Nome da empresa (já existia), **CNPJ** e **endereço completo** agora têm campos próprios em Configurações → Dados da empresa (todos opcionais) — e aparecem automaticamente no cabeçalho do PDF quando preenchidos. O **vendedor** é o usuário que estava logado quando criou o orçamento, mostrado automaticamente (sem precisar digitar nada).
+4. **Fotos:** como você mesma disse, não são obrigatórias — por enquanto o PDF não mostra foto de produto (só o código, quando o produto tiver um cadastrado, e o nome) pra manter o documento leve e rápido de gerar. Se quiser foto dos produtos no PDF futuramente, é só pedir que a gente adiciona.
+
+**Por baixo do capô.**
+- **`sql/045_empresa_cnpj_endereco.sql`:** 8 colunas novas em `companies` (`cnpj` + o mesmo endereço estruturado de 7 campos que já existe em `clientes`, ver entrega #86), todas opcionais.
+- **`js/store.js`:** os 8 campos novos mapeados em `_carregarDoSupabase`/`updateMeta`.
+- **`js/render-config.js`:** novos campos de CNPJ e endereço na seção "Dados da empresa".
+- **`js/export-pdf.js`:** `gerarPDFOrcamento` virou `async` (precisa baixar a imagem da logo antes de desenhar o PDF) e foi reescrita quase inteira — novo helper `_pdfCarregarLogoEmpresa` (baixa a logo cadastrada e converte pro formato que o jsPDF entende, nunca cai de volta pra logo da FLYNOW em caso de erro) e `_pdfLinhaCelulas` (desenha uma linha de células bordadas com rótulo + valor, reaproveitado em todo o cabeçalho e no bloco do cliente). A tabela de itens ganhou a coluna **Código** (usa o campo "Código" que a ficha técnica já tinha). Nome do arquivo baixado também mudou — agora usa o nome da sua empresa em vez de "flynow" fixo.
+- **`js/render-orcamentos.js`:** a tela de detalhe do orçamento também passou a mostrar o **Vendedor**, ao lado da data de emissão.
+- Nenhuma mudança no PDF de combos (`gerarPDFCombo`) ou no relatório de produto (`gerarPDFRelatorio`) — são documentos de uso interno, escopo desta entrega foi só o PDF que vai pro cliente final.
+
+### 87. Testes realizados
+
+- **`tests/test-orcamento-pdf-empresa-render.js`** (novo, 27 verificações): campos novos em Configurações (CNPJ/endereço) persistem certo (Store + payload do banco); PDF sem nada cadastrado não desenha nenhuma imagem e nunca menciona "FLYNOW"; com logo/CNPJ/endereço cadastrados, o PDF desenha a imagem e mostra tudo certo (CNPJ, endereço, vendedor, cliente, código do produto, quantidade, total, observações) — e continua nunca mencionando "FLYNOW"; nome do arquivo usa o nome da empresa; orçamento antigo com vendedor que não existe mais não quebra o PDF.
+- Dois testes antigos (`tests/test-orcamentos-vendas-render.js`, `tests/test-cliente-endereco-render.js`) tiveram pequenos ajustes de expectativa (nome do arquivo do PDF mudou de "...-flynow.pdf" pra usar o nome da empresa; o rótulo "Endereço" no PDF agora vai em maiúsculas) — nada no comportamento deles quebrou, só a forma como o PDF novo mostra essas coisas.
+- **Regressão completa** (todos os 88 arquivos de teste, incluindo o novo): 87 passando; a única falha (`tests/test-ui-smoke.js`) é a mesma pré-existente (banco configurado com credenciais reais), sem relação com esta entrega.
+
+### 87. O que rodar
+
+1. Rode `sql/045_empresa_cnpj_endereco.sql` no Supabase (SQL Editor).
+2. Suba os arquivos alterados: `index.html` (versão `?v=86`), `js/store.js`, `js/render-config.js`, `js/render-orcamentos.js` e `js/export-pdf.js`.
+3. Se ainda não tiver cadastrado, vá em Configurações → Dados da empresa e preencha a **logo** (já existia), o **CNPJ** e o **endereço** — eles só aparecem no PDF depois de cadastrados.

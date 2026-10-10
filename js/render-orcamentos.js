@@ -226,7 +226,7 @@ function renderOrcamentoDetalhe(root, id){
             ${_orcamentoBadgeStatusHtml(orc.status)}
             ${vencido ? `<span class="badge badge-alerta" title="Data de validade já passou">⚠️ validade vencida</span>` : ''}
           </h2>
-          <p>${cliente?`Cliente: <b>${escapeHtml(cliente.nome)}</b>${cliente.telefone?` · ${escapeHtml(cliente.telefone)}`:''}`:'<span style="color:var(--erro)">Sem cliente selecionado</span>'} · Emitido em ${fmtData(orc.dataEmissao)}</p>
+          <p>${cliente?`Cliente: <b>${escapeHtml(cliente.nome)}</b>${cliente.telefone?` · ${escapeHtml(cliente.telefone)}`:''}`:'<span style="color:var(--erro)">Sem cliente selecionado</span>'} · Emitido em ${fmtData(orc.dataEmissao)}${(()=>{ const v = orc.criadoPor ? (state.usuariosEmpresa||[]).find(u=>u.id===orc.criadoPor) : null; return v ? ` · Vendedor: ${escapeHtml(v.nome)}` : ''; })()}</p>
           ${cliente && formatarEnderecoCliente(cliente) ? `<p class="small-muted" style="margin-top:2px;">📍 ${escapeHtml(formatarEnderecoCliente(cliente))}</p>` : ''}
         </div>
         <div class="actions">

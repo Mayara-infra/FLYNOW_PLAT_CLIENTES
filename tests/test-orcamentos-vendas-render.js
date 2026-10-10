@@ -316,7 +316,9 @@ const path = require('path');
   check('PDF mostra o valor total (465,00)', /465,00/.test(todoTextoPdf));
   check('PDF NÃO menciona "custo" (dado interno)', !/custo/i.test(todoTextoPdf));
   check('PDF NÃO menciona "lucro" (dado interno)', !/lucro/i.test(todoTextoPdf));
-  check('Nome do arquivo do PDF referencia o número do orçamento', pdf && /^orcamento-1-flynow/.test(pdf.filename));
+  // Fase 4, parte 87 — o nome do arquivo passou a referenciar a empresa (slug
+  // do nome dela), não mais "flynow" fixo (o PDF é white-label agora).
+  check('Nome do arquivo do PDF referencia o número do orçamento', pdf && /^orcamento-1-/.test(pdf.filename));
 
   /* ---------------- (10) Lista: busca + filtro por status ---------------- */
   await page.evaluate(() => { App.navigate('orcamentos'); });

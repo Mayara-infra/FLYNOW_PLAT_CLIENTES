@@ -52,6 +52,42 @@ function renderConfig(root){
           <label>Data do valor em caixa</label>
           <input type="date" id="cfg_saldoInicialData" value="${state.meta.saldoInicialData||''}" onchange="Store.updateMeta({saldoInicialData: this.value||null});showToast('Salvo.');App.rerender();">
         </div>
+
+        <!-- Fase 4, parte 87 — pedido da Mayara (redesign do PDF de orçamento):
+             "que venha com os dados da empresa (nome, CNPJ, endereço,
+             vendedor). esses dados podem ficar nas configurações nos dados
+             da empresa." CNPJ + endereço só aparecem no cabeçalho do PDF de
+             orçamento (ver js/export-pdf.js) — nada obrigatório aqui, tudo
+             opcional. -->
+        <div class="field" style="grid-column:1/-1;">
+          <label>CNPJ <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+          <input type="text" id="cfg_cnpj" value="${escapeHtml(state.meta.cnpj)}" placeholder="00.000.000/0000-00" onchange="Store.updateMeta({cnpj:this.value});showToast('Salvo.');">
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Aparece no cabeçalho do PDF de orçamento (Vendas), junto com o endereço da empresa.</span></span>
+        </div>
+        <div class="field" style="grid-column:1/-1;">
+          <label>Endereço da empresa <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+        </div>
+        <div class="field" style="grid-column:1/-1;">
+          <input type="text" id="cfg_enderecoRua" value="${escapeHtml(state.meta.enderecoRua)}" placeholder="Rua / Logradouro" onchange="Store.updateMeta({enderecoRua:this.value});showToast('Salvo.');">
+        </div>
+        <div class="field">
+          <input type="text" id="cfg_enderecoNumero" value="${escapeHtml(state.meta.enderecoNumero)}" placeholder="Número" onchange="Store.updateMeta({enderecoNumero:this.value});showToast('Salvo.');">
+        </div>
+        <div class="field">
+          <input type="text" id="cfg_enderecoComplemento" value="${escapeHtml(state.meta.enderecoComplemento)}" placeholder="Complemento" onchange="Store.updateMeta({enderecoComplemento:this.value});showToast('Salvo.');">
+        </div>
+        <div class="field">
+          <input type="text" id="cfg_enderecoBairro" value="${escapeHtml(state.meta.enderecoBairro)}" placeholder="Bairro" onchange="Store.updateMeta({enderecoBairro:this.value});showToast('Salvo.');">
+        </div>
+        <div class="field">
+          <input type="text" id="cfg_enderecoCidade" value="${escapeHtml(state.meta.enderecoCidade)}" placeholder="Cidade" onchange="Store.updateMeta({enderecoCidade:this.value});showToast('Salvo.');">
+        </div>
+        <div class="field">
+          <input type="text" id="cfg_enderecoEstado" maxlength="2" style="text-transform:uppercase;" value="${escapeHtml(state.meta.enderecoEstado)}" placeholder="UF" onchange="Store.updateMeta({enderecoEstado:this.value.toUpperCase()});this.value=this.value.toUpperCase();showToast('Salvo.');">
+        </div>
+        <div class="field">
+          <input type="text" id="cfg_enderecoCep" value="${escapeHtml(state.meta.enderecoCep)}" placeholder="CEP" onchange="Store.updateMeta({enderecoCep:this.value});showToast('Salvo.');">
+        </div>
       </div>
     </div>
 

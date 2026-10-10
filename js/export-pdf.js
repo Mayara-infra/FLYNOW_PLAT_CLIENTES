@@ -291,147 +291,246 @@ function gerarPDFCombo(comboId){
 }
 
 /* =====================================================================
-   Fase 4, parte 85 — PDF do ORÇAMENTO ("Vendas"), pra imprimir/enviar ao
-   cliente: pedido da Mayara ("e dai eu consiga imprimir um documento
-   (orçamento) para enviar para o cliente, com data de validade, data de
-   entrega, valor do frete"). Mesmo molde visual de gerarPDFCombo (cabeçalho
-   com a marca FLYNOW, tabela de itens) — mostra só dados de venda (nunca
-   custo/lucro, que são informação interna).
+   Fase 4, parte 87 — helpers do PDF do orçamento (logo da empresa + grid de
+   células "destacadas"). Separados do gerador principal só pra não deixar
+   gerarPDFOrcamento gigante.
    ===================================================================== */
-function gerarPDFOrcamento(orcamentoId){
+
+/**
+ * Busca a logo própria da empresa (a mesma usada na barra lateral — Fase 4,
+ * parte 79/82) e devolve já pronta pro jsPDF (dataURL + formato + dimensões
+ * originais, pra desenhar preservando a proporção). Nunca lança erro: se não
+ * tiver logo cadastrada, ou se não conseguir baixar (sem internet, CORS
+ * etc.), devolve null e quem chamou mostra só o nome da empresa em texto —
+ * nunca cai de volta pra logo da FLYNOW aqui (pedido explícito da Mayara:
+ * "não quero a logo da flynow, tem que vim a logo da empresa").
+ */
+async function _pdfCarregarLogoEmpresa(url){
+  if(!url) return null;
+  try{
+    const resp = await fetch(url);
+    if(!resp.ok) return null;
+    const blob = await resp.blob();
+    const dataUrl = await new Promise((resolve, reject)=>{
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+    const dims = await new Promise((resolve, reject)=>{
+      const img = new Image();
+      img.onload = () => resolve({w: img.naturalWidth||1, h: img.naturalHeight||1});
+      img.onerror = reject;
+      img.src = dataUrl;
+    });
+    const m = dataUrl.match(/^data:image\/(\w+);base64,/i);
+    let formato = m ? m[1].toUpperCase() : 'PNG';
+    if(formato==='JPG') formato = 'JPEG';
+    return { dataUrl, formato, w: dims.w, h: dims.h };
+  }catch(e){
+    console.error('Não foi possível carregar a logo da empresa pro PDF:', e);
+    return null;
+  }
+}
+
+/**
+ * Desenha uma linha de células bordadas lado a lado (largura igual pra cada
+ * uma), cada uma com um rótulo pequeno em cima e o valor em negrito embaixo
+ * — é o "campos mais destacados, em células" que a Mayara pediu, reaproveitado
+ * tanto no bloco do cliente/vendedor quanto, se precisar, em qualquer outra
+ * grade do documento. Células sem valor (string vazia) não são desenhadas —
+ * quem chama já filtra isso antes, pra não sobrar célula vazia na grade.
+ * Devolve o Y logo abaixo da linha desenhada.
+ */
+function _pdfLinhaCelulas(doc, x, y, largura, celulas){
+  const n = celulas.length;
+  if(n===0) return y;
+  const largCel = largura / n;
+  // Calcula quantas linhas o valor mais alto de cada célula vai ocupar, pra
+  // todas as células da linha terem a mesma altura (grade sempre alinhada).
+  doc.setFont('helvetica','normal'); doc.setFontSize(9.5);
+  let maxLinhas = 1;
+  const linhasPorCelula = celulas.map(c=>{
+    const linhas = doc.splitTextToSize(String(c.valor||'—'), largCel-16);
+    maxLinhas = Math.max(maxLinhas, linhas.length);
+    return linhas;
+  });
+  const altura = 16 + (maxLinhas*13) + 8;
+
+  doc.setDrawColor(222,226,232);
+  celulas.forEach((c,i)=>{
+    const cx = x + i*largCel;
+    doc.rect(cx, y, largCel, altura);
+    doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor(120,128,138);
+    doc.text(c.label.toUpperCase(), cx+8, y+13);
+    doc.setFont('helvetica','bold'); doc.setFontSize(9.5); doc.setTextColor(33,31,51);
+    doc.text(linhasPorCelula[i], cx+8, y+27);
+  });
+  return y + altura;
+}
+
+/* =====================================================================
+   Fase 4, parte 85/87 — PDF do ORÇAMENTO ("Vendas"), pra imprimir/enviar ao
+   cliente. Redesenhado na parte 87 a pedido da Mayara: "não quero a logo da
+   flynow, tem que vim a logo da empresa"; "quero mais limpo, quero que os
+   campos fiquem mais destacados, em células, que venha com os dados da
+   empresa (nome, CNPJ, endereço, vendedor)"; "não precisa ter foto (ou pode
+   ser opcional)" — mostra só dados de venda (nunca custo/lucro, que são
+   informação interna).
+   ===================================================================== */
+async function gerarPDFOrcamento(orcamentoId){
   try{
     const orc = Store.getOrcamento(orcamentoId);
     if(!orc){ showToast('Orçamento não encontrado.', 'erro'); return; }
     if(!orc.itens || orc.itens.length===0){ showToast('Adicione ao menos um produto ao orçamento antes de gerar o PDF.', 'erro'); return; }
     const state = Store.get();
     const cliente = orc.clienteId ? Store.getCliente(orc.clienteId) : null;
+    const vendedor = orc.criadoPor ? (state.usuariosEmpresa||[]).find(u=>u.id===orc.criadoPor) : null;
     const totalItens = orc.itens.reduce((s,it)=>s + (it.quantidade*it.precoUnitario), 0);
     const total = totalItens + (orc.frete||0);
+    const enderecoEmpresa = formatarEnderecoCliente(state.meta);
+    const enderecoCliente = cliente ? formatarEnderecoCliente(cliente) : '';
+
+    // Baixa a logo da empresa ANTES de começar a desenhar — addImage precisa
+    // do dataURL já em mãos, não aceita uma URL remota direto.
+    const logo = await _pdfCarregarLogoEmpresa(state.meta.logoSistemaUrl);
 
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({unit:'pt', format:'a4'});
     const margin = 48; let y = margin;
     const pageWidth = 595;
 
-    doc.setFillColor(33,31,51);
-    doc.rect(0,0,pageWidth,70,'F');
-    try{
-      doc.setFillColor(255,255,255);
-      doc.roundedRect(margin, 16, 96, 38, 4, 4, 'F');
-      doc.addImage(FLYNOW_LOGO_BASE64, 'PNG', margin+8, 24, 80, 28.05);
-    }catch(e){
-      doc.setFont('helvetica','bold'); doc.setFontSize(17); doc.setTextColor(255,255,255);
-      doc.text('FLYNOW GESTÃO', margin, 32);
+    /* ---------------- Cabeçalho: logo/dados da empresa + caixinha nº/datas ---------------- */
+    let xTextoEmpresa = margin;
+    if(logo){
+      const alturaMax = 44, larguraMax = 130;
+      let w = larguraMax, h = w * (logo.h/logo.w);
+      if(h > alturaMax){ h = alturaMax; w = h * (logo.w/logo.h); }
+      try{ doc.addImage(logo.dataUrl, logo.formato, margin, y, w, h); }catch(e){ console.error('Falha ao desenhar a logo no PDF:', e); }
+      xTextoEmpresa = margin + Math.max(w, 90) + 14;
     }
-    doc.setFont('helvetica','normal'); doc.setFontSize(10.5); doc.setTextColor(199,198,224);
-    doc.text('Orçamento', margin+108, 40);
-    doc.text(new Date().toLocaleDateString('pt-BR'), pageWidth-margin, 32, {align:'right'});
-    y = 96;
-
     doc.setFont('helvetica','bold'); doc.setFontSize(15); doc.setTextColor(33,31,51);
-    doc.text(`Orçamento nº ${orc.numero}`, margin, y); y += 8;
-    doc.setDrawColor(220,225,230); doc.line(margin, y+8, pageWidth-margin, y+8); y += 26;
-
-    doc.setFont('helvetica','normal'); doc.setFontSize(10.5); doc.setTextColor(90,100,110);
-    doc.text('De', margin, y);
-    doc.setFont('helvetica','bold'); doc.setTextColor(33,31,51);
-    doc.text(state.meta.empresa || 'não informado', pageWidth-margin, y, {align:'right'});
-    y += 18;
-    doc.setFont('helvetica','normal'); doc.setTextColor(90,100,110);
-    doc.text('Para', margin, y);
-    doc.setFont('helvetica','bold'); doc.setTextColor(33,31,51);
-    doc.text(cliente ? cliente.nome : 'não informado', pageWidth-margin, y, {align:'right'});
-    y += 18;
-    if(cliente && cliente.telefone){
-      doc.setFont('helvetica','normal'); doc.setTextColor(90,100,110);
-      doc.text('Telefone', margin, y);
-      doc.setFont('helvetica','bold'); doc.setTextColor(33,31,51);
-      doc.text(cliente.telefone, pageWidth-margin, y, {align:'right'});
-      y += 18;
+    doc.text(state.meta.empresa || 'Empresa não informada', xTextoEmpresa, y+14);
+    let yInfoEmpresa = y + 30;
+    doc.setFont('helvetica','normal'); doc.setFontSize(8.5); doc.setTextColor(120,128,138);
+    if(state.meta.cnpj){ doc.text(`CNPJ: ${state.meta.cnpj}`, xTextoEmpresa, yInfoEmpresa); yInfoEmpresa += 12; }
+    if(enderecoEmpresa){
+      const linhasEnd = doc.splitTextToSize(enderecoEmpresa, 260);
+      doc.text(linhasEnd, xTextoEmpresa, yInfoEmpresa);
+      yInfoEmpresa += linhasEnd.length*11;
     }
-    const enderecoCliente = cliente ? formatarEnderecoCliente(cliente) : '';
+    if(state.meta.whatsappCatalogo){ doc.text(`WhatsApp: ${state.meta.whatsappCatalogo}`, xTextoEmpresa, yInfoEmpresa); yInfoEmpresa += 12; }
+
+    // Caixinha no topo direito: Orçamento nº / Criado em / Válido até.
+    const infoTopo = [
+      { label:'Orçamento nº', valor: String(orc.numero) },
+      { label:'Criado em', valor: fmtData(orc.dataEmissao) }
+    ];
+    if(orc.dataValidade) infoTopo.push({ label:'Válido até', valor: fmtData(orc.dataValidade) });
+    // Desenha as caixinhas (Orçamento nº / Criado em / Válido até) empilhadas, uma embaixo da outra.
+    const largCaixaTopo = 150;
+    let yCaixa = y;
+    infoTopo.forEach(info=>{
+      yCaixa = _pdfLinhaCelulas(doc, pageWidth-margin-largCaixaTopo, yCaixa, largCaixaTopo, [info]);
+    });
+
+    y = Math.max(yInfoEmpresa, yCaixa, y + (logo?54:24)) + 14;
+    doc.setDrawColor(222,226,232); doc.line(margin, y, pageWidth-margin, y); y += 22;
+
+    doc.setFont('helvetica','bold'); doc.setFontSize(12); doc.setTextColor(90,100,110);
+    doc.text('ORÇAMENTO', pageWidth/2, y, {align:'center'});
+    y += 20;
+
+    /* ---------------- Cliente / vendedor / entrega (grade de células) ---------------- */
+    const largGrade = pageWidth - margin*2;
+    y = _pdfLinhaCelulas(doc, margin, y, largGrade, [
+      { label:'Cliente', valor: cliente ? cliente.nome : 'não informado' },
+      { label:'Vendedor', valor: vendedor ? vendedor.nome : '—' }
+    ]);
+    const celulasLinha2 = [{ label:'Telefone', valor: (cliente && cliente.telefone) ? cliente.telefone : '—' }];
+    if(orc.dataEntregaPrevista) celulasLinha2.push({ label:'Entrega prevista', valor: fmtData(orc.dataEntregaPrevista) });
+    y = _pdfLinhaCelulas(doc, margin, y, largGrade, celulasLinha2);
     if(enderecoCliente){
-      doc.setFont('helvetica','normal'); doc.setTextColor(90,100,110);
-      doc.text('Endereço', margin, y);
-      doc.setFont('helvetica','bold'); doc.setTextColor(33,31,51);
-      // Endereço pode ser longo — quebra em até 2 linhas pra não vazar da página.
-      const enderecoLinhas = doc.splitTextToSize(enderecoCliente, 320);
-      doc.text(enderecoLinhas, pageWidth-margin, y, {align:'right'});
-      y += 18 * enderecoLinhas.length;
+      y = _pdfLinhaCelulas(doc, margin, y, largGrade, [{ label:'Endereço do cliente', valor: enderecoCliente }]);
     }
-    if(orc.dataValidade){
-      doc.setFont('helvetica','normal'); doc.setTextColor(90,100,110);
-      doc.text('Válido até', margin, y);
-      doc.setFont('helvetica','bold'); doc.setTextColor(33,31,51);
-      doc.text(fmtData(orc.dataValidade), pageWidth-margin, y, {align:'right'});
-      y += 18;
-    }
-    if(orc.dataEntregaPrevista){
-      doc.setFont('helvetica','normal'); doc.setTextColor(90,100,110);
-      doc.text('Entrega prevista', margin, y);
-      doc.setFont('helvetica','bold'); doc.setTextColor(33,31,51);
-      doc.text(fmtData(orc.dataEntregaPrevista), pageWidth-margin, y, {align:'right'});
-      y += 18;
-    }
-    y += 8;
+    y += 14;
 
-    const colX = { produto: margin, qtd: 320, preco: 440, subtotal: pageWidth-margin };
-    doc.setDrawColor(220,225,230); doc.line(margin, y, pageWidth-margin, y); y += 16;
-    doc.setFont('helvetica','bold'); doc.setFontSize(9.5); doc.setTextColor(90,100,110);
-    doc.text('Produto', colX.produto, y);
-    doc.text('Quantidade', colX.qtd, y, {align:'right'});
-    doc.text('Preço unitário', colX.preco, y, {align:'right'});
-    doc.text('Subtotal', colX.subtotal, y, {align:'right'});
-    y += 8; doc.setDrawColor(220,225,230); doc.line(margin, y, pageWidth-margin, y); y += 16;
+    /* ---------------- Tabela de itens (cabeçalho e linhas com borda) ---------------- */
+    const colX = { codigo: margin, produto: margin+56, qtd: 352, preco: 440, subtotal: pageWidth-margin };
+    doc.setFillColor(245,247,250);
+    doc.rect(margin, y, largGrade, 20, 'F');
+    doc.setDrawColor(222,226,232); doc.rect(margin, y, largGrade, 20);
+    doc.setFont('helvetica','bold'); doc.setFontSize(8.5); doc.setTextColor(90,100,110);
+    doc.text('CÓD.', colX.codigo+6, y+13);
+    doc.text('PRODUTO', colX.produto, y+13);
+    doc.text('QTD.', colX.qtd, y+13, {align:'right'});
+    doc.text('PREÇO UNIT.', colX.preco, y+13, {align:'right'});
+    doc.text('SUBTOTAL', colX.subtotal, y+13, {align:'right'});
+    y += 20;
 
-    doc.setFont('helvetica','normal'); doc.setFontSize(10);
-    orc.itens.forEach(it=>{
-      if(y > 760){ doc.addPage(); y = margin; }
+    doc.setFont('helvetica','normal'); doc.setFontSize(9.5);
+    orc.itens.forEach((it,i)=>{
+      if(y > 740){ doc.addPage(); y = margin; }
       const ficha = state.fichas.find(f=>f.id===it.fichaId);
-      doc.setTextColor(33,31,51);
       let nome = ficha ? ficha.nome : 'Produto removido';
       if(it.corNome) nome += ` — ${it.corNome}`;
       if(it.tamanho) nome += ` (Tam. ${it.tamanho})`;
-      const nomeCortado = doc.splitTextToSize(nome, 250)[0];
-      doc.text(nomeCortado, colX.produto, y);
+      const nomeCortado = doc.splitTextToSize(nome, 280)[0];
+      const alturaLinha = 20;
+      if(i%2===1){ doc.setFillColor(250,250,252); doc.rect(margin, y, largGrade, alturaLinha, 'F'); }
+      doc.setDrawColor(222,226,232); doc.rect(margin, y, largGrade, alturaLinha);
+      doc.setTextColor(120,128,138);
+      doc.text(ficha && ficha.codigo ? ficha.codigo : '—', colX.codigo+6, y+13);
+      doc.setTextColor(33,31,51);
+      doc.text(nomeCortado, colX.produto, y+13);
       doc.setTextColor(90,100,110);
-      doc.text(fmtNum(it.quantidade, it.quantidade%1?2:0), colX.qtd, y, {align:'right'});
-      doc.text(fmtBRL(it.precoUnitario), colX.preco, y, {align:'right'});
+      doc.text(fmtNum(it.quantidade, it.quantidade%1?2:0), colX.qtd, y+13, {align:'right'});
+      doc.text(fmtBRL(it.precoUnitario), colX.preco, y+13, {align:'right'});
       doc.setFont('helvetica','bold'); doc.setTextColor(33,31,51);
-      doc.text(fmtBRL(it.quantidade*it.precoUnitario), colX.subtotal, y, {align:'right'});
+      doc.text(fmtBRL(it.quantidade*it.precoUnitario), colX.subtotal, y+13, {align:'right'});
       doc.setFont('helvetica','normal');
-      y += 18;
+      y += alturaLinha;
     });
-
-    y += 8; doc.setDrawColor(220,225,230); doc.line(margin, y, pageWidth-margin, y); y += 22;
-    doc.setFont('helvetica','normal'); doc.setFontSize(11); doc.setTextColor(90,100,110);
-    doc.text('Total dos itens', margin, y);
-    doc.text(fmtBRL(totalItens), pageWidth-margin, y, {align:'right'});
     y += 18;
+
+    /* ---------------- Totais (caixinha destacada, alinhada à direita) ---------------- */
+    const largTotais = 230;
+    const xTotais = pageWidth - margin - largTotais;
+    doc.setFont('helvetica','normal'); doc.setFontSize(10); doc.setTextColor(90,100,110);
+    doc.text('Total dos itens', xTotais, y);
+    doc.text(fmtBRL(totalItens), pageWidth-margin, y, {align:'right'});
+    y += 16;
     if(orc.frete>0){
-      doc.text('Frete', margin, y);
+      doc.text('Frete', xTotais, y);
       doc.text(fmtBRL(orc.frete), pageWidth-margin, y, {align:'right'});
-      y += 18;
+      y += 16;
     }
-    doc.setFont('helvetica','bold'); doc.setFontSize(13); doc.setTextColor(33,31,51);
-    doc.text('Valor total do orçamento', margin, y);
-    doc.text(fmtBRL(total), pageWidth-margin, y, {align:'right'});
-    y += 26;
+    y += 4;
+    doc.setFillColor(245,247,250);
+    doc.rect(xTotais-10, y-15, largTotais+10, 26, 'F');
+    doc.setDrawColor(222,226,232); doc.rect(xTotais-10, y-15, largTotais+10, 26);
+    doc.setFont('helvetica','bold'); doc.setFontSize(12); doc.setTextColor(33,31,51);
+    doc.text('Valor total', xTotais, y+3);
+    doc.text(fmtBRL(total), pageWidth-margin, y+3, {align:'right'});
+    y += 34;
 
     if(orc.observacoes){
-      doc.setDrawColor(220,225,230); doc.line(margin, y, pageWidth-margin, y); y += 18;
-      doc.setFont('helvetica','bold'); doc.setFontSize(9.5); doc.setTextColor(90,100,110);
-      doc.text('Observações', margin, y); y += 14;
-      doc.setFont('helvetica','normal'); doc.setFontSize(10); doc.setTextColor(33,31,51);
-      const linhasObs = doc.splitTextToSize(orc.observacoes, pageWidth-margin*2);
-      doc.text(linhasObs, margin, y);
-      y += linhasObs.length*14;
+      doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(90,100,110);
+      doc.text('OBSERVAÇÕES', margin, y); y += 14;
+      doc.setDrawColor(222,226,232);
+      const linhasObs = doc.splitTextToSize(orc.observacoes, largGrade-16);
+      const alturaObs = (linhasObs.length*13) + 14;
+      doc.rect(margin, y-11, largGrade, alturaObs);
+      doc.setFont('helvetica','normal'); doc.setFontSize(9.5); doc.setTextColor(33,31,51);
+      doc.text(linhasObs, margin+8, y+2);
+      y += alturaObs + 10;
     }
 
-    doc.setFontSize(8.5); doc.setTextColor(140,140,155);
-    doc.text('FLYNOW GESTÃO · FLYNOW Consultoria de Negócios · orçamento gerado automaticamente, sujeito a confirmação de estoque.', margin, 815);
+    doc.setFontSize(8); doc.setTextColor(150,155,165);
+    doc.text('Orçamento gerado automaticamente, sujeito a confirmação de estoque.', margin, 815);
 
-    doc.save(`orcamento-${orc.numero}-flynow.pdf`);
+    const nomeArquivoEmpresa = (state.meta.empresa||'orcamento').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,'');
+    doc.save(`orcamento-${orc.numero}-${nomeArquivoEmpresa||'flynow'}.pdf`);
     showToast('PDF gerado.');
   }catch(e){
     console.error(e);

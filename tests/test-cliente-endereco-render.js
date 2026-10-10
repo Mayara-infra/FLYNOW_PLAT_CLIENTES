@@ -167,7 +167,9 @@ const path = require('path');
   const pdf = await page.evaluate(() => window.__ultimoPdfCapturado);
   const todoTextoPdf = pdf ? pdf.textos.join(' | ') : '';
   check('PDF do orçamento foi gerado', !!pdf);
-  check('PDF mostra a linha "Endereço"', /Endere.o/.test(todoTextoPdf));
+  // Fase 4, parte 87 — redesign do PDF: o rótulo da célula agora vai em
+  // maiúsculas ("ENDEREÇO DO CLIENTE"), por isso o teste ficou case-insensitive.
+  check('PDF mostra a linha "Endereço"', /Endere.o/i.test(todoTextoPdf));
   check('PDF mostra a rua/número do cliente', /Rua das Flores/.test(todoTextoPdf) && /123/.test(todoTextoPdf));
   check('PDF mostra bairro/cidade/estado/CEP', /Aldeota/.test(todoTextoPdf) && /Fortaleza/.test(todoTextoPdf) && /60150-160/.test(todoTextoPdf));
 

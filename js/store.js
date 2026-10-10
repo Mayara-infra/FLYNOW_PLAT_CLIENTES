@@ -40,7 +40,12 @@ function estadoPadrao(){
       // Logo do cliente na marca interna (barra lateral), no lugar da logo
       // da FLYNOW (Fase 4, parte 79, ver sql/041) — diferente da logo da
       // vitrine pública (catalogoLogoUrl, acima).
-      logoSistemaUrl: null, logoSistemaStoragePath: null },
+      logoSistemaUrl: null, logoSistemaStoragePath: null,
+      // Fase 4, parte 87 — CNPJ + endereço da empresa, usados no cabeçalho
+      // do PDF de orçamento (ver sql/045). Mesmo formato estruturado do
+      // endereço de Clientes (Fase 4, parte 86).
+      cnpj: '', enderecoCep: '', enderecoRua: '', enderecoNumero: '', enderecoComplemento: '',
+      enderecoBairro: '', enderecoCidade: '', enderecoEstado: '' },
     insumos: [],
     fichas: [],
     custosFixos: [],
@@ -174,7 +179,7 @@ const Store = {
     const estado = estadoPadrao();
 
     const [empresaRes, insumosRes, histRes, itensPreparoRes, fichasRes, itensRes, custosRes, taxasRes, notifRes, categoriasRes, categoriasProdutoRes, entradasRes, saidasRes, planejadoRes, clientesRes, vendasRes, vendasItensRes, servicosRes, servicosItensRes, metasRes, reservasRes, contratosRes, contratosParcelasRes, caixinhasRes, caixinhasLancamentosRes, usuariosEmpresaRes, lojasRes, movimentosEstoqueRes, combosRes, combosItensRes, cartoesRes, comprasCartaoRes, fichasVariacoesRes, fichasFotosRes, fretesRes, fichasCoresRes, orcamentosRes, orcamentosItensRes] = await Promise.all([
-      sb.from('companies').select('nome, faturamento_medio_mensal, segmento_negocio, saldo_inicial_caixa, saldo_inicial_data, catalogo_ativo, catalogo_slug, whatsapp_catalogo, catalogo_logo_url, catalogo_logo_storage_path, catalogo_cor_primaria, catalogo_cor_secundaria, catalogo_slogan, catalogo_logo_pos_x, catalogo_logo_pos_y, catalogo_logo_escala, catalogo_permite_retirada, abas_ocultas, logo_sistema_url, logo_sistema_storage_path').eq('id', companyId).single(),
+      sb.from('companies').select('nome, faturamento_medio_mensal, segmento_negocio, saldo_inicial_caixa, saldo_inicial_data, catalogo_ativo, catalogo_slug, whatsapp_catalogo, catalogo_logo_url, catalogo_logo_storage_path, catalogo_cor_primaria, catalogo_cor_secundaria, catalogo_slogan, catalogo_logo_pos_x, catalogo_logo_pos_y, catalogo_logo_escala, catalogo_permite_retirada, abas_ocultas, logo_sistema_url, logo_sistema_storage_path, cnpj, endereco_cep, endereco_rua, endereco_numero, endereco_complemento, endereco_bairro, endereco_cidade, endereco_estado').eq('id', companyId).single(),
       sb.from('insumos').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
       sb.from('insumos_historico_precos').select('*').eq('company_id', companyId).order('data', {ascending:true}),
       sb.from('insumos_itens_preparo').select('*').eq('company_id', companyId),
@@ -245,6 +250,15 @@ const Store = {
       // Logo do cliente na marca interna/barra lateral (Fase 4, parte 79, ver sql/041).
       estado.meta.logoSistemaUrl = empresaRes.data.logo_sistema_url || null;
       estado.meta.logoSistemaStoragePath = empresaRes.data.logo_sistema_storage_path || null;
+      // CNPJ + endereço da empresa (Fase 4, parte 87, ver sql/045).
+      estado.meta.cnpj = empresaRes.data.cnpj || '';
+      estado.meta.enderecoCep = empresaRes.data.endereco_cep || '';
+      estado.meta.enderecoRua = empresaRes.data.endereco_rua || '';
+      estado.meta.enderecoNumero = empresaRes.data.endereco_numero || '';
+      estado.meta.enderecoComplemento = empresaRes.data.endereco_complemento || '';
+      estado.meta.enderecoBairro = empresaRes.data.endereco_bairro || '';
+      estado.meta.enderecoCidade = empresaRes.data.endereco_cidade || '';
+      estado.meta.enderecoEstado = empresaRes.data.endereco_estado || '';
     }
 
     const historicoPorInsumo = {};
@@ -703,6 +717,15 @@ const Store = {
     // Logo do cliente na marca interna/barra lateral (Fase 4, parte 79, ver sql/041).
     if('logoSistemaUrl' in dados) patch.logo_sistema_url = dados.logoSistemaUrl;
     if('logoSistemaStoragePath' in dados) patch.logo_sistema_storage_path = dados.logoSistemaStoragePath;
+    // CNPJ + endereço da empresa (Fase 4, parte 87, ver sql/045).
+    if('cnpj' in dados) patch.cnpj = dados.cnpj;
+    if('enderecoCep' in dados) patch.endereco_cep = dados.enderecoCep;
+    if('enderecoRua' in dados) patch.endereco_rua = dados.enderecoRua;
+    if('enderecoNumero' in dados) patch.endereco_numero = dados.enderecoNumero;
+    if('enderecoComplemento' in dados) patch.endereco_complemento = dados.enderecoComplemento;
+    if('enderecoBairro' in dados) patch.endereco_bairro = dados.enderecoBairro;
+    if('enderecoCidade' in dados) patch.endereco_cidade = dados.enderecoCidade;
+    if('enderecoEstado' in dados) patch.endereco_estado = dados.enderecoEstado;
     if(Object.keys(patch).length){
       _persistir(_sb().from('companies').update(patch).eq('id', this._companyId), 'dados da empresa');
     }
