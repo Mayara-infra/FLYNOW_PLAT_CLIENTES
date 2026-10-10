@@ -2499,3 +2499,23 @@ Pedido da Mayara, direto em seguida do #89:
 
 1. Rode `sql/047_compra_cartao_arquivada.sql` no Supabase (SQL Editor).
 2. Suba os arquivos alterados: `index.html` (versão `?v=89`), `js/calculos.js`, `js/store.js` e `js/render-planejado.js`.
+
+## 91. Correção — a parcela do dia do vencimento aparecia como "já paga" antes da hora
+
+Pedido da Mayara, com 2 prints da coluna "Pagas" de "Compras no cartão":
+
+*"tem um erro, tipo essas faturas ainda vou pagar dia 15, mas ele entende que eu ja paguei a ultima"*
+
+**Corrigido.** O cálculo da entrega #89 contava uma parcela como "já paga" quando a data dela era **menor ou igual** a hoje — isso incluía o próprio dia do vencimento, mesmo antes de você ter pago de verdade (se hoje é dia 15 e a parcela vence hoje, dia 15, ela já contava como paga, mesmo com o dia ainda em andamento). Agora a conta é **menor que** hoje (estritamente): a parcela só passa a contar como paga a partir do dia **seguinte** ao vencimento — no próprio dia do vencimento, ela continua "a pagar hoje" (não conta ainda, e não dispara nem o selo "Finalizado" nem libera o botão de Arquivar antes da hora).
+
+**Por baixo do capô.**
+- **`js/calculos.js`:** `Calc.parcelasPagasCompraCartao` — trocado `dataPrevista <= hoje` por `dataPrevista < hoje` no filtro das parcelas "pagas".
+
+### 91. Testes realizados
+
+- **`tests/test-progresso-parcelas-cartao-render.js`** (ampliado): nova compra de teste cuja última parcela vence exatamente "hoje" (data congelada do teste) — confere que ela aparece como "1/2" (não "2/2"), sem o selo "Finalizado" nem o botão de arquivar, e que no dia seguinte ela passa a contar como paga (vira "2/2", finalizado=true).
+- **Regressão completa** (todos os 89 arquivos de teste): 88 passando; a única falha (`tests/test-ui-smoke.js`) é a mesma pré-existente (banco configurado com credenciais reais), sem relação com esta entrega.
+
+### 91. O que rodar
+
+1. Nenhuma mudança de banco — suba só os arquivos alterados: `index.html` (versão `?v=90`) e `js/calculos.js`.

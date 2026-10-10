@@ -109,6 +109,19 @@ const path = require('path');
       id:'cc-quitada', cartaoId:'cartao-1', categoriaId:'cat-materiais', item:'Kit escritorio',
       fornecedor:'SHOPEE', valorTotal:300, parcelas:3, diaPagamento:1, dataCompra:'2026-01-01', criadoEm:new Date().toISOString()
     };
+    // Fase 4, parte 91 — pedido da usuária: "essas faturas ainda vou pagar
+    // dia 15, mas ele entende que eu ja paguei a ultima". Compra "vence
+    // hoje mesmo": diaPagamento=10, dataCompra='2026-09-10' (dia da compra
+    // == dia de pagamento, não empurra pro mês seguinte) → 1ª parcela em
+    // 2026-09-10 (já passou, antes de hoje) e a 2ª (ÚLTIMA) EXATAMENTE em
+    // 2026-10-10 — o mesmo dia do "hoje" congelado deste teste. Essa
+    // última NÃO pode contar como paga ainda (ela só "vence hoje", a
+    // usuária disse que ainda vai pagar) — pagas deve ficar em 1/2, nunca
+    // 2/2.
+    const compraVenceHoje = {
+      id:'cc-vence-hoje', cartaoId:'cartao-1', categoriaId:'cat-materiais', item:'Carimbos',
+      fornecedor:'SHOPEE', valorTotal:90.58, parcelas:2, diaPagamento:10, dataCompra:'2026-09-10', criadoEm:new Date().toISOString()
+    };
 
     Store._state = {
       meta:{ empresa:'Empresa Teste', faturamentoMedioMensal:null, segmentoNegocio:null, atualizadoEm:null },
@@ -116,7 +129,7 @@ const path = require('path');
       custosFixos:[], taxas:[], notificacoes:[],
       categorias:[ catMateriais ],
       entradas:[], saidas:[], planejado:[],
-      comprasCartao:[ compraMeio, compraQuaseFim, compraQuitada ],
+      comprasCartao:[ compraMeio, compraQuaseFim, compraQuitada, compraVenceHoje ],
       cartoes:[ cartao1 ],
       clientes:[], vendas:[],
       servicos:[], metas:[], reservas:[], contratos:[],
@@ -152,6 +165,15 @@ const path = require('path');
   const calcSemHojeExplicito = await page.evaluate(() => Calc.parcelasPagasCompraCartao(Store.getCompraCartao('cc-quitada')));
   check('Calc.parcelasPagasCompraCartao funciona sem passar hojeStr (usa a data real/congelada)', calcSemHojeExplicito.pagas===3 && calcSemHojeExplicito.total===3);
 
+  /* ---------------- (1b) Fase 4, parte 91 — correção do erro relatado: "essas faturas ainda vou pagar dia 15, mas ele entende que eu ja paguei a ultima" ---------------- */
+  const calcVenceHoje = await page.evaluate(() => Calc.parcelasPagasCompraCartao(Store.getCompraCartao('cc-vence-hoje'), '2026-10-10'));
+  check('Calc.parcelasPagasCompraCartao NÃO conta a parcela que vence hoje mesmo como já paga (1/2, não 2/2)', calcVenceHoje.pagas===1 && calcVenceHoje.total===2);
+  check('Parcela que vence hoje: NÃO fica "finalizado" ainda (a última só vence hoje, ainda não passou)', calcVenceHoje.finalizado===false);
+  check('Parcela que vence hoje: marca "falta a última" (só resta a de hoje)', calcVenceHoje.faltamUltima===true);
+  // No dia seguinte (2026-10-11), aí sim a parcela de hoje já é considerada vencida/paga.
+  const calcDiaSeguinte = await page.evaluate(() => Calc.parcelasPagasCompraCartao(Store.getCompraCartao('cc-vence-hoje'), '2026-10-11'));
+  check('No dia seguinte ao vencimento, a parcela passa a contar como paga (2/2)', calcDiaSeguinte.pagas===2 && calcDiaSeguinte.finalizado===true);
+
   /* ---------------- (2)/(3) Tabela "Compras no cartão" mostra a coluna "Pagas" com o progresso certo ---------------- */
   await page.evaluate(() => { App.navigate('planejado'); });
   await page.waitForTimeout(200);
@@ -174,6 +196,17 @@ const path = require('path');
   });
   check('Linha "quase acabando" mostra "4/5"', !!htmlLinhaQuaseFim && htmlLinhaQuaseFim.includes('4/5'));
   check('Linha "quase acabando" mostra o emoji 🎉 (só falta a última parcela)', !!htmlLinhaQuaseFim && htmlLinhaQuaseFim.includes('🎉'));
+
+  const htmlLinhaVenceHoje = await page.evaluate(() => {
+    const tr = [...document.querySelectorAll('#cardComprasCartao tbody tr')].find(tr=>tr.textContent.includes('Carimbos'));
+    return tr ? tr.querySelector('td[data-label="Pagas"]').innerHTML : null;
+  });
+  check('Fase 4, parte 91 — linha cuja última parcela vence HOJE mostra "1/2" (não 2/2)', !!htmlLinhaVenceHoje && htmlLinhaVenceHoje.includes('1/2'));
+  check('Fase 4, parte 91 — essa linha mostra o emoji 🎉 de "falta a última", NÃO o selo "Finalizado"', !!htmlLinhaVenceHoje && htmlLinhaVenceHoje.includes('🎉') && !htmlLinhaVenceHoje.includes('Finalizado'));
+  check('Fase 4, parte 91 — botão de arquivar NÃO aparece nessa linha (ainda não finalizou)', await page.evaluate(() => {
+    const tr = [...document.querySelectorAll('#cardComprasCartao tbody tr')].find(tr=>tr.textContent.includes('Carimbos'));
+    return !tr.querySelector('button[onclick^="arquivarCompraCartao"]');
+  }));
 
   const htmlLinhaQuitada = await page.evaluate(() => {
     const tr = [...document.querySelectorAll('#cardComprasCartao tbody tr')].find(tr=>tr.textContent.includes('Kit escritorio'));
