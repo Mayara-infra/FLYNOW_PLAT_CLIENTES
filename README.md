@@ -2548,3 +2548,24 @@ Sem nenhum valor cadastrado em "Valor em caixa" (empresa que nunca usou esse cam
 ### 92. O que rodar
 
 1. Nenhuma mudança de banco — suba só os arquivos alterados: `index.html` (versão `?v=91`), `js/calculos.js`, `js/render-dashboard.js` e `js/render-config.js`.
+
+## 93. Relatório de pagamento de Contrato, em PDF, pra mandar ao cliente
+
+Pedido da Mayara, com print da listagem de Contratos (linha "CHURRASCARIA - O JOZIMAR", R$ 28.899,46, "18/26 pagas"):
+
+*"eu gostaria de emitir tipo um relatorio de pagamento para enviar pro cliente, quanto ele ja pagou, e quanto falta, o valor total, as parcelas pagas e quando pagou."*
+
+**Feito.** A tela de Contratos ganhou um botão novo, **📄**, do lado de "Ver parcelas" na listagem (e também dentro do próprio modal "Ver parcelas", como "📄 Relatório de pagamento") — ele gera um PDF pronto pra mandar ao cliente, com o mesmo visual do PDF de Orçamento (logo e dados da sua empresa no cabeçalho): nome do cliente, valor total do contrato, quanto já foi pago, quanto ainda falta, quantas parcelas estão pagas (ex.: "18/26"), e uma tabela com cada parcela — valor, data prevista, status (Paga / Pendente / Atrasada) e a data em que foi efetivamente paga (parcela que ainda não foi paga não mostra nenhuma data de pagamento, pra não inventar informação).
+
+**Por baixo do capô.**
+- **`js/export-pdf.js`:** nova função `gerarPDFRelatorioContrato(contratoId)`, reaproveitando os mesmos helpers do PDF de orçamento (`_pdfCarregarLogoEmpresa`, `_pdfLinhaCelulas`) — mesma identidade visual, mesma lógica de logo/CNPJ/endereço da empresa.
+- **`js/render-contratos.js`:** botão "📄" na listagem e botão "📄 Relatório de pagamento" no modal "Ver parcelas", ambos chamando a função nova.
+
+### 93. Testes realizados
+
+- **`tests/test-relatorio-pagamento-contrato-pdf-render.js`** (novo, 20 verificações): confere que o botão aparece na listagem e no modal; que o PDF mostra nome/CNPJ da empresa, nome do cliente, valor total, valor pago, valor pendente, contagem de parcelas pagas, as datas de recebimento de cada parcela paga, e os status certos (Paga/Pendente/Atrasada, incluindo o aviso de parcela em atraso); e que um contrato sem cliente vinculado não quebra o PDF (mostra "não informado").
+- **Regressão completa** (90 arquivos de teste, incluindo o novo): nada relacionado a esta entrega quebrou. Seguem as mesmas 9 falhas pré-existentes já documentadas na entrega #92 (infraestrutura de mock em testes de outras áreas, sem relação com Contratos/PDF) — nenhum desses arquivos foi tocado aqui também.
+
+### 93. O que rodar
+
+1. Nenhuma mudança de banco — suba só os arquivos alterados: `index.html` (versão `?v=92`), `js/export-pdf.js` e `js/render-contratos.js`.

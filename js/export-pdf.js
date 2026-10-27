@@ -539,6 +539,159 @@ async function gerarPDFOrcamento(orcamentoId){
 }
 
 /* =====================================================================
+   Exportação em PDF — Relatório de pagamento de um Contrato (Fase 4,
+   parte 93). Pedido da Mayara, com print da listagem de Contratos
+   (coluna "18/26 pagas"): "eu gostaria de emitir tipo um relatorio de
+   pagamento para enviar pro cliente, quanto ele ja pagou, e quanto
+   falta, o valor total, as parcelas pagas e quando pagou." Mesmo
+   template visual do PDF de Orçamento (logo/dados da empresa, mesma
+   grade de células) — pra dar uma identidade visual consistente em
+   tudo que sai do sistema pra ser mandado a um cliente.
+   ===================================================================== */
+async function gerarPDFRelatorioContrato(contratoId){
+  try{
+    const contrato = Store.getContrato(contratoId);
+    if(!contrato){ showToast('Contrato não encontrado.', 'erro'); return; }
+    const state = Store.get();
+    const cliente = contrato.clienteId ? Store.getCliente(contrato.clienteId) : null;
+    const resumo = Calc.contratoResumo(contrato);
+    const enderecoEmpresa = formatarEnderecoCliente(state.meta);
+    const enderecoCliente = cliente ? formatarEnderecoCliente(cliente) : '';
+    const parcelasOrdenadas = (contrato.parcelas||[]).slice().sort((a,b)=>a.numero-b.numero);
+
+    const logo = await _pdfCarregarLogoEmpresa(state.meta.logoSistemaUrl);
+
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({unit:'pt', format:'a4'});
+    const margin = 48; let y = margin;
+    const pageWidth = 595;
+
+    /* ---------------- Cabeçalho: logo/dados da empresa + datas ---------------- */
+    let xTextoEmpresa = margin;
+    if(logo){
+      const alturaMax = 44, larguraMax = 130;
+      let w = larguraMax, h = w * (logo.h/logo.w);
+      if(h > alturaMax){ h = alturaMax; w = h * (logo.w/logo.h); }
+      try{ doc.addImage(logo.dataUrl, logo.formato, margin, y, w, h); }catch(e){ console.error('Falha ao desenhar a logo no PDF:', e); }
+      xTextoEmpresa = margin + Math.max(w, 90) + 14;
+    }
+    doc.setFont('helvetica','bold'); doc.setFontSize(15); doc.setTextColor(33,31,51);
+    doc.text(state.meta.empresa || 'Empresa não informada', xTextoEmpresa, y+14);
+    let yInfoEmpresa = y + 30;
+    doc.setFont('helvetica','normal'); doc.setFontSize(8.5); doc.setTextColor(120,128,138);
+    if(state.meta.cnpj){ doc.text(`CNPJ: ${state.meta.cnpj}`, xTextoEmpresa, yInfoEmpresa); yInfoEmpresa += 12; }
+    if(enderecoEmpresa){
+      const linhasEnd = doc.splitTextToSize(enderecoEmpresa, 260);
+      doc.text(linhasEnd, xTextoEmpresa, yInfoEmpresa);
+      yInfoEmpresa += linhasEnd.length*11;
+    }
+    if(state.meta.whatsappCatalogo){ doc.text(`WhatsApp: ${state.meta.whatsappCatalogo}`, xTextoEmpresa, yInfoEmpresa); yInfoEmpresa += 12; }
+
+    // Caixinha no topo direito: Contrato de / Emitido em.
+    const infoTopo = [
+      { label:'Contrato de', valor: fmtData(contrato.data+'T00:00:00') },
+      { label:'Relatório emitido em', valor: fmtData(new Date().toISOString()) }
+    ];
+    const largCaixaTopo = 150;
+    let yCaixa = y;
+    infoTopo.forEach(info=>{
+      yCaixa = _pdfLinhaCelulas(doc, pageWidth-margin-largCaixaTopo, yCaixa, largCaixaTopo, [info]);
+    });
+
+    y = Math.max(yInfoEmpresa, yCaixa, y + (logo?54:24)) + 14;
+    doc.setDrawColor(222,226,232); doc.line(margin, y, pageWidth-margin, y); y += 22;
+
+    doc.setFont('helvetica','bold'); doc.setFontSize(12); doc.setTextColor(90,100,110);
+    doc.text('RELATÓRIO DE PAGAMENTO', pageWidth/2, y, {align:'center'});
+    y += 20;
+
+    /* ---------------- Cliente (grade de células) ---------------- */
+    const largGrade = pageWidth - margin*2;
+    y = _pdfLinhaCelulas(doc, margin, y, largGrade, [
+      { label:'Cliente', valor: cliente ? cliente.nome : 'não informado' },
+      { label:'Telefone', valor: (cliente && cliente.telefone) ? cliente.telefone : '—' }
+    ]);
+    if(enderecoCliente){
+      y = _pdfLinhaCelulas(doc, margin, y, largGrade, [{ label:'Endereço do cliente', valor: enderecoCliente }]);
+    }
+    y += 14;
+
+    /* ---------------- Resumo: total / pago / falta / parcelas (4 células) ---------------- */
+    const largResumo = (largGrade - 30) / 4;
+    const celulasResumo = [
+      { x: margin, label:'VALOR TOTAL', valor: fmtBRL(contrato.valor) },
+      { x: margin + largResumo + 10, label:'JÁ PAGO', valor: fmtBRL(resumo.valorRecebido) },
+      { x: margin + (largResumo+10)*2, label:'FALTA PAGAR', valor: fmtBRL(resumo.valorPendente) },
+      { x: margin + (largResumo+10)*3, label:'PARCELAS PAGAS', valor: `${resumo.pagas}/${resumo.totalParcelas}` }
+    ];
+    const yResumoTopo = y;
+    celulasResumo.forEach(c=>{
+      doc.setFillColor(245,247,250);
+      doc.rect(c.x, yResumoTopo, largResumo, 46, 'F');
+      doc.setDrawColor(222,226,232); doc.rect(c.x, yResumoTopo, largResumo, 46);
+      doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(120,128,138);
+      doc.text(c.label, c.x+8, yResumoTopo+16);
+      doc.setFont('helvetica','bold'); doc.setFontSize(12.5); doc.setTextColor(33,31,51);
+      doc.text(c.valor, c.x+8, yResumoTopo+34);
+    });
+    y = yResumoTopo + 46 + 20;
+
+    /* ---------------- Tabela de parcelas ---------------- */
+    const colX = { numero: margin, valor: margin+280, data: margin+360, status: pageWidth-margin-80, pagoEm: pageWidth-margin };
+    doc.setFillColor(245,247,250);
+    doc.rect(margin, y, largGrade, 20, 'F');
+    doc.setDrawColor(222,226,232); doc.rect(margin, y, largGrade, 20);
+    doc.setFont('helvetica','bold'); doc.setFontSize(8.5); doc.setTextColor(90,100,110);
+    doc.text('PARCELA', colX.numero+6, y+13);
+    doc.text('VALOR', colX.valor, y+13, {align:'right'});
+    doc.text('DATA PREVISTA', colX.data, y+13, {align:'right'});
+    doc.text('STATUS', colX.status, y+13, {align:'right'});
+    doc.text('PAGO EM', colX.pagoEm, y+13, {align:'right'});
+    y += 20;
+
+    doc.setFont('helvetica','normal'); doc.setFontSize(9.5);
+    const hoje = new Date(); hoje.setHours(0,0,0,0);
+    parcelasOrdenadas.forEach((p,i)=>{
+      if(y > 740){ doc.addPage(); y = margin; }
+      const pago = p.status==='pago';
+      const atrasada = !pago && p.dataPrevista && new Date(p.dataPrevista+'T00:00:00') < hoje;
+      const alturaLinha = 20;
+      if(i%2===1){ doc.setFillColor(250,250,252); doc.rect(margin, y, largGrade, alturaLinha, 'F'); }
+      doc.setDrawColor(222,226,232); doc.rect(margin, y, largGrade, alturaLinha);
+      doc.setTextColor(33,31,51);
+      doc.text(String(p.numero), colX.numero+6, y+13);
+      doc.setFont('helvetica','bold');
+      doc.text(fmtBRL(p.valor), colX.valor, y+13, {align:'right'});
+      doc.setFont('helvetica','normal'); doc.setTextColor(90,100,110);
+      doc.text(p.dataPrevista?fmtData(p.dataPrevista+'T00:00:00'):'—', colX.data, y+13, {align:'right'});
+      if(pago){ doc.setTextColor(27,138,80); } else if(atrasada){ doc.setTextColor(200,80,40); } else { doc.setTextColor(120,128,138); }
+      doc.text(pago?'Paga':(atrasada?'Atrasada':'Pendente'), colX.status, y+13, {align:'right'});
+      doc.setTextColor(90,100,110);
+      doc.text(p.dataRecebimento?fmtData(p.dataRecebimento+'T00:00:00'):'—', colX.pagoEm, y+13, {align:'right'});
+      y += alturaLinha;
+    });
+    y += 18;
+
+    if(resumo.atrasadas>0){
+      doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(200,80,40);
+      doc.text(`⚠ ${resumo.atrasadas} parcela(s) em atraso.`, margin, y);
+      y += 16;
+    }
+
+    doc.setFontSize(8); doc.setTextColor(150,155,165);
+    doc.text('Relatório gerado automaticamente a partir dos lançamentos cadastrados no sistema.', margin, 815);
+
+    const nomeArquivoEmpresa = (state.meta.empresa||'relatorio').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,'');
+    const nomeArquivoCliente = (cliente ? cliente.nome : 'contrato').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,'');
+    doc.save(`relatorio-pagamento-${nomeArquivoCliente}-${nomeArquivoEmpresa||'flynow'}.pdf`);
+    showToast('PDF gerado.');
+  }catch(e){
+    console.error(e);
+    showToast('Não foi possível gerar o PDF. Use a opção Imprimir como alternativa.', 'erro');
+  }
+}
+
+/* =====================================================================
    Exportação em PDF do Fluxo de Caixa (entradas + saídas de um período)
    ---------------------------------------------------------------------
    Pedido da usuária: "quero que inclua tambem um botão para eu puxar o

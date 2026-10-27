@@ -99,6 +99,7 @@ function renderListaContratos(contratosFiltrados){
             <td data-label="Parcelas">${resumo.pagas}/${resumo.totalParcelas} pagas${resumo.atrasadas>0?` <span class="badge badge-alerta">⚠️ ${resumo.atrasadas} atrasada(s)</span>`:''}</td>
             <td data-label="" style="text-align:right;">
               <button class="btn btn-secondary btn-sm" onclick="abrirParcelasContrato('${c.id}')">Ver parcelas</button>
+              <button class="btn-icon" title="Relatório de pagamento (PDF, pra mandar pro cliente)" onclick="gerarPDFRelatorioContrato('${c.id}')">📄</button>
               <button class="btn-icon" onclick="abrirFormContrato('${c.id}')">✏️</button>
               <button class="btn-icon" onclick="excluirContrato('${c.id}')">🗑️</button>
             </td>
@@ -310,6 +311,7 @@ function abrirParcelasContrato(contratoId){
       <button class="btn btn-secondary btn-sm" onclick="adicionarParcelaContrato('${contratoId}')">+ Adicionar</button>
     </div>
     <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="gerarPDFRelatorioContrato('${contratoId}')">📄 Relatório de pagamento</button>
       <button class="btn btn-secondary" onclick="Modal.closeCustom()">Fechar</button>
     </div>
   `;
