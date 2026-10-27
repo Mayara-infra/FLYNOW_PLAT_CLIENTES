@@ -961,47 +961,55 @@ const Calc = {
   },
 
   /**
-   * "Valor em caixa" — versão ATUAL do KPI do Dashboard, pedida pela
-   * usuária depois que a lógica anterior (`Calc.saldoInicial`, acima)
-   * mostrou o mesmo defeito duas vezes: o card precisa responder sempre
-   * "quanto eu tenho em caixa agora", e não "quanto eu tinha antes do mês
-   * X" — por isso esta função NÃO recebe mês/ano: o resultado é o MESMO
-   * não importa qual mês/ano o Dashboard esteja filtrando (diferente de
-   * Faturamento/Gastos, que continuam mudando com o filtro).
+   * "Valor em caixa" — versão ATUAL do KPI do Dashboard (Fase 4, parte 92).
    *
-   * Com valor manual cadastrado em Configurações (`saldoManual` =
-   * {valor, data} — o valor que a empresa já tinha em caixa na data em
-   * que começou a usar o sistema):
+   * Histórico: a 1ª versão (`Calc.saldoInicial`, acima) cortava no início
+   * do mês/ano filtrado e nunca aplicava o valor manual dentro do próprio
+   * mês em que a data cai. A 2ª versão (a que esta substitui) resolveu
+   * isso, mas passou a SOMAR ao valor manual tudo que fosse lançado (
+   * Entradas e Saídas) a partir da data informada, pra sempre refletir
+   * "quanto tem em caixa agora". A usuária reportou de volta (com print de
+   * Configurações mostrando R$ 2.421,09 cadastrado em 21/10) que isso
+   * continuava errado do ponto de vista dela: *"eu coloquei o valor em
+   * caixa e não atualizou no dashboard, acho que ele fez foi somar com o
+   * que ja tinha. não é para acontecer isso"* — e, confirmando o que ela
+   * realmente espera: *"eu preciso somente que ele atualize caso eu mude
+   * nas configurações"*.
    *
-   *     valor em caixa = valor manual
-   *                     + soma(entradas com data >= data manual)
-   *                     − soma(saídas  com data >= data manual)
+   * Ou seja: ela NÃO quer um valor que cresce/diminui automaticamente
+   * conforme lança Entradas/Saídas — ela quer digitar "quanto eu tenho em
+   * caixa agora" em Configurações e ver EXATAMENTE esse número no
+   * Dashboard, parado, até ela mesma voltar lá e atualizar de novo (é ela
+   * quem decide quando reconferir o caixa físico e atualizar o valor —
+   * não o sistema tentando adivinhar somando lançamentos).
    *
-   * SEM limite superior de data — conta tudo que já foi lançado, mesmo
-   * lançamentos com data futura já cadastrados adiantado. Lançamentos
-   * ANTERIORES à data do valor manual não entram: já estão
-   * implicitamente representados nele, e somá-los de novo duplicaria o
-   * saldo.
+   * Por isso, a partir desta versão:
    *
-   * Sem valor manual cadastrado (empresa nunca preencheu "Valor em caixa"
-   * em Configurações): não existe uma "data zero" informada pela usuária
-   * para servir de base, então a única base neutra possível é zero — o
-   * resultado passa a ser simplesmente soma de TODAS as entradas menos
-   * TODAS as saídas já lançadas, desde o início.
+   *     com valor manual cadastrado  → valor em caixa = valor manual, sem
+   *                                     nenhuma soma de Entradas/Saídas
+   *                                     por cima (só muda se a usuária
+   *                                     editar o campo de novo em
+   *                                     Configurações)
+   *     sem valor manual cadastrado  → não existe nenhum valor que a
+   *                                     usuária tenha informado como base,
+   *                                     então mantém o comportamento
+   *                                     automático de sempre: soma de
+   *                                     TODAS as entradas menos TODAS as
+   *                                     saídas já lançadas, desde o início
+   *                                     (único caso em que o card ainda
+   *                                     reage a lançamentos).
+   *
+   * `saldoManual.data` deixou de entrar no cálculo — vira só um registro
+   * de "quando ela atualizou esse valor pela última vez", mostrado como
+   * referência em Configurações e no próprio KPI (ver render-dashboard.js
+   * / render-config.js), nunca usado como filtro de lançamentos.
    */
   valorEmCaixaAtual(entradas, saidas, saldoManual){
-    const temManual = !!(saldoManual && saldoManual.valor!=null && saldoManual.data);
-    const dataBase = temManual ? new Date(saldoManual.data + 'T00:00:00') : null;
-    const filtrarDesde = (lancamentos)=> (lancamentos||[]).filter(l=>{
-      if(!l.data) return false;
-      if(dataBase==null) return true;
-      const d = new Date(l.data + 'T00:00:00');
-      return d >= dataBase;
-    });
-    const totalEntradas = this.somaLancamentos(filtrarDesde(entradas));
-    const totalSaidas = this.somaLancamentos(filtrarDesde(saidas));
-    const base = temManual ? (Number(saldoManual.valor) || 0) : 0;
-    return base + totalEntradas - totalSaidas;
+    const temManual = !!(saldoManual && saldoManual.valor!=null);
+    if(temManual) return Number(saldoManual.valor) || 0;
+    const totalEntradas = this.somaLancamentos(entradas);
+    const totalSaidas = this.somaLancamentos(saidas);
+    return totalEntradas - totalSaidas;
   },
 
   /**

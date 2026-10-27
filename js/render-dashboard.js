@@ -131,14 +131,14 @@ function renderDashboard(root){
   const vendasMes = Calc.filtrarVendasPorMes(state.vendas, mes, ano);
   const resumoMovMes = Calc.resumoMovimentacaoMes(state.entradas, state.saidas, mes, ano);
   const ticketMedioMes = Calc.ticketMedio(vendasMes);
-  // Ajuste "Valor em caixa" — valor informado manualmente em Configurações
-  // (o que a empresa já tinha em caixa quando começou a usar o sistema),
-  // somado a tudo que entrou/saiu desde aquela data até agora (ver
-  // Calc.valorEmCaixaAtual). Calculado UMA vez aqui, fora do filtro de
-  // mês/ano do Dashboard — pedido explícito da usuária: esse card mostra
-  // sempre "quanto tem em caixa agora", igual em qualquer mês/ano
-  // filtrado, diferente de Faturamento/Gastos (que continuam mudando com
-  // o filtro).
+  // Ajuste "Valor em caixa" (Fase 4, parte 92) — valor informado
+  // manualmente em Configurações: mostrado EXATAMENTE como a usuária
+  // digitou, sem somar Entradas/Saídas por cima — só muda quando ela
+  // volta em Configurações e atualiza o campo de novo (ver
+  // Calc.valorEmCaixaAtual). Sem valor cadastrado, mantém a soma
+  // automática de tudo lançado desde o início. Calculado UMA vez aqui,
+  // fora do filtro de mês/ano do Dashboard — esse card não muda com o
+  // filtro, diferente de Faturamento/Gastos.
   const saldoManual = state.meta.saldoInicialCaixa!=null ? { valor: state.meta.saldoInicialCaixa, data: state.meta.saldoInicialData } : null;
   const valorEmCaixaAtual = Calc.valorEmCaixaAtual(state.entradas, state.saidas, saldoManual);
   const recebidosFiadoMes = Calc.recebidosFiadoNoMes(state.entradas, mes, ano);
@@ -240,7 +240,7 @@ function renderDashboard(root){
     </div>
 
     <div class="kpi-grid">
-      <div class="kpi-tile"><div class="lbl">Valor em caixa</div><div class="val">${fmtBRL(pSaldoInicial)}</div><div class="sub">${saldoManual?'atualizado agora':'sem valor cadastrado em Configurações'} · não muda com o filtro de período</div></div>
+      <div class="kpi-tile"><div class="lbl">Valor em caixa</div><div class="val">${fmtBRL(pSaldoInicial)}</div><div class="sub">${saldoManual?`atualizado por você em ${fmtData(saldoManual.data)}`:'soma automática de tudo lançado (sem valor cadastrado em Configurações)'} · não muda com o filtro de período</div></div>
       <div class="kpi-tile highlight"><div class="lbl">Faturamento</div><div class="val">${fmtBRL(pFaturamento)}</div></div>
       <div class="kpi-tile"><div class="lbl">Vendas</div><div class="val">${pVendas.length}</div><div class="sub">${pTicketMedio!=null?`ticket médio ${fmtBRL(pTicketMedio)}`:'sem venda no período'}</div></div>
       <div class="kpi-tile ${pGastos>pFaturamento?'warn':''}"><div class="lbl">Gastos</div><div class="val">${fmtBRL(pGastos)}</div></div>

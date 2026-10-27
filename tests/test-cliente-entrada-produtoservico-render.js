@@ -1,10 +1,12 @@
 /* =====================================================================
    Smoke test — 3 pedidos da usuária num navegador real:
 
-   (1) "Valor em caixa" é sempre "quanto tem em caixa agora" — atualiza
-       corretamente mesmo com a data do valor manual dentro do mesmo mês
-       que o Dashboard está filtrando, e sem duplicar o que veio antes
-       dela (o fix de Calc.valorEmCaixaAtual já é testado a fundo em
+   (1) "Valor em caixa" mostra EXATAMENTE o valor cadastrado em
+       Configurações (Fase 4, parte 92 — pedido da usuária: "eu preciso
+       somente que ele atualize caso eu mude nas configurações"), mesmo
+       havendo Entradas lançadas antes E depois da data do valor manual
+       no mesmo mês que o Dashboard está filtrando — sem somar nada disso
+       por cima (o fix de Calc.valorEmCaixaAtual já é testado a fundo em
        unidade, aqui só confirmamos que o Dashboard usa o valor certo).
    (2) O modal "Sobre o cálculo" não mostra mais o aviso amarelo sobre a
        metodologia provisória.
@@ -62,11 +64,9 @@ const path = require('path');
       categorias:[ {id:'cat-vendas', nome:'Vendas de produtos', tipo:'entrada', grupo:null, criadoEm:new Date().toISOString()} ],
       // Lançamentos DENTRO DE SETEMBRO propositalmente ANTES e DEPOIS da data do
       // valor em caixa (13/09) — mesmo mês que o Dashboard está filtrando
-      // (window._filtroDashboard abaixo). Este é exatamente o caso que a
-      // usuária reportou como ainda quebrado: um valor manual cadastrado no
-      // MEIO do mês que está sendo visualizado. Prova visual de que o
-      // Dashboard nem duplica o que vem antes dele, nem o ignora por estar no
-      // mesmo mês do filtro (ver Calc.valorEmCaixaAtual).
+      // (window._filtroDashboard abaixo). Prova visual de que NENHUM dos dois
+      // (nem o de antes, nem o de depois) entra na conta — o KPI mostra só o
+      // valor manual cadastrado (ver Calc.valorEmCaixaAtual).
       entradas:[
         { id:'ent-antes', data:'2026-09-05', valor:1000, categoriaId:'cat-vendas', formaPagamento:'PIX', clienteNome:'', clienteId:null, vendaId:null, contratoId:null, taxas:null, desconto:null, criadoEm:new Date().toISOString() },
         { id:'ent-depois', data:'2026-09-20', valor:80, categoriaId:'cat-vendas', formaPagamento:'PIX', clienteNome:'', clienteId:null, vendaId:null, contratoId:null, taxas:null, desconto:null, criadoEm:new Date().toISOString() }
@@ -103,18 +103,13 @@ const path = require('path');
     const tile = tiles.find(t => /valor em caixa/i.test(t.textContent));
     return tile ? tile.querySelector('.val').textContent : null;
   });
-  // Esperado: 500 (valor manual) + 80 (entrada de 20/09, depois da data do valor em
-  // caixa) = 580,00. NÃO deve incluir os 1000 de 05/09 (antes da data do valor em
-  // caixa, mesmo mês) — se incluísse, daria 1.580,00 (bug de duplicidade). E,
-  // igualmente importante (o bug que a usuária reportou de volta): o valor manual
-  // (500) precisa ENTRAR na conta mesmo com a data dele cadastrada no meio do
-  // MESMO mês que o Dashboard está filtrando (13/09, com o filtro em set/2026) —
-  // se não entrasse, daria R$0,00 (não há nenhum lançamento antes de 01/09 neste
-  // fixture, então a lógica antiga — que só usava o valor manual quando a data
-  // dele era igual ou anterior ao início do mês consultado — ignorava o valor
-  // manual inteiro nesse caso e mostrava R$0,00).
+  // Esperado: EXATAMENTE 500,00 (o valor manual cadastrado) — nem os 1.000 de
+  // 05/09 (antes da data do valor em caixa) nem os 80 de 20/09 (depois dela)
+  // devem entrar na conta: o pedido da usuária foi que esse card só mude
+  // quando ela mesma atualizar o valor em Configurações, nunca por conta de
+  // Entradas/Saídas lançadas.
   check('KPI "Valor em caixa" existe no Dashboard', valorCaixaTexto !== null);
-  check('"Valor em caixa" soma o valor manual + só os lançamentos DEPOIS da data (500+80=580,00), mesmo com a data do valor manual dentro do mês filtrado, sem duplicar o que veio antes (1000) nem ignorar o valor manual (R$ 0,00)', /580,00/.test(valorCaixaTexto||'') && !/1\.?580/.test(valorCaixaTexto||'') && !/^R\$\s*0,00$/.test((valorCaixaTexto||'').trim()));
+  check('"Valor em caixa" mostra EXATAMENTE o valor manual (500,00), sem somar a entrada de antes (1000) nem a de depois (80) da data cadastrada', /^R\$\s*500,00$/.test((valorCaixaTexto||'').trim()));
 
   /* ============ (2) Modal "Sobre o cálculo" sem o aviso amarelo ============ */
   await page.click('#btnSobreFormula');

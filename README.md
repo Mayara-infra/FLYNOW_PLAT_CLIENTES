@@ -2519,3 +2519,32 @@ Pedido da Mayara, com 2 prints da coluna "Pagas" de "Compras no cartão":
 ### 91. O que rodar
 
 1. Nenhuma mudança de banco — suba só os arquivos alterados: `index.html` (versão `?v=90`) e `js/calculos.js`.
+
+## 92. "Valor em caixa" deixa de somar com os lançamentos — só muda quando você atualiza em Configurações
+
+Pedido da Mayara, com 1 print de Configurações → Dados da empresa (Valor em caixa R$ 2.421,09, data 21/10/2026):
+
+*"eu coloquei o valor em caixa e não atualizou no dashborad, acho que ele fez foi somar com o que ja tinha. não é para acontecer isso"*
+
+E, depois de eu explicar como o cálculo funcionava até então, ela confirmou o que realmente esperava:
+
+*"Eu acredito que ele somou com o valor que ja tinha, mas eu preciso somente que ele atualize caso eu mude nas configurações"*
+
+**Corrigido.** Até esta entrega, o KPI "Valor em caixa" do Dashboard somava o valor manual cadastrado em Configurações com **todas as Entradas e Saídas lançadas a partir da data informada** — por isso o número no Dashboard ficava maior do que o valor digitado, sempre que havia lançamentos depois daquela data (funcionava como projetado, mas não era o que a Mayara esperava). Agora, quando você tem um valor cadastrado em "Valor em caixa", o Dashboard mostra **exatamente esse número** — ele só muda quando você mesma volta em Configurações e atualiza o campo de novo. Lançamentos de Entradas e Saídas não alteram mais esse KPI. O campo "Data do valor em caixa" continua existindo, mas agora é só uma referência de quando você atualizou o valor pela última vez — não entra em nenhuma conta.
+
+Sem nenhum valor cadastrado em "Valor em caixa" (empresa que nunca usou esse campo), o Dashboard continua calculando automaticamente: soma de todas as Entradas menos todas as Saídas já lançadas, exatamente como sempre foi.
+
+**Por baixo do capô.**
+- **`js/calculos.js`:** `Calc.valorEmCaixaAtual` simplificada — com valor manual, devolve `Number(saldoManual.valor)` direto, sem somar `entradas`/`saidas`; sem valor manual, mantém a soma automática de tudo já lançado (comportamento inalterado nesse caso).
+- **`js/render-dashboard.js`:** texto auxiliar do KPI "Valor em caixa" atualizado — mostra "atualizado por você em [data]" quando há valor manual, em vez de "atualizado agora" (que dava a entender, erradamente, que o número ainda reagia a lançamentos).
+- **`js/render-config.js`:** texto de ajuda (ícone "?") dos campos "Valor em caixa" e "Data do valor em caixa" reescrito pra deixar claro que o valor é fixo até você atualizar, e que a data é só referência.
+
+### 92. Testes realizados
+
+- **`tests/test-store-mock.js`** (ampliado): confere que, com valor manual cadastrado, `Calc.valorEmCaixaAtual` devolve exatamente esse valor mesmo havendo lançamentos antes E depois da data informada no fixture; que uma nova Entrada lançada depois do valor manual não muda o resultado; e que atualizar o valor manual (novo número) reflete imediatamente.
+- **`tests/test-cliente-entrada-produtoservico-render.js`** (ajustado): o cenário já existente (valor manual de R$ 500 com uma entrada de R$ 1.000 antes e uma de R$ 80 depois, no mesmo mês filtrado) agora espera que o KPI mostre exatamente **R$ 500,00** (antes esperava R$ 580,00, somando a entrada de depois — esse era o comportamento antigo que a Mayara pediu pra tirar).
+- **Regressão completa** (95 arquivos de teste): os dois arquivos acima e todo o resto que toca Dashboard/Configurações continuam passando. A regressão também encontrou **8 falhas pré-existentes, sem nenhuma relação com esta entrega** (todas com o mesmo erro de infraestrutura de teste, `Cannot read properties of undefined (reading 'filter')`, dentro do mock de banco de cada arquivo — não em código de produção): `test-ajuste8-precificacao-caixinhas-store.js`, `test-catalogo-online-venda-tamanho-render.js`, `test-etapa7-2-produtos-insumos.js`, `test-etapa7-3-entrada-unica-store.js`, `test-etapa7-3-produtos-revenda.js`, `test-etapa7-4-estoque-separado-store.js`, `test-importacao-fluxocaixa-store.js` e `test-insumo-preparado-store.js` — além da falha já conhecida de sempre, `test-ui-smoke.js` (banco com credenciais reais). Nenhum desses arquivos foi tocado nesta entrega; vale revisar esse grupo numa próxima rodada, separadamente.
+
+### 92. O que rodar
+
+1. Nenhuma mudança de banco — suba só os arquivos alterados: `index.html` (versão `?v=91`), `js/calculos.js`, `js/render-dashboard.js` e `js/render-config.js`.

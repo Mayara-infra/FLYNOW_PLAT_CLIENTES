@@ -46,11 +46,12 @@ function renderConfig(root){
         <div class="field">
           <label>Valor em caixa <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
           <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="cfg_saldoInicialCaixa" value="${state.meta.saldoInicialCaixa??''}" placeholder="0,00" onchange="Store.updateMeta({saldoInicialCaixa: this.value===''?null:parseFloat(this.value)});showToast('Salvo.');App.rerender();"></div>
-          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">O valor que a empresa já tinha em caixa na data em que começou a usar o sistema. Informe uma única vez — a partir da data ao lado, o card "Valor em caixa" do Dashboard passa a somar este valor a tudo que entrou e saiu desde então, sempre atualizado para hoje (esse card não muda com o filtro de mês/ano do Dashboard, diferente de Faturamento e Gastos).</span></span>
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Quanto você tem em caixa agora. O card "Valor em caixa" do Dashboard mostra exatamente esse número — ele NÃO soma Entradas/Saídas lançadas depois automaticamente; só muda quando você volta aqui e atualiza o valor de novo (esse card também não muda com o filtro de mês/ano do Dashboard, diferente de Faturamento e Gastos).</span></span>
         </div>
         <div class="field">
           <label>Data do valor em caixa</label>
           <input type="date" id="cfg_saldoInicialData" value="${state.meta.saldoInicialData||''}" onchange="Store.updateMeta({saldoInicialData: this.value||null});showToast('Salvo.');App.rerender();">
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Só pra sua referência (quando você atualizou esse valor pela última vez) — não entra em nenhum cálculo.</span></span>
         </div>
 
         <!-- Fase 4, parte 87 — pedido da Mayara (redesign do PDF de orçamento):
