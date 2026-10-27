@@ -2569,3 +2569,35 @@ Pedido da Mayara, com print da listagem de Contratos (linha "CHURRASCARIA - O JO
 ### 93. O que rodar
 
 1. Nenhuma mudança de banco — suba só os arquivos alterados: `index.html` (versão `?v=92`), `js/export-pdf.js` e `js/render-contratos.js`.
+
+## 94. Caixinhas mais legíveis (sem arrastar pro lado) + confirmação sobre retirada + cabeçalho do catálogo ajustado
+
+Pedido da Mayara, com 2 prints (as 3 Caixinhas — Operacional/Investimento/Reserva de Emergência — cada uma com uma tabelinha cortando a coluna "Descrição" no meio da palavra; e o cabeçalho do catálogo público, com a logo redonda bem coladinha do nome do negócio):
+
+*"quero que as caixinhas fiquem melhor distriuidas na tela, para eu possa ver o detalhamento sem arrastar. e me confirma se quando eu retiro um valor de qualquer uma das caixinhas de vai automaticamente para as saidas?"*
+
+*"outra coisa, o catalago o nome do negocio ta quase em cima da imagem, regula isso pra mim"*
+
+**Sobre a confirmação: sim, já funciona assim, sem precisar mudar nada.** Toda retirada feita em qualquer Caixinha já cai automaticamente em Saídas — é a mesma função desde que as Caixinhas foram criadas (`Store.addLancamentoCaixinha`, quando o lançamento é do tipo "saída", chama `addSaida` por baixo dos panos, já vinculando os dois registros). Se você excluir a retirada na tela da Caixinha, a Saída ligada a ela some junto.
+
+**Corrigido — Caixinhas.** A lista de lançamentos de cada Caixinha (dentro do card, embaixo do gráfico) era uma tabela estreita de 5 colunas espremida dentro do card — a coluna "Descrição" ficava cortada e só dava pra ler arrastando a tabela pro lado. Trocada por uma lista empilhada: cada lançamento agora é um bloco com tipo + data + valor numa linha, e a descrição **completa**, sem corte, numa linha só pra ela embaixo. Os cards das Caixinhas também ganharam mais espaço de largura mínima na tela (de 300px pra 340px), então menos gente vai precisar rolar a tela pros lados pra ver os 3 cards completos.
+
+**Corrigido — Catálogo.** No cabeçalho da vitrine pública, o espaço entre a logo redonda e o nome do negócio aumentou (de 14px pra 22px+). Mas o problema mesmo só aparecia em tela de celular: com ☰, logo, nome e 🛒 todos disputando espaço numa linha só, sobrava menos de 80px pro nome — por isso ele vinha cortado tipo "SURR…". Agora, em telas de celular, o nome do negócio (junto com "Catálogo Online" e o slogan) ganha a linha de baixo pra ele, em largura cheia e centralizado — ☰, logo e 🛒 ficam numa primeira linha só, sem brigar por espaço com o nome. Nomes de negócio bem longos agora quebram linha em vez de serem cortados.
+
+**Por baixo do capô.**
+- **`js/render-caixinhas.js`:** lista de lançamentos de cada Caixinha trocada de `<table>` (com scroll horizontal) pra uma lista empilhada (`.cx-lancamentos` / `.cx-lancamento-item`), com a descrição numa linha dedicada, sem corte.
+- **`css/styles.css`:** `.charts-grid` (grade onde ficam os cards de Caixinhas, entre outros) com largura mínima de coluna maior (300px → 340px); novas classes pro layout empilhado dos lançamentos.
+- **`css/catalogo-publico.css`:** `.cat-header-topo` com mais espaço entre logo e texto, e `flex-wrap` habilitado; regra nova dentro do bloco `@media (max-width:600px)` fazendo o nome do negócio (`.cat-header-txt`) ocupar a linha de baixo, em largura cheia, e o título poder quebrar linha em vez de cortar com "…".
+- **`catalogo.html`:** versão do CSS do catálogo público `catalogo-publico.css?v=10` → `?v=11`.
+
+### 94. Testes realizados
+
+- **`tests/test-caixinhas-excluir-lancamento-render.js`** (ajustado): confirma que a lista de lançamentos não é mais uma tabela, que a descrição aparece completa, e — a prova objetiva do pedido da Mayara — que o card inteiro não precisa de rolagem horizontal (`scrollWidth <= clientWidth`) em nenhum momento. Continua confirmando que excluir um lançamento some com a Saída vinculada, sem afetar os outros.
+- **`tests/test-catalogo-header-espacamento-render.js`** (novo, 10 verificações): no computador, confirma que a logo e o nome continuam lado a lado com mais espaço entre eles; no celular, confirma que o nome do negócio empilha numa linha cheia abaixo da logo, aparece **sem nenhum corte** (nome testado: "Surreal Doces e Salgados", igual ao print da Mayara), e que mesmo um nome bem mais longo não estoura a tela nem é cortado; confirma que ☰ e 🛒 continuam alinhados com a logo na primeira linha.
+- **Bônus — 7 das 9 falhas pré-existentes das entregas #92/#93 foram resolvidas.** Elas tinham a mesma causa: o mock de banco de teste desses 7 arquivos não incluía as tabelas `orcamentos`/`orcamentos_itens` (criadas na entrega #85), e desde então toda inicialização do sistema nos testes quebrava com "Cannot read properties of undefined (reading 'filter')" — um problema só na simulação de teste, nunca no sistema de verdade. Corrigido em: `test-ajuste8-precificacao-caixinhas-store.js`, `test-etapa7-2-produtos-insumos.js`, `test-etapa7-3-entrada-unica-store.js`, `test-etapa7-3-produtos-revenda.js`, `test-etapa7-4-estoque-separado-store.js`, `test-importacao-fluxocaixa-store.js` e `test-insumo-preparado-store.js` — todos os 7 voltaram a passar 100%, confirmado individualmente.
+- **Restam 2 falhas conhecidas, sem relação com nada desta entrega nem das anteriores** (não foram tocadas): `test-catalogo-online-venda-tamanho-render.js` (um problema real, mas separado, no controle de estoque por tamanho nas Vendas do catálogo — fica pra uma próxima rodada) e `test-ui-smoke.js` (falha de sempre, porque esse teste específico depende de credenciais de um banco de dados real).
+- **Regressão completa** (91 arquivos de teste): confirmada do zero ao fim, sem nenhuma quebra nova.
+
+### 94. O que rodar
+
+1. Nenhuma mudança de banco — suba os arquivos alterados: `index.html` (versão `?v=93`), `catalogo.html` (CSS `?v=11`), `js/render-caixinhas.js`, `css/styles.css` e `css/catalogo-publico.css`.

@@ -192,8 +192,10 @@ table{border-collapse:collapse;width:100%;}
 .btn-ghost-neutral{background:transparent;color:var(--texto-suave);padding:6px 10px;font-size:13px;}
 .btn-sm{padding:7px 12px;font-size:12.5px;}
 .btn:disabled{opacity:.5;cursor:not-allowed;}
-.btn-icon{background:transparent;border:none;color:var(--texto-suave);font-size:15px;padding:4px 6px;}
+.btn-icon{background:transparent;border:none;color:var(--texto-suave);font-size:15px;padding:4px 6px;cursor:pointer;}
 .btn-icon:hover{color:var(--erro);}
+.btn-icon:disabled{opacity:.35;cursor:not-allowed;}
+.btn-icon:disabled:hover{color:var(--texto-suave);}
 
 /* ---------------- KPI / RESULT TILES ---------------- */
 .kpi-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;}
@@ -214,9 +216,20 @@ table{border-collapse:collapse;width:100%;}
 @media(max-width:760px){.result-grid{grid-template-columns:repeat(2,1fr);}}
 @media(max-width:480px){.result-grid{grid-template-columns:1fr;}}
 
-.charts-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-top:18px;}
+.charts-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px;margin-top:18px;}
 @media(max-width:980px){.charts-grid{grid-template-columns:1fr;}}
 .charts-grid .card{margin:0;}
+
+/* Fase 4, parte 94 — lista de lançamentos de uma Caixinha (ver
+   js/render-caixinhas.js): cada item empilhado, nunca uma tabela larga,
+   pra nunca precisar de rolagem horizontal pra ler a descrição, mesmo
+   num card estreito. */
+.cx-lancamentos{margin-top:10px;border-top:1px solid var(--borda);}
+.cx-lancamento-item{padding:9px 0;border-bottom:1px solid var(--borda);}
+.cx-lancamento-topo{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.cx-lancamento-data{font-size:12px;color:var(--texto-suave);}
+.cx-lancamento-valor{font-size:13.5px;font-weight:700;color:var(--azul-900);font-variant-numeric:tabular-nums;margin-left:auto;}
+.cx-lancamento-desc{font-size:12.5px;color:var(--texto-suave);margin-top:4px;word-break:break-word;}
 
 .linha-lucro-positivo td{background:rgba(46,160,67,.08);}
 .linha-lucro-negativo td{background:rgba(214,69,69,.09);}
@@ -227,6 +240,10 @@ table{border-collapse:collapse;width:100%;}
 .data-table td{padding:11px 10px;border-bottom:1px solid var(--borda);vertical-align:middle;}
 .data-table tr:hover td{background:#FAFCFD;}
 .data-table .num{text-align:right;font-variant-numeric:tabular-nums;}
+/* Fase 4, parte 51 — "barra suspensa" de tamanhos no Controle de Estoque */
+.ce-tamanhos-toggle{margin-left:8px;border:1.5px solid var(--borda);background:var(--acento-100);color:var(--azul-900);font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:20px;cursor:pointer;white-space:nowrap;}
+.ce-tamanhos-toggle:hover{border-color:var(--acento-500);}
+.ce-tamanhos-chevron{font-size:10px;}
 @media(max-width:760px){
   .data-table thead{display:none;}
   .data-table, .data-table tbody, .data-table tr, .data-table td{display:block;width:100%;}
@@ -339,6 +356,13 @@ hr.divider{border-top:1px solid var(--borda);}
 /* Botão de remover uma linha da grade (Fase 4, parte 39 — tamanhos flexíveis), mesmo padrão visual do botão de remover foto (.foto-btn). */
 .tamanho-chip-remover{position:absolute;top:-7px;right:-7px;background:#fff;border-radius:50%;width:18px;height:18px;display:flex;align-items:center;justify-content:center;font-size:10px;border:1px solid var(--borda);cursor:pointer;box-shadow:var(--sombra-sm);padding:0;color:var(--texto-fraco);line-height:1;}
 .tamanho-chip-remover:hover{color:var(--erro);border-color:var(--erro);}
+/* Cores por produto (Fase 4, parte 76) — cada cor tem seu próprio bloco,
+   com a mesma grade .tamanho-grid de sempre dentro dele. */
+.catalogo-cor-bloco{background:var(--bg);border:1px solid var(--borda);border-radius:9px;padding:12px;margin-bottom:10px;}
+.catalogo-cor-bloco-topo{display:flex;align-items:center;gap:8px;margin-bottom:10px;}
+.catalogo-cor-bloco-topo b{font-size:13px;color:var(--azul-900);flex:1;}
+.catalogo-cor-bolinha{display:inline-block;width:18px;height:18px;border-radius:50%;border:1.5px solid var(--borda);flex:none;}
+.catalogo-cor-nova{background:var(--bg);border:1px dashed var(--borda);border-radius:9px;padding:12px;margin-top:4px;}
 .fotos-grid{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;}
 .foto-thumb{position:relative;width:86px;height:86px;flex:none;}
 .foto-thumb img{width:86px;height:86px;object-fit:cover;border-radius:8px;border:2px solid transparent;display:block;}
@@ -350,18 +374,58 @@ hr.divider{border-top:1px solid var(--borda);}
 
 /* ---------------- CADASTROS > CATÁLOGO (lista de produtos) — Fase 4, parte 37 ---------------- */
 .catalogo-lista{display:flex;flex-direction:column;gap:8px;}
-.catalogo-lista-linha{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--borda);border-radius:10px;cursor:pointer;transition:.12s;}
+.catalogo-lista-linha{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--borda);border-radius:10px;cursor:pointer;transition:.12s;flex-wrap:wrap;}
 .catalogo-lista-linha:hover{border-color:var(--acento-500);background:var(--acento-100);}
 .catalogo-lista-thumb{width:44px;height:44px;border-radius:8px;object-fit:cover;flex:none;background:var(--bg);}
 .catalogo-lista-thumb-vazia{display:flex;align-items:center;justify-content:center;font-size:18px;color:var(--texto-fraco);}
 .catalogo-lista-info{flex:1;min-width:0;}
 .catalogo-lista-nome{font-weight:600;color:var(--azul-900);font-size:13.5px;}
-.catalogo-lista-seta{color:var(--texto-fraco);font-size:16px;}
+.catalogo-lista-seta{color:var(--texto-fraco);font-size:16px;margin-left:auto;}
+
+/* Fase 4, parte 78 — pedido da Mayara: "as 3 opções (visível, pronta
+   entrega, sob encomenda) ficarem de marcar/desmarcar aqui fora [na
+   lista], não precisar entrar dentro do produto". Três botões-pílula,
+   cada um com sua própria cor, que marcam/desmarcam direto na lista —
+   sem precisar abrir o produto. "Ligado" = pílula preenchida na cor do
+   recurso; "desligado" = contorno neutro, só a cor aparece no hover (dá
+   pra ver que é clicável). ".desabilitado" é só pra "Pronta entrega" em
+   produto com tamanho/cor (grade), onde a disponibilidade não é um valor
+   único — ver _catalogoListaAlternarProntaEntrega em js/render-catalogo.js. */
+.catalogo-lista-chips{display:flex;gap:6px;flex-wrap:wrap;}
+.catalogo-chip-toggle{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:700;padding:4px 10px;border-radius:20px;text-transform:uppercase;letter-spacing:.3px;border:1.5px solid var(--borda);background:#fff;color:var(--texto-fraco);cursor:pointer;transition:.12s;white-space:nowrap;}
+.catalogo-chip-toggle:hover{filter:brightness(0.97);}
+.catalogo-chip-toggle.desabilitado{opacity:.55;cursor:default;pointer-events:none;}
+.catalogo-chip-visivel.ligado{background:var(--ok-bg);color:var(--ok);border-color:transparent;}
+.catalogo-chip-visivel:not(.ligado):hover{border-color:var(--ok);color:var(--ok);}
+.catalogo-chip-prontaentrega.ligado{background:var(--info-bg);color:var(--info);border-color:transparent;}
+.catalogo-chip-prontaentrega:not(.ligado):hover{border-color:var(--info);color:var(--info);}
+.catalogo-chip-encomenda.ligado{background:var(--acento-100);color:var(--acento-600);border-color:transparent;}
+.catalogo-chip-encomenda:not(.ligado):hover{border-color:var(--acento-600);color:var(--acento-600);}
+
+/* Área rolável da lista de produtos, com a legenda das 3 cores fixa no
+   topo (sticky) mesmo rolando a lista inteira — pedido da Mayara: "fique
+   a legenda lá em cima visível mesmo se eu rolar a página". */
+.catalogo-lista-scroll{max-height:66vh;overflow-y:auto;border-radius:10px;}
+.catalogo-lista-legenda{position:sticky;top:0;z-index:5;background:#fff;display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:8px 10px;margin-bottom:10px;border:1px solid var(--borda);border-radius:10px;box-shadow:var(--sombra-sm);}
+.catalogo-legenda-item{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--texto-suave);}
+.catalogo-legenda-dot{width:10px;height:10px;border-radius:50%;flex:none;}
+.catalogo-legenda-dot-visivel{background:var(--ok);}
+.catalogo-legenda-dot-prontaentrega{background:var(--info);}
+.catalogo-legenda-dot-encomenda{background:var(--acento-600);}
+.catalogo-legenda-dica{font-size:11px;font-weight:400;color:var(--texto-fraco);}
 
 /* ---------------- CONFIGURAÇÕES > CATÁLOGO ONLINE — logo e cores (Fase 4, parte 37) ---------------- */
 .catalogo-logo-preview{width:64px;height:64px;border-radius:10px;object-fit:contain;background:var(--acento-100);border:1px solid var(--borda);flex:none;}
 .catalogo-cor-campo{display:flex;align-items:center;gap:8px;}
 .catalogo-cor-campo input[type=color]{width:40px;height:34px;border:1px solid var(--borda);border-radius:8px;padding:2px;cursor:pointer;}
+
+/* Prévia do encaixe da logo (Fase 4, parte 74) — mesmas proporções e
+   object-fit:cover do ".cat-logo" de verdade (css/catalogo-publico.css),
+   pra o que a usuária vê aqui bater exatamente com o que aparece na
+   vitrine pública ao ajustar posição/zoom. */
+/* Redonda (Fase 4, parte 80) — pra prévia aqui bater com o formato real da
+   logo na vitrine pública (ver .cat-logo em css/catalogo-publico.css). */
+.catalogo-logo-encaixe-preview{width:128px;height:128px;border-radius:50%;object-fit:cover;background:#fff;border:1px solid var(--borda);flex:none;box-shadow:0 4px 14px rgba(0,0,0,.12);}
 
 /* ---------------- RELATÓRIO ---------------- */
 .resumo-tabela-relatorio td{padding:9px 4px;border-bottom:1px solid var(--borda);font-size:13.5px;}

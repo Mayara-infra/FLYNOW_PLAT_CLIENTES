@@ -1,0 +1,322 @@
+/* =====================================================================
+   FLYNOW GESTÃO — Catálogo Online: vitrine pública
+   Etapa C + D. Estilo próprio, independente de css/styles.css (a página
+   pública não carrega o app inteiro) — mesma paleta de marca da FLYNOW.
+
+   Fase 4, parte 46 — redesenho do layout (pedido da usuária, com uma
+   referência visual de e-commerce comum): sidebar de categorias (menu
+   hambúrguer no celular), logo mais destacada, barra de busca e ícone de
+   carrinho no cabeçalho, faixa de "Destaques" no topo e "Ordenar por".
+   ===================================================================== */
+:root{
+  --cat-azul-900:#211F33;
+  --cat-acento-600:#6E74B0;
+  --cat-acento-500:#8890C8;
+  --cat-acento-100:#EEF0FA;
+  --cat-branco:#FFFFFF;
+  --cat-bg:#F5F5F8;
+  --cat-texto:#232238;
+  --cat-texto-suave:#605F72;
+  --cat-texto-fraco:#94939F;
+  --cat-borda:#E2E1E9;
+  --cat-alerta:#B9770E;
+  --cat-alerta-bg:#FDF3E3;
+  --cat-ok:#1E9E4F;
+  --cat-ok-bg:#E7F7ED;
+  --cat-info:#1A6FA8;
+  --cat-info-bg:#E8F3FA;
+  --cat-sombra:0 6px 20px rgba(33,31,51,0.12);
+  --cat-raio:14px;
+}
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;}
+body{
+  background:var(--cat-bg);
+  color:var(--cat-texto);
+  font-family:'Inter',system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  line-height:1.5;
+  -webkit-font-smoothing:antialiased;
+  padding-bottom:40px;
+}
+h1,h2{font-family:'Poppins',system-ui,sans-serif;font-weight:700;color:var(--cat-azul-900);margin:0;}
+button{font-family:inherit;cursor:pointer;}
+
+/* ---------------- Cabeçalho: logo destacada + busca + carrinho ---------------- */
+.cat-header{position:relative;background:linear-gradient(120deg,var(--cat-azul-900),var(--cat-acento-600));padding:22px 18px 26px;overflow:hidden;}
+/* Camada decorativa "fundo bonito" — círculos suaves atrás do conteúdo do
+   cabeçalho, só visual, não interfere em nada funcional (pedido da usuária:
+   "um fundo bonito"). Some completamente se a empresa não configurar nada —
+   continua sendo a mesma cor de fundo do header. */
+.cat-header-bg{position:absolute;inset:0;pointer-events:none;
+  background:
+    radial-gradient(circle at 85% -10%, rgba(255,255,255,.16) 0%, rgba(255,255,255,0) 45%),
+    radial-gradient(circle at 8% 115%, rgba(255,255,255,.12) 0%, rgba(255,255,255,0) 40%),
+    radial-gradient(circle at 100% 100%, rgba(255,255,255,.08) 0%, rgba(255,255,255,0) 35%);
+}
+/* Marca d'água no cabeçalho (Fase 4, parte 79) — pedido da Mayara: "quero
+   colocar uma marca dagua nessa parte rosa". A própria logo da empresa
+   (CATALOGO.logoUrl), repetida em mosaico, bem translúcida, atrás do
+   conteúdo do cabeçalho — mesmo padrão de camada decorativa de
+   .cat-header-bg acima (absolute/inset:0/pointer-events:none, antes de
+   .cat-header-topo no HTML, então fica atrás de tudo automaticamente).
+   display:none por padrão — _catAplicarBranding (js/catalogo-publico.js) só
+   mostra e define a imagem quando a empresa tem uma logo configurada;
+   se não tiver, o cabeçalho fica exatamente como antes. */
+.cat-header-marca-dagua{position:absolute;inset:0;pointer-events:none;display:none;
+  background-repeat:repeat;background-size:72px 72px;opacity:.14;}
+.cat-header-topo{position:relative;max-width:1180px;margin:0 auto;display:flex;align-items:center;gap:22px;flex-wrap:wrap;}
+
+.cat-menu-btn{display:none;flex:none;width:40px;height:40px;border-radius:10px;border:none;background:rgba(255,255,255,.16);color:#fff;font-size:18px;align-items:center;justify-content:center;}
+.cat-menu-btn:hover{background:rgba(255,255,255,.26);}
+
+/* Logo "do tamanho do retângulo rosa" (pedido da Mayara, Fase 4 parte 74);
+   aumentada de novo e redonda (Fase 4, parte 80 — pedido da Mayara vendo a
+   vitrine da VK Shoes de verdade: "a logo ficou pequena, com essa borda
+   feia branca, quero que fique maior, maior resolução, e que fique
+   redonda"). 128px → 168px (maior ainda, ocupando mais da altura do
+   cabeçalho); o anel branco opaco de 3px virou só uma borda bem fina e
+   translúcida (quase some, só separa a logo do fundo rosa — sem aquele
+   "quadrado branco" ao redor de logos escuras/pretas); border-radius:50%
+   deixa a moldura redonda. "Maior resolução" não é algo que a tela
+   controle sozinha (a imagem é enviada do jeito que a empresa manda, sem
+   nenhuma compressão no caminho — ver Store.uploadLogoEmpresa em
+   js/store.js) — pra ficar nítida nesse tamanho maior, a empresa precisa
+   enviar um arquivo de logo com boa resolução em Configurações da vitrine.
+   object-position e a variável --cat-logo-zoom (aplicada via transform em
+   _catAplicarBranding, js/catalogo-publico.js) continuam deixando a
+   empresa mover e dar zoom na imagem por dentro dessa moldura redonda. */
+.cat-logo{width:168px;height:168px;border-radius:50%;object-fit:cover;object-position:50% 50%;background:#fff;border:1px solid rgba(255,255,255,.35);box-shadow:0 8px 22px rgba(0,0,0,.28);flex:none;}
+.cat-header-txt{min-width:0;flex:1;}
+.cat-marca{color:rgba(255,255,255,.75);font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;margin-bottom:4px;}
+.cat-header h1{color:#fff;font-size:23px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+/* Frase (slogan) abaixo do nome da empresa (Fase 4, parte 74) — opcional,
+   o próprio elemento fica display:none quando a empresa não cadastrou
+   nenhuma frase (ver catalogo.html + _catAplicarBranding). */
+.cat-slogan{color:rgba(255,255,255,.82);font-size:13px;font-weight:500;margin:3px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+
+/* Ícone de carrinho — antes um botão flutuante no canto da tela, agora
+   mora no cabeçalho (mesmo padrão de e-commerce comum, pedido da
+   usuária) — mesmos id/onclick/badge de sempre, só mudou de lugar e
+   aparência. */
+.cat-carrinho-btn{flex:none;background:rgba(255,255,255,.16);color:#fff;border:none;border-radius:12px;padding:10px 14px;font-size:16px;font-weight:700;display:flex;align-items:center;gap:8px;box-shadow:none;}
+.cat-carrinho-btn:hover{background:rgba(255,255,255,.26);}
+.cat-carrinho-qtd{background:#fff;color:var(--cat-azul-900);border-radius:20px;padding:1px 8px;font-size:12.5px;}
+
+/* Botão flutuante do carrinho (FAB) — fica fixo no canto inferior da tela
+   e acompanha a rolagem da página, complementando o ícone do cabeçalho
+   (que rola junto com o conteúdo e some de vista). Mesma badge de
+   quantidade, atualizada junto com a do topo em Carrinho.atualizarBadge(). */
+.cat-carrinho-fab{
+  position:fixed;right:18px;bottom:18px;z-index:45;
+  width:56px;height:56px;border-radius:50%;
+  background:var(--cat-azul-900);color:#fff;border:none;
+  font-size:24px;line-height:1;
+  display:flex;align-items:center;justify-content:center;
+  box-shadow:0 8px 22px rgba(33,31,51,.38);
+  transition:transform .15s ease,background .15s ease;
+}
+.cat-carrinho-fab:hover{background:var(--cat-acento-600);transform:translateY(-2px);}
+.cat-carrinho-fab-qtd{
+  position:absolute;top:-3px;right:-3px;
+  background:#fff;color:var(--cat-azul-900);
+  border-radius:20px;min-width:20px;height:20px;padding:0 5px;
+  font-size:11px;font-weight:700;line-height:20px;text-align:center;
+  box-shadow:0 1px 4px rgba(0,0,0,.22);
+}
+
+.cat-header-busca{position:relative;max-width:1180px;margin:16px auto 0;}
+.cat-busca-icone{position:absolute;left:14px;top:50%;transform:translateY(-50%);font-size:14px;opacity:.55;pointer-events:none;}
+.cat-busca-input{width:100%;border:none;border-radius:12px;padding:12px 14px 12px 38px;font-size:14px;font-family:inherit;background:#fff;box-shadow:0 6px 18px rgba(0,0,0,.16);}
+.cat-busca-input::placeholder{color:var(--cat-texto-fraco);}
+.cat-busca-input:focus{outline:2px solid rgba(255,255,255,.75);outline-offset:1px;}
+
+/* ---------------- Layout: sidebar de categorias + conteúdo ---------------- */
+.cat-layout{max-width:1180px;margin:20px auto 0;padding:0 14px;display:flex;align-items:flex-start;gap:22px;}
+
+.cat-sidebar-overlay{display:none;}
+
+.cat-sidebar{width:230px;flex:none;background:#fff;border-radius:var(--cat-raio);box-shadow:var(--cat-sombra);padding:16px;position:sticky;top:14px;max-height:calc(100vh - 28px);overflow-y:auto;}
+.cat-sidebar-topo{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:2px;}
+.cat-sidebar-titulo{font-family:'Poppins',system-ui,sans-serif;font-weight:700;font-size:14.5px;color:var(--cat-azul-900);}
+.cat-sidebar-fechar{display:none;font-size:16px;}
+
+/* Filtro de categoria — virou uma lista vertical na sidebar (antes era uma
+   fileira de "pills" horizontal em cima da grade). */
+.cat-filtros{display:flex;flex-direction:column;gap:2px;padding:8px 0 4px;}
+.cat-filtro-pill{background:none;border:none;border-radius:8px;padding:9px 10px;font-size:13.5px;font-weight:600;color:var(--cat-texto-suave);text-align:left;white-space:normal;transition:.15s;}
+.cat-filtro-pill:hover{background:var(--cat-bg);}
+.cat-filtro-pill.ativo{background:var(--cat-acento-100);color:var(--cat-azul-900);}
+
+/* Filtro por tamanho, em lista suspensa (Fase 4, parte 37) — agora empilhado
+   embaixo das categorias, dentro da mesma sidebar. */
+.cat-filtro-select-wrap{display:flex;flex-direction:column;align-items:stretch;gap:6px;padding:14px 0 4px;margin-top:8px;border-top:1px solid var(--cat-borda);}
+.cat-filtro-select-wrap label{font-size:12.5px;font-weight:700;color:var(--cat-texto-suave);}
+.cat-filtro-select-wrap select{width:100%;background:#fff;border:1.5px solid var(--cat-borda);border-radius:10px;padding:8px 12px;font-size:13.5px;font-weight:600;color:var(--cat-texto);cursor:pointer;}
+.cat-filtro-select-wrap select:focus{outline:2px solid var(--cat-acento-500);outline-offset:1px;}
+
+.cat-main{flex:1;min-width:0;}
+.cat-msg{text-align:center;color:var(--cat-texto-fraco);padding:40px 16px;font-size:14.5px;}
+.cat-msg-erro{background:#fff;border-radius:var(--cat-raio);box-shadow:var(--cat-sombra);margin-top:10px;}
+
+/* ---------------- Faixa de Destaques (Fase 4, parte 46) ---------------- */
+#catDestaques:empty{display:none;}
+.cat-destaques-titulo{display:flex;align-items:center;gap:7px;font-family:'Poppins',system-ui,sans-serif;font-weight:700;font-size:16.5px;color:var(--cat-azul-900);margin:2px 0 10px;}
+.cat-destaques-scroll{display:flex;gap:14px;overflow-x:auto;padding:2px 2px 16px;-webkit-overflow-scrolling:touch;}
+.cat-card-destaque{flex:none;width:190px;}
+
+/* ---------------- Barra "Ordenar por" ---------------- */
+.cat-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:2px 2px 12px;flex-wrap:wrap;}
+.cat-toolbar-contagem{font-size:12.5px;color:var(--cat-texto-suave);font-weight:600;}
+.cat-ordenar-wrap{display:flex;align-items:center;gap:8px;margin-left:auto;}
+.cat-ordenar-wrap label{font-size:12.5px;font-weight:700;color:var(--cat-texto-suave);white-space:nowrap;}
+.cat-ordenar-wrap select{background:#fff;border:1.5px solid var(--cat-borda);border-radius:10px;padding:8px 12px;font-size:13px;font-weight:600;color:var(--cat-texto);cursor:pointer;}
+.cat-ordenar-wrap select:focus{outline:2px solid var(--cat-acento-500);outline-offset:1px;}
+
+.cat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px;padding:6px 2px 30px;}
+
+.cat-card{background:#fff;border-radius:var(--cat-raio);box-shadow:var(--cat-sombra);overflow:hidden;display:flex;flex-direction:column;cursor:pointer;transition:transform .15s,box-shadow .15s;}
+.cat-card:hover{transform:translateY(-2px);box-shadow:0 10px 26px rgba(33,31,51,0.16);}
+.cat-card-foto{width:100%;aspect-ratio:1/1;object-fit:cover;display:block;background:var(--cat-acento-100);}
+.cat-card-foto-vazia{display:flex;align-items:center;justify-content:center;font-size:38px;color:var(--cat-acento-500);}
+.cat-card-corpo{padding:13px 14px 15px;display:flex;flex-direction:column;gap:6px;flex:1;}
+.cat-card-nome{font-weight:700;font-size:14.5px;color:var(--cat-azul-900);}
+.cat-card-desc{font-size:12.5px;color:var(--cat-texto-fraco);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+.cat-card-preco{font-size:16.5px;font-weight:700;color:var(--cat-acento-600);margin-top:2px;}
+
+.cat-tamanhos{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px;}
+.cat-tamanho-chip{min-width:34px;height:34px;padding:0 6px;border-radius:8px;border:1.5px solid var(--cat-borda);background:var(--cat-bg);font-size:12.5px;font-weight:700;color:var(--cat-texto);}
+.cat-tamanho-chip.selecionado{border-color:var(--cat-acento-600);background:var(--cat-acento-100);color:var(--cat-azul-900);}
+.cat-tamanho-chip.esgotado{color:var(--cat-texto-fraco);background:#F4F4F6;border-color:#EEEEF2;text-decoration:line-through;cursor:not-allowed;}
+/* Pronta entrega + encomenda (Fase 4, parte 77, ver sql/040) — um tamanho/
+   cor sem estoque mas que ainda pode ser encomendado NUNCA tem risco
+   (texto cortado, cursor bloqueado) como um esgotado de verdade — só um
+   contorno tracejado, pra diferenciar de um chip disponível sem chamar
+   tanta atenção quanto o "esgotado" de verdade. */
+.cat-tamanho-chip.encomenda{color:var(--cat-info);background:var(--cat-info-bg);border-style:dashed;border-color:var(--cat-info);}
+.cat-esgotado-msg{font-size:12px;font-weight:700;color:var(--cat-alerta);background:var(--cat-alerta-bg);border-radius:8px;padding:5px 8px;margin:2px 0 0;}
+.cat-esgotado-msg.cat-escolha-cor-msg{color:var(--cat-texto-fraco);background:var(--cat-bg);font-weight:600;}
+.cat-prontaentrega-msg{font-size:12px;font-weight:700;color:var(--cat-ok);background:var(--cat-ok-bg);border-radius:8px;padding:5px 8px;margin:2px 0 0;display:inline-block;}
+.cat-encomenda-msg{font-size:12px;font-weight:700;color:var(--cat-info);background:var(--cat-info-bg);border-radius:8px;padding:5px 8px;margin:2px 0 0;}
+
+/* Cores por produto (Fase 4, parte 76, ver sql/039) — "bolinhas" com a cor
+   cadastrada pela empresa (fichas_tecnicas_cores.hex), pedido da usuária:
+   "no catálogo ficar as bolinhas com as cores correspondentes". */
+.cat-cores{display:flex;flex-wrap:wrap;gap:8px;margin-top:2px;}
+.cat-cor-bolinha{width:26px;height:26px;border-radius:50%;border:2px solid var(--cat-borda);padding:0;box-shadow:0 0 0 1px rgba(0,0,0,.04) inset;}
+.cat-cor-bolinha.selecionada{border-color:var(--cat-azul-900);box-shadow:0 0 0 2px var(--cat-acento-100);}
+.cat-cor-bolinha.esgotado{opacity:.35;cursor:not-allowed;background-image:linear-gradient(135deg,transparent 46%,#8b8b8b 46%,#8b8b8b 54%,transparent 54%);}
+/* Pronta entrega + encomenda (Fase 4, parte 77) — mesmo princípio do chip
+   de tamanho acima: uma cor sem estoque mas encomendável fica com um
+   anel tracejado, nunca com a mesma aparência "zerada" do esgotado. */
+.cat-cor-bolinha.encomenda{box-shadow:0 0 0 2px var(--cat-info-bg),0 0 0 3px var(--cat-info);}
+.cat-cor-nome-selecionada{font-size:12px;font-weight:600;color:var(--cat-texto-fraco);margin-top:-2px;}
+
+.cat-btn-add{margin-top:auto;padding-top:9px;border:none;background:var(--cat-azul-900);color:#fff;border-radius:9px;padding:10px 12px;font-size:13.5px;font-weight:700;transition:.15s;}
+.cat-btn-add:not(:disabled):hover{background:var(--cat-acento-600);}
+.cat-btn-add:disabled{background:#DEDCE8;color:var(--cat-texto-fraco);cursor:not-allowed;}
+
+/* ---------------- Carrinho (painel) ---------------- */
+.cat-carrinho-overlay{position:fixed;inset:0;background:rgba(33,31,51,.45);z-index:50;display:flex;justify-content:flex-end;}
+.cat-carrinho-painel{width:min(400px,100%);background:#fff;height:100%;display:flex;flex-direction:column;box-shadow:-8px 0 24px rgba(0,0,0,.15);}
+.cat-carrinho-topo{display:flex;justify-content:space-between;align-items:center;padding:16px 18px;border-bottom:1px solid var(--cat-borda);}
+.cat-carrinho-topo h2{font-size:16px;}
+.cat-fechar{background:none;border:none;font-size:18px;color:var(--cat-texto-suave);}
+.cat-carrinho-itens{flex:1;overflow-y:auto;padding:10px 18px;}
+.cat-carrinho-item{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--cat-borda);}
+.cat-carrinho-item-info{flex:1;min-width:0;}
+.cat-carrinho-item-nome{font-size:13.5px;font-weight:600;color:var(--cat-azul-900);}
+.cat-carrinho-item-tam{font-weight:400;color:var(--cat-texto-fraco);}
+/* Fase 4, parte 77 — tag "sob encomenda" ao lado do nome do item no
+   carrinho, mesmo espírito visual do cat-encomenda-msg na vitrine. */
+.cat-carrinho-item-encomenda{font-weight:600;color:var(--cat-info);background:var(--cat-info-bg);border-radius:6px;padding:1px 6px;font-size:11px;white-space:nowrap;}
+.cat-carrinho-item-preco{font-size:12.5px;color:var(--cat-texto-suave);margin-top:2px;}
+.cat-carrinho-item-qtd{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;}
+.cat-carrinho-item-qtd button{width:24px;height:24px;border-radius:6px;border:1px solid var(--cat-borda);background:var(--cat-bg);}
+.cat-carrinho-item-remover{background:none;border:none;font-size:14px;opacity:.7;}
+.cat-carrinho-rodape{padding:14px 18px 18px;border-top:1px solid var(--cat-borda);}
+/* Fase 4, parte 75 — linha de frete/retirada dentro do carrinho, sempre
+   acima do total (some por completo se a empresa não cadastrou nenhum
+   frete nem ativou retirada — nunca aparece vazia). */
+.cat-carrinho-frete{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--cat-texto-fraco);margin-bottom:10px;padding-bottom:10px;border-bottom:1px dashed var(--cat-borda);}
+.cat-carrinho-frete a{color:var(--cat-acento-600);font-weight:600;text-decoration:none;margin-left:6px;}
+.cat-carrinho-total{display:flex;justify-content:space-between;align-items:center;font-size:15px;margin-bottom:12px;}
+.cat-carrinho-total strong{font-size:19px;color:var(--cat-azul-900);}
+.cat-btn-whatsapp{width:100%;border:none;background:var(--cat-ok);color:#fff;padding:13px;border-radius:10px;font-size:14.5px;font-weight:700;}
+.cat-btn-whatsapp:disabled{background:#DEDCE8;color:var(--cat-texto-fraco);cursor:not-allowed;}
+.cat-aviso-whatsapp{color:var(--cat-alerta);font-size:12px;margin:8px 0 0;}
+
+/* bottom:88px (24px de sempre + espaço da bolinha do carrinho) pra nunca
+   sobrepor o novo botão flutuante, que também mora no canto inferior. */
+.cat-toast{position:fixed;left:50%;bottom:88px;transform:translate(-50%,20px);background:var(--cat-azul-900);color:#fff;padding:10px 18px;max-width:calc(100% - 110px);text-align:center;border-radius:24px;font-size:13.5px;font-weight:600;opacity:0;pointer-events:none;transition:.2s;z-index:60;}
+.cat-toast.mostrar{opacity:1;transform:translate(-50%,0);}
+
+/* ---------------- Aviso flutuante de localidade/frete (Fase 4, parte 75) ----------------
+   Fica no canto oposto ao botão do carrinho (que mora no canto inferior
+   direito) — flutuante mas nunca bloqueia a página (sem fundo escurecido
+   atrás, diferente dos overlays de carrinho/detalhe), com um "✕" sempre
+   visível pra fechar/ignorar sem escolher nada. */
+.cat-frete-widget{
+  position:fixed;left:18px;bottom:18px;z-index:46;
+  width:280px;max-width:calc(100vw - 36px);
+  background:#fff;border-radius:16px;padding:16px 16px 14px;
+  box-shadow:0 10px 30px rgba(33,31,51,.28);
+  border:1px solid var(--cat-borda);
+}
+.cat-frete-widget-fechar{position:absolute;top:10px;right:10px;border:none;background:none;font-size:14px;color:var(--cat-texto-fraco);cursor:pointer;padding:4px;}
+.cat-frete-widget-titulo{font-family:'Poppins',system-ui,sans-serif;font-weight:700;font-size:14.5px;color:var(--cat-azul-900);margin-bottom:4px;padding-right:20px;}
+.cat-frete-widget-texto{font-size:12.5px;color:var(--cat-texto-fraco);margin:0 0 10px;}
+.cat-frete-widget-select{width:100%;padding:9px 10px;border-radius:9px;border:1px solid var(--cat-borda);font-size:13.5px;margin-bottom:10px;background:#fff;}
+.cat-frete-widget-confirmar{width:100%;border:none;background:var(--cat-azul-900);color:#fff;padding:10px;border-radius:9px;font-size:13.5px;font-weight:700;cursor:pointer;}
+.cat-frete-widget-confirmar:hover{background:var(--cat-acento-600);}
+@media (max-width:600px){
+  .cat-frete-widget{left:12px;right:12px;bottom:12px;width:auto;}
+}
+
+/* ---------------- Modal de detalhes do produto (Fase 4, parte 37) ---------------- */
+.cat-detalhe-overlay{position:fixed;inset:0;background:rgba(33,31,51,.5);z-index:55;display:flex;align-items:center;justify-content:center;padding:18px;}
+.cat-detalhe-painel{position:relative;background:#fff;border-radius:18px;max-width:640px;width:100%;max-height:90vh;overflow-y:auto;box-shadow:0 20px 50px rgba(0,0,0,.25);}
+.cat-detalhe-fechar{position:absolute;top:12px;right:12px;z-index:2;background:#fff;border-radius:50%;width:32px;height:32px;box-shadow:0 2px 8px rgba(0,0,0,.18);}
+.cat-detalhe-foto-principal{width:100%;aspect-ratio:1/1;object-fit:cover;display:block;background:var(--cat-acento-100);border-radius:18px 18px 0 0;}
+.cat-detalhe-foto-principal.cat-card-foto-vazia{font-size:52px;border-radius:18px 18px 0 0;}
+.cat-detalhe-miniaturas{display:flex;gap:8px;padding:12px 18px 0;overflow-x:auto;}
+.cat-detalhe-miniatura{width:52px;height:52px;object-fit:cover;border-radius:8px;border:2px solid transparent;opacity:.7;flex:none;}
+.cat-detalhe-miniatura.ativa{border-color:var(--cat-acento-600);opacity:1;}
+.cat-detalhe-info{padding:16px 20px 22px;display:flex;flex-direction:column;gap:8px;}
+.cat-detalhe-nome{font-family:'Poppins',system-ui,sans-serif;font-weight:700;font-size:18px;color:var(--cat-azul-900);}
+.cat-detalhe-desc{font-size:13.5px;color:var(--cat-texto-suave);margin:0;}
+
+/* ---------------- Sidebar vira gaveta (menu hambúrguer) no celular ---------------- */
+@media (max-width:880px){
+  .cat-menu-btn{display:flex;}
+  .cat-layout{padding:0 12px;}
+  .cat-sidebar{
+    position:fixed;top:0;left:0;bottom:0;width:82vw;max-width:300px;
+    border-radius:0 18px 18px 0;box-shadow:0 0 30px rgba(0,0,0,.22);
+    transform:translateX(-100%);transition:transform .25s ease;
+    z-index:80;max-height:100vh;
+  }
+  .cat-sidebar.aberta{transform:translateX(0);}
+  .cat-sidebar-fechar{display:inline-flex;align-items:center;justify-content:center;}
+  .cat-sidebar-overlay.mostrar{display:block;position:fixed;inset:0;background:rgba(33,31,51,.5);z-index:75;}
+}
+
+@media (max-width:600px){
+  .cat-logo{width:120px;height:120px;border-width:1px;}
+  .cat-header h1{font-size:19px;}
+  .cat-slogan{font-size:11.5px;}
+  /* Fase 4, parte 94 — pedido da Mayara: "o catalago o nome do negocio ta
+     quase em cima da imagem, regula isso pra mim". Em telas estreitas,
+     encaixar ☰ + logo + nome + 🛒 tudo numa linha só sobrava quase nenhuma
+     largura pro nome do negócio (só ~70px — texto cortado/"SURR…" bem em
+     cima da logo). Agora o nome do negócio quebra pra uma linha de baixo,
+     em largura cheia e centralizado, com a logo e os dois botões numa
+     primeira linha só — sempre com espaço de verdade pra ler o nome. */
+  .cat-header-txt{flex:1 1 100%;order:4;margin-top:10px;text-align:center;}
+  .cat-header h1{white-space:normal;overflow:visible;text-overflow:clip;}
+  .cat-carrinho-btn{order:3;}
+  .cat-carrinho-overlay{align-items:flex-end;}
+  .cat-carrinho-painel{width:100%;height:auto;max-height:85vh;border-radius:18px 18px 0 0;}
+  .cat-detalhe-overlay{padding:0;align-items:flex-end;}
+  .cat-detalhe-painel{max-height:92vh;border-radius:18px 18px 0 0;}
+  .cat-carrinho-fab{right:14px;bottom:calc(14px + env(safe-area-inset-bottom,0px));}
+}
