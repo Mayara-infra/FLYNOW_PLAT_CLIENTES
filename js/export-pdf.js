@@ -557,9 +557,24 @@ async function gerarPDFRelatorioContrato(contratoId){
     const resumo = Calc.contratoResumo(contrato);
     const enderecoEmpresa = formatarEnderecoCliente(state.meta);
     const enderecoCliente = cliente ? formatarEnderecoCliente(cliente) : '';
-    const parcelasOrdenadas = (contrato.parcelas||[]).slice().sort((a,b)=>a.numero-b.numero);
+    // Fase 4, parte 95 — pedido da Mayara: "quero que as parcelas fiquem em
+    // ordem de data de pagamento". Antes ordenava pelo número da parcela
+    // (`numero`), que em alguns contratos tem números repetidos/faltando
+    // (ex.: duas parcelas com `numero: 18`) — daí a tabela saindo bagunçada.
+    // Agora ordena pela data que realmente importa pro relatório: a data em
+    // que foi paga (`dataRecebimento`) quando já paga, senão a data prevista.
+    const parcelasOrdenadas = (contrato.parcelas||[]).slice().sort((a,b)=>{
+      const da = a.dataRecebimento || a.dataPrevista || '';
+      const db = b.dataRecebimento || b.dataPrevista || '';
+      return da < db ? -1 : (da > db ? 1 : 0);
+    });
 
-    const logo = await _pdfCarregarLogoEmpresa(state.meta.logoSistemaUrl);
+    // Fase 4, parte 95 — pedido da Mayara: "venha a logo da empresa (no caso
+    // desse perfil da flynow), em destaque". Sem logo própria cadastrada em
+    // Configurações, o relatório ficava sem nenhuma logo — agora cai pra
+    // logo oficial da FLYNOW como padrão, em vez de ficar em branco.
+    let logo = await _pdfCarregarLogoEmpresa(state.meta.logoSistemaUrl);
+    if(!logo) logo = { dataUrl: FLYNOW_LOGO_BASE64, formato: 'PNG', w: 599, h: 210 };
 
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({unit:'pt', format:'a4'});
@@ -567,17 +582,26 @@ async function gerarPDFRelatorioContrato(contratoId){
     const pageWidth = 595;
 
     /* ---------------- Cabeçalho: logo/dados da empresa + datas ---------------- */
+    // Logo maior (56/150, era 44/130) — pedido da Mayara pra deixar a logo
+    // "em destaque" no relatório.
     let xTextoEmpresa = margin;
     if(logo){
-      const alturaMax = 44, larguraMax = 130;
+      const alturaMax = 56, larguraMax = 150;
       let w = larguraMax, h = w * (logo.h/logo.w);
       if(h > alturaMax){ h = alturaMax; w = h * (logo.w/logo.h); }
       try{ doc.addImage(logo.dataUrl, logo.formato, margin, y, w, h); }catch(e){ console.error('Falha ao desenhar a logo no PDF:', e); }
-      xTextoEmpresa = margin + Math.max(w, 90) + 14;
+      xTextoEmpresa = margin + Math.max(w, 100) + 14;
     }
+    // Fase 4, parte 95 — a logo maior empurra o nome da empresa mais pra
+    // direita; nomes compridos (como "Flynow Consultoria de negocios")
+    // podiam invadir a caixinha "Contrato de" no canto superior direito.
+    // Agora o nome quebra linha dentro do espaço disponível antes dela.
+    const largCaixaTopo = 150;
+    const larguraDisponivelNome = Math.max((pageWidth - margin - largCaixaTopo) - xTextoEmpresa - 10, 80);
     doc.setFont('helvetica','bold'); doc.setFontSize(15); doc.setTextColor(33,31,51);
-    doc.text(state.meta.empresa || 'Empresa não informada', xTextoEmpresa, y+14);
-    let yInfoEmpresa = y + 30;
+    const linhasNome = doc.splitTextToSize(state.meta.empresa || 'Empresa não informada', larguraDisponivelNome);
+    doc.text(linhasNome, xTextoEmpresa, y+14);
+    let yInfoEmpresa = y + 14 + linhasNome.length*16;
     doc.setFont('helvetica','normal'); doc.setFontSize(8.5); doc.setTextColor(120,128,138);
     if(state.meta.cnpj){ doc.text(`CNPJ: ${state.meta.cnpj}`, xTextoEmpresa, yInfoEmpresa); yInfoEmpresa += 12; }
     if(enderecoEmpresa){
@@ -592,7 +616,6 @@ async function gerarPDFRelatorioContrato(contratoId){
       { label:'Contrato de', valor: fmtData(contrato.data+'T00:00:00') },
       { label:'Relatório emitido em', valor: fmtData(new Date().toISOString()) }
     ];
-    const largCaixaTopo = 150;
     let yCaixa = y;
     infoTopo.forEach(info=>{
       yCaixa = _pdfLinhaCelulas(doc, pageWidth-margin-largCaixaTopo, yCaixa, largCaixaTopo, [info]);
@@ -601,7 +624,10 @@ async function gerarPDFRelatorioContrato(contratoId){
     y = Math.max(yInfoEmpresa, yCaixa, y + (logo?54:24)) + 14;
     doc.setDrawColor(222,226,232); doc.line(margin, y, pageWidth-margin, y); y += 22;
 
-    doc.setFont('helvetica','bold'); doc.setFontSize(12); doc.setTextColor(90,100,110);
+    // Fase 4, parte 95 — pedido da Mayara: "o titulo da tabela em azul da
+    // flynow". Era cinza (90,100,110); agora usa o azul-900 da marca
+    // (mesmo tom do cabeçalho do relatório de Precificação, #211F33).
+    doc.setFont('helvetica','bold'); doc.setFontSize(12); doc.setTextColor(33,31,51);
     doc.text('RELATÓRIO DE PAGAMENTO', pageWidth/2, y, {align:'center'});
     y += 20;
 
@@ -616,38 +642,65 @@ async function gerarPDFRelatorioContrato(contratoId){
     }
     y += 14;
 
-    /* ---------------- Resumo: total / pago / falta / parcelas (4 células) ---------------- */
-    const largResumo = (largGrade - 30) / 4;
+    /* ---------------- Resumo ----------------
+       Fase 4, parte 95 — pedido da Mayara: "em destaque o valor do
+       contrato, em verde o que ja foi pago, em amarelo o que falta pagar".
+       O "VALOR DO CONTRATO" virou uma faixa cheia, grande, no azul da
+       marca — bem mais em destaque do que uma célula igual às outras.
+       Embaixo, 3 células: JÁ PAGO em verde, FALTA PAGAR em amarelo/âmbar
+       (mesmas cores já usadas no resto do sistema, ver css/styles.css
+       --ok/--ok-bg e --alerta/--alerta-bg) e PARCELAS PAGAS neutra. */
+    doc.setFillColor(33,31,51);
+    doc.rect(margin, y, largGrade, 54, 'F');
+    doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor(199,198,224);
+    doc.text('VALOR DO CONTRATO', margin+16, y+21);
+    doc.setFont('helvetica','bold'); doc.setFontSize(22); doc.setTextColor(255,255,255);
+    doc.text(fmtBRL(contrato.valor), margin+16, y+43);
+    y += 54 + 14;
+
+    const largResumo = (largGrade - 20) / 3;
     const celulasResumo = [
-      { x: margin, label:'VALOR TOTAL', valor: fmtBRL(contrato.valor) },
-      { x: margin + largResumo + 10, label:'JÁ PAGO', valor: fmtBRL(resumo.valorRecebido) },
-      { x: margin + (largResumo+10)*2, label:'FALTA PAGAR', valor: fmtBRL(resumo.valorPendente) },
-      { x: margin + (largResumo+10)*3, label:'PARCELAS PAGAS', valor: `${resumo.pagas}/${resumo.totalParcelas}` }
+      { x: margin, label:'JÁ PAGO', valor: fmtBRL(resumo.valorRecebido), bg:[233,249,239], cor:[27,122,67] },
+      { x: margin + largResumo + 10, label:'FALTA PAGAR', valor: fmtBRL(resumo.valorPendente), bg:[253,243,227], cor:[185,119,14] },
+      { x: margin + (largResumo+10)*2, label:'PARCELAS PAGAS', valor: `${resumo.pagas}/${resumo.totalParcelas}`, bg:[245,247,250], cor:[33,31,51] }
     ];
     const yResumoTopo = y;
     celulasResumo.forEach(c=>{
-      doc.setFillColor(245,247,250);
+      doc.setFillColor(c.bg[0],c.bg[1],c.bg[2]);
       doc.rect(c.x, yResumoTopo, largResumo, 46, 'F');
       doc.setDrawColor(222,226,232); doc.rect(c.x, yResumoTopo, largResumo, 46);
-      doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(120,128,138);
-      doc.text(c.label, c.x+8, yResumoTopo+16);
-      doc.setFont('helvetica','bold'); doc.setFontSize(12.5); doc.setTextColor(33,31,51);
-      doc.text(c.valor, c.x+8, yResumoTopo+34);
+      doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(c.cor[0],c.cor[1],c.cor[2]);
+      doc.text(c.label, c.x+largResumo/2, yResumoTopo+16, {align:'center'});
+      doc.setFont('helvetica','bold'); doc.setFontSize(12.5);
+      doc.text(c.valor, c.x+largResumo/2, yResumoTopo+34, {align:'center'});
     });
     y = yResumoTopo + 46 + 20;
 
-    /* ---------------- Tabela de parcelas ---------------- */
-    const colX = { numero: margin, valor: margin+280, data: margin+360, status: pageWidth-margin-80, pagoEm: pageWidth-margin };
-    doc.setFillColor(245,247,250);
-    doc.rect(margin, y, largGrade, 20, 'F');
-    doc.setDrawColor(222,226,232); doc.rect(margin, y, largGrade, 20);
-    doc.setFont('helvetica','bold'); doc.setFontSize(8.5); doc.setTextColor(90,100,110);
-    doc.text('PARCELA', colX.numero+6, y+13);
-    doc.text('VALOR', colX.valor, y+13, {align:'right'});
-    doc.text('DATA PREVISTA', colX.data, y+13, {align:'right'});
-    doc.text('STATUS', colX.status, y+13, {align:'right'});
-    doc.text('PAGO EM', colX.pagoEm, y+13, {align:'right'});
-    y += 20;
+    /* ---------------- Tabela de parcelas ----------------
+       Fase 4, parte 95 — pedido da Mayara: "fiquem a tabela centralizada
+       e mais organizada". As colunas antes deixavam um vão enorme em
+       branco entre "Parcela" e "Valor" (a numeração ficava colada à
+       esquerda, longe das outras colunas, que ficavam todas espremidas à
+       direita) — agora a largura da tabela é dividida em 5 colunas
+       proporcionais, lado a lado, sem vãos, com o texto de cada coluna
+       centralizado dentro dela. O cabeçalho da tabela ganhou fundo no
+       azul da marca (era um cinza claro). */
+    const colNumX = margin, colNumW = 55;
+    const colValX = colNumX + colNumW, colValW = 110;
+    const colDataX = colValX + colValW, colDataW = 110;
+    const colStatusX = colDataX + colDataW, colStatusW = 105;
+    const colPagoX = colStatusX + colStatusW, colPagoW = largGrade - colNumW - colValW - colDataW - colStatusW;
+    const centro = (x,w) => x + w/2;
+
+    doc.setFillColor(33,31,51);
+    doc.rect(margin, y, largGrade, 22, 'F');
+    doc.setFont('helvetica','bold'); doc.setFontSize(8.5); doc.setTextColor(255,255,255);
+    doc.text('PARCELA', centro(colNumX,colNumW), y+14, {align:'center'});
+    doc.text('VALOR', centro(colValX,colValW), y+14, {align:'center'});
+    doc.text('DATA PREVISTA', centro(colDataX,colDataW), y+14, {align:'center'});
+    doc.text('STATUS', centro(colStatusX,colStatusW), y+14, {align:'center'});
+    doc.text('PAGO EM', centro(colPagoX,colPagoW), y+14, {align:'center'});
+    y += 22;
 
     doc.setFont('helvetica','normal'); doc.setFontSize(9.5);
     const hoje = new Date(); hoje.setHours(0,0,0,0);
@@ -658,23 +711,29 @@ async function gerarPDFRelatorioContrato(contratoId){
       const alturaLinha = 20;
       if(i%2===1){ doc.setFillColor(250,250,252); doc.rect(margin, y, largGrade, alturaLinha, 'F'); }
       doc.setDrawColor(222,226,232); doc.rect(margin, y, largGrade, alturaLinha);
-      doc.setTextColor(33,31,51);
-      doc.text(String(p.numero), colX.numero+6, y+13);
+      doc.setFont('helvetica','normal'); doc.setTextColor(33,31,51);
+      doc.text(String(p.numero), centro(colNumX,colNumW), y+13, {align:'center'});
       doc.setFont('helvetica','bold');
-      doc.text(fmtBRL(p.valor), colX.valor, y+13, {align:'right'});
+      doc.text(fmtBRL(p.valor), centro(colValX,colValW), y+13, {align:'center'});
       doc.setFont('helvetica','normal'); doc.setTextColor(90,100,110);
-      doc.text(p.dataPrevista?fmtData(p.dataPrevista+'T00:00:00'):'—', colX.data, y+13, {align:'right'});
-      if(pago){ doc.setTextColor(27,138,80); } else if(atrasada){ doc.setTextColor(200,80,40); } else { doc.setTextColor(120,128,138); }
-      doc.text(pago?'Paga':(atrasada?'Atrasada':'Pendente'), colX.status, y+13, {align:'right'});
+      doc.text(p.dataPrevista?fmtData(p.dataPrevista+'T00:00:00'):'—', centro(colDataX,colDataW), y+13, {align:'center'});
+      // "em aberto" em vez de "pendente" — pedido da Mayara: "pendente
+      // parece que ta atrasado". Cor amarelo/âmbar (mesma do "falta
+      // pagar" no resumo); paga fica verde; atrasada continua laranja.
+      if(pago){ doc.setTextColor(27,122,67); } else if(atrasada){ doc.setTextColor(200,80,40); } else { doc.setTextColor(185,119,14); }
+      doc.text(pago?'Paga':(atrasada?'Atrasada':'Em aberto'), centro(colStatusX,colStatusW), y+13, {align:'center'});
       doc.setTextColor(90,100,110);
-      doc.text(p.dataRecebimento?fmtData(p.dataRecebimento+'T00:00:00'):'—', colX.pagoEm, y+13, {align:'right'});
+      doc.text(p.dataRecebimento?fmtData(p.dataRecebimento+'T00:00:00'):'—', centro(colPagoX,colPagoW), y+13, {align:'center'});
       y += alturaLinha;
     });
     y += 18;
 
     if(resumo.atrasadas>0){
+      // Bônus — corrigido de passagem: o "⚠" não existe na fonte padrão do
+      // jsPDF (helvetica/WinAnsi) e saía como "&" no PDF final. Tirado o
+      // símbolo; a cor laranja + negrito já deixa o aviso bem visível.
       doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(200,80,40);
-      doc.text(`⚠ ${resumo.atrasadas} parcela(s) em atraso.`, margin, y);
+      doc.text(`${resumo.atrasadas} parcela(s) em atraso.`, margin, y);
       y += 16;
     }
 

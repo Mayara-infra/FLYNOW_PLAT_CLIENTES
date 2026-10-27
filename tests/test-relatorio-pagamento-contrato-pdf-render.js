@@ -1,8 +1,8 @@
 /* =====================================================================
    Fase 4, parte 93 — Relatório de pagamento de um Contrato, em PDF, pra
-   mandar ao cliente.
+   mandar ao cliente. Fase 4, parte 95 — ajustes de layout/cores/ordem.
    ---------------------------------------------------------------------
-   Pedido da Mayara, com print da listagem de Contratos (linha
+   Pedido original da Mayara, com print da listagem de Contratos (linha
    "CHURRASCARIA - O JOZIMAR", R$ 28.899,46, "18/26 pagas"):
 
    "eu gostaria de emitir tipo um relatorio de pagamento para enviar pro
@@ -16,6 +16,25 @@
    cada parcela — o valor, a data prevista, o status e a data em que foi
    paga (quando aplicável); parcela pendente/atrasada não mostra data de
    pagamento nenhuma (não inventa dado).
+
+   Ajuste (parte 95), com prints do PDF gerado (contrato "CHURRASCARIA -
+   O JOZIMAR", parcelas 13/14 certinhas e depois duas parcelas seguidas
+   numeradas "18", faltando 15/16/17 — tabela com colunas desalinhadas):
+
+   "ajuste o layout desse relatorio, venha a logo da empresa (no caso
+   desse perfil da flynow), em destaque o valor do contrato, em verde o
+   que ja foi pago, em amarelo o que falta pagar. onde tem parcelas
+   pendentes, coloca em aberto (pois pendente parece que ta atrasado),
+   quero que as parcelas fiquem em ordem de data de pagamento. Fiquem a
+   tabela centralizada. e mais organzada, o titulo da tabela em azul da
+   flynow"
+
+   Cobre agora também: sem logo própria cadastrada, usa a logo oficial da
+   FLYNOW em vez de ficar sem nenhuma; as parcelas aparecem ordenadas
+   pela data (de pagamento quando já paga, prevista quando não) — em vez
+   de pelo campo `numero`, que em alguns contratos reais vem com números
+   repetidos/faltando; o texto do status mudou de "Pendente" pra "Em
+   aberto".
    ===================================================================== */
 const { chromium } = require('playwright');
 const path = require('path');
@@ -91,9 +110,12 @@ const path = require('path');
       window.jspdf.jsPDF = function(...args){
         const doc = new OriginalJsPDF(...args);
         const textos = [];
+        let imagens = 0;
         const origText = doc.text.bind(doc);
         doc.text = function(txt, ...rest){ textos.push(Array.isArray(txt) ? txt.join(' ') : String(txt)); return origText(txt, ...rest); };
-        doc.save = function(filename){ window.__ultimoPdfCapturado = { filename, textos }; };
+        const origAddImage = doc.addImage.bind(doc);
+        doc.addImage = function(...args){ imagens++; try{ return origAddImage(...args); }catch(e){ return doc; } };
+        doc.save = function(filename){ window.__ultimoPdfCapturado = { filename, textos, imagens }; };
         return doc;
       };
     });
@@ -127,6 +149,7 @@ const path = require('path');
   check('PDF mostra o CNPJ da empresa', /12\.345\.678\/0001-90/.test(todoTexto));
   check('PDF mostra o título "RELATÓRIO DE PAGAMENTO"', /RELAT.RIO DE PAGAMENTO/.test(todoTexto));
   check('PDF mostra o nome do cliente', /Churrascaria - O Jozimar/.test(todoTexto));
+  check('PDF mostra "VALOR DO CONTRATO" em destaque', /VALOR DO CONTRATO/.test(todoTexto));
   check('PDF mostra o valor TOTAL do contrato (3*1111,52 + 1111,52 + 1111,50 = 5557,58)', /5\.?557,58/.test(todoTexto));
   check('PDF mostra o valor JÁ PAGO (3 parcelas de 1111,52 = 3334,56)', /3\.?334,56/.test(todoTexto));
   check('PDF mostra o valor QUE FALTA PAGAR (1111,52 + 1111,50 = 2223,02)', /2\.?223,02/.test(todoTexto));
@@ -136,8 +159,28 @@ const path = require('path');
   check('PDF mostra "Paga" para as parcelas pagas', /\bPaga\b/.test(todoTexto));
   check('PDF mostra "Atrasada" para a parcela vencida e não paga (19/04, antes de hoje)', /Atrasada/.test(todoTexto));
   check('PDF avisa sobre a parcela em atraso (1 parcela em atraso)', /1 parcela\(s\) em atraso/.test(todoTexto));
-  check('PDF mostra "Pendente" para a parcela futura (19/12)', /Pendente/.test(todoTexto));
+  check('PDF mostra "Em aberto" (não mais "Pendente") para a parcela futura (19/12)', /Em aberto/.test(todoTexto));
+  check('PDF não mostra mais o texto antigo "Pendente"', !/\bPendente\b/.test(todoTexto));
+  check('Logo foi desenhada no PDF (fallback pra logo da FLYNOW, já que este contrato não tem logo própria cadastrada)', pdf && pdf.imagens >= 1);
   check('Nome do arquivo referencia o cliente e a empresa', pdf && /^relatorio-pagamento-churrascaria-o-jozimar-/.test(pdf.filename));
+
+  /* ---------------- (3b) Parcelas em ordem de data de pagamento, mesmo com `numero` bagunçado ----------------
+     Reproduz o cenário do print da Mayara: duas parcelas com o mesmo
+     `numero` (18) e datas diferentes — o relatório deve ordenar pela
+     data (de pagamento quando paga, prevista quando não), não pelo
+     campo `numero`. */
+  await page.evaluate(() => {
+    const parcelasBaguncadas = [
+      { id:'p-ord-a', numero:18, valor:500, dataPrevista:'2026-09-30', status:'pago', dataRecebimento:'2026-09-26' },
+      { id:'p-ord-b', numero:18, valor:1000, dataPrevista:'2026-10-30', status:'pago', dataRecebimento:'2026-10-26' },
+      { id:'p-ord-c', numero:19, valor:1500, dataPrevista:'2026-11-30', status:'pendente', dataRecebimento:null }
+    ];
+    Store._state.contratos.push({ id:'ctr-ordem', data:'2026-01-01', clienteId:null, status:'ativo', dataInicio:null, dataFim:null, observacoes:'', valor:3000, parcelas:parcelasBaguncadas, criadoEm:new Date().toISOString() });
+  });
+  const pdfOrdem = await gerarEcapturarPdf('ctr-ordem');
+  const posPago1 = pdfOrdem ? pdfOrdem.textos.indexOf('26/09/2026') : -1;
+  const posPago2 = pdfOrdem ? pdfOrdem.textos.indexOf('26/10/2026') : -1;
+  check('Com duas parcelas "18" (datas diferentes), a tabela ordena pela data de pagamento (26/09 antes de 26/10)', posPago1 !== -1 && posPago2 !== -1 && posPago1 < posPago2);
 
   /* ---------------- (4) Contrato sem cliente vinculado não quebra o PDF ---------------- */
   await page.evaluate(() => {
@@ -148,7 +191,7 @@ const path = require('path');
 
   check('Nenhum erro de JS disparado durante todo o teste', pageErrors.length === 0);
 
-  console.log('=== RESULTADO (Relatório de pagamento de Contrato, em PDF — Fase 4 parte 93) ===');
+  console.log('=== RESULTADO (Relatório de pagamento de Contrato, em PDF — Fase 4 partes 93 e 95) ===');
   if(pageErrors.length) console.log('Erros JS:', pageErrors);
   let allOk = true;
   checks.forEach(c=>{ console.log((c.ok?'OK  ':'FAIL')+' - '+c.name); if(!c.ok) allOk=false; });

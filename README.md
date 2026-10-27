@@ -2601,3 +2601,34 @@ Pedido da Mayara, com 2 prints (as 3 Caixinhas — Operacional/Investimento/Rese
 ### 94. O que rodar
 
 1. Nenhuma mudança de banco — suba os arquivos alterados: `index.html` (versão `?v=93`), `catalogo.html` (CSS `?v=11`), `js/render-caixinhas.js`, `css/styles.css` e `css/catalogo-publico.css`.
+
+## 95. Relatório de pagamento de Contrato — layout redesenhado (logo em destaque, cores, ordem por data)
+
+Pedido da Mayara, com 3 prints do PDF gerado (contrato "CHURRASCARIA - O JOZIMAR" — um deles recortado, com cada coluna da tabela de parcelas marcada em vermelho, mostrando um vão enorme em branco entre a coluna "Parcela" e as demais):
+
+*"ajuste o layout desse relatorio, venha a logo da empresa (no caso desse perfil da flynow), em destaque o valor do contrato, em verde o que ja foi pago, em amarelo o que falta pagar. onde tem parcelas pendentes, coloca em aberto (pois pendente parece que ta atrasado), quero que as parcelas fiquem em ordem de data de pagamento. Fiquem a tabela centralizada. e mais organzada, o titulo da tabela em azul da flynow"*
+
+**Feito — redesenho completo do relatório que criamos na entrega #93.** Item a item:
+
+- **Logo em destaque.** Esse contrato (perfil "Flynow Consultoria de negocios") não tinha nenhuma logo própria cadastrada em Configurações, então o relatório saía sem logo nenhuma. Agora, quando não há logo cadastrada, o relatório usa a logo oficial da FLYNOW em vez de ficar em branco — e ela também ficou maior (mais em destaque) no cabeçalho.
+- **Valor do contrato em destaque.** Em vez de ser só mais uma das 4 células iguais, "VALOR DO CONTRATO" agora é uma faixa cheia, grande, no azul escuro da marca — bem mais chamativa.
+- **Verde / amarelo.** "JÁ PAGO" ficou verde e "FALTA PAGAR" ficou amarelo/âmbar (as mesmas cores já usadas no resto do sistema pra "pago"/"alerta"). O status de cada parcela também ganhou essas cores: parcela paga em verde, em aberto em amarelo, atrasada em laranja.
+- **"Em aberto" em vez de "Pendente".** Como você falou, "pendente" dava a entender que tava atrasado — trocado em todo o relatório.
+- **Parcelas em ordem de data de pagamento.** Antes a tabela ordenava pelo número da parcela — e percebi, pelo seu print, que esse contrato tem duas parcelas cadastradas com o mesmo número ("18" aparecendo duas vezes, faltando os números 15, 16 e 17), o que deixava a lista com essa cara estranha. Agora a ordenação é pela data (de pagamento, quando já paga; prevista, quando ainda não) — então a tabela sai sempre na ordem cronológica certa, não importa o que está cadastrado no número da parcela. **Separado disso:** os números repetidos/faltando em si são um problema nos dados desse contrato específico, não do relatório — fica como ponto em aberto pra você confirmar se quer que eu corrija a numeração das parcelas desse contrato também.
+- **Tabela centralizada e mais organizada.** O vão enorme em branco que aparecia entre as colunas "Parcela" e "Valor" (por isso a tabela parecia descentralizada) era um bug nas larguras das colunas — agora as 5 colunas dividem a largura da tabela de forma proporcional, sem vãos, com o texto de cada uma centralizado.
+- **Título da tabela em azul da Flynow.** O título "RELATÓRIO DE PAGAMENTO" e o cabeçalho da tabela de parcelas (fundo) agora usam o azul escuro da marca, em vez do cinza de antes.
+
+**Bônus, corrigido de passagem:** o aviso "⚠ X parcela(s) em atraso" tinha um símbolo (⚠) que a fonte do PDF não suporta e saía como "&" no arquivo final — tirado o símbolo (a cor laranja + negrito já deixa o aviso bem visível).
+
+**Por baixo do capô.**
+- **`js/export-pdf.js`:** `gerarPDFRelatorioContrato` — fallback pra `FLYNOW_LOGO_BASE64` quando não há logo cadastrada; logo maior (56/150pt, era 44/130pt), com quebra de linha automática no nome da empresa pra não invadir a caixinha "Contrato de" no canto superior direito; bloco "VALOR DO CONTRATO" como faixa destacada; células "JÁ PAGO"/"FALTA PAGAR"/"PARCELAS PAGAS" com cores; ordenação das parcelas por data (`dataRecebimento || dataPrevista`) em vez de `numero`; status "Em aberto"; colunas da tabela redistribuídas em larguras proporcionais com texto centralizado; título do relatório e cabeçalho da tabela no azul da marca; removido o símbolo "⚠" quebrado do aviso de atraso.
+
+### 95. Testes realizados
+
+- **`tests/test-relatorio-pagamento-contrato-pdf-render.js`** (ampliado, 23 verificações): além de tudo que já cobria na entrega #93, agora confere que "VALOR DO CONTRATO" aparece em destaque; que o texto "Em aberto" aparece no lugar de "Pendente" (e que "Pendente" não aparece mais em lugar nenhum); que uma imagem é desenhada no PDF mesmo sem logo cadastrada (confirma o fallback pra logo da FLYNOW); e, com um contrato de teste reproduzindo o bug visto no print (duas parcelas com `numero: 18` e datas diferentes), confirma que a tabela sai ordenada pela data de pagamento, não pelo número.
+- **Verificação visual:** gerei o PDF de verdade (com os mesmos dados do seu contrato) e revisei a imagem renderizada — confirmando visualmente a logo maior, a faixa azul do valor do contrato, as cores verde/amarelo/laranja, o cabeçalho da tabela em azul, as colunas alinhadas e centralizadas, e a quebra de linha do nome da empresa sem mais invadir a caixinha de datas.
+- **Regressão completa** (91 arquivos de teste): nada relacionado a esta entrega quebrou. Seguem as mesmas 2 falhas conhecidas e sem relação (estoque por tamanho nas Vendas do catálogo, e o smoke test que depende de credenciais de banco real).
+
+### 95. O que rodar
+
+1. Nenhuma mudança de banco — suba só o arquivo alterado: `index.html` (versão `?v=94`) e `js/export-pdf.js`.
