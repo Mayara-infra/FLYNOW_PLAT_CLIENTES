@@ -174,7 +174,11 @@ function renderEntradas(root){
     </div>
 
     <div class="card" id="cardParcelasPrevistas">
-      <div class="card-header"><h2>Parcelas previstas de contratos</h2><p>Ainda não recebidas — não contam no total de entradas nem em nenhum outro cálculo financeiro, é só um lembrete do que está previsto para ${NOMES_MESES[mes-1]}/${ano}.</p></div>
+      <div class="card-header">
+        <h2>Parcelas previstas de contratos</h2>
+        <p>Ainda não recebidas — não contam no total de entradas nem em nenhum outro cálculo financeiro, é só um lembrete do que está previsto para ${NOMES_MESES[mes-1]}/${ano}.</p>
+        ${previstas.length>0 ? `<p style="margin-top:4px;"><b>Total previsto: ${fmtBRL(valorPrevisto)}</b></p>` : ''}
+      </div>
       ${previstas.length===0 ? `<p class="small-muted">Nenhuma parcela de contrato prevista para este período.</p>` : `
       <table class="data-table">
         <thead><tr><th>Data prevista</th><th>Cliente</th><th class="num">Valor</th><th>Status</th><th></th></tr></thead>
@@ -191,6 +195,15 @@ function renderEntradas(root){
             </tr>
           `;}).join('')}
         </tbody>
+        <tfoot>
+          <tr style="font-weight:700;border-top:2px solid var(--borda);">
+            <td data-label=""></td>
+            <td data-label="">TOTAL PREVISTO</td>
+            <td data-label="Total previsto" class="num">${fmtBRL(valorPrevisto)}</td>
+            <td data-label=""></td>
+            <td data-label=""></td>
+          </tr>
+        </tfoot>
       </table>`}
     </div>
 

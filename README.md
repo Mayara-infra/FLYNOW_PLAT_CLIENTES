@@ -2663,3 +2663,29 @@ Pedido da Mayara, com print do Dashboard (card "Valor em caixa", R$ 3.218,77, "a
 ### 96. O que rodar
 
 1. Nenhuma mudança de banco — suba os arquivos alterados: `index.html` (versão `?v=95`), `js/calculos.js`, `js/render-dashboard.js` e `js/render-config.js`.
+
+## 97. Soma dos totais em "Parcelas previstas de contratos" e novo resumo no topo de Planejado x Realizado
+
+Pedido da Mayara, com 2 prints — um do card "Parcelas previstas de contratos" (tela Entradas) e outro da tela "Planejado x Realizado":
+
+*"na primeira imagem eu quero que o sistema some o valor total das parcelas de contratos a receber. e no planjeado x realizado quero um cartçao em cima com o valor de entrada e saida planejado e realizado"*
+
+**Feito — duas mudanças, as duas só de leitura (nenhum dado novo é gravado, só somado na tela).**
+
+**1) Parcelas previstas de contratos (tela Entradas).** O total das parcelas de contrato ainda não recebidas no mês já existia como um KPI lá em cima da tela ("Valor previsto de recebimento do mês"), mas o print que a Mayara mandou mostrava só o card da tabela, sem aquele KPI por perto — então o total passou a aparecer direto dentro do próprio card, em dois lugares pra não ter como passar batido: uma linha **"Total previsto"** logo abaixo da descrição do card, e uma linha de **total no rodapé da tabela** (mesmo valor, em negrito, acima da lista de "ver em contratos").
+
+**2) Planejado x Realizado.** Novo card **"Resumo do período"** no topo da tela, antes da tabela categoria-a-categoria, com 4 números somando todas as categorias do mês filtrado: Entradas planejadas, Entradas realizadas, Saídas planejadas e Saídas realizadas. Quando a Saída realizada passa da planejada, os dois cartões de Saída ficam com o mesmo destaque visual (fundo de atenção) já usado em outros KPIs do sistema pra chamar atenção pra um gasto acima do previsto — sem precisar abrir cada categoria da tabela de baixo pra perceber isso.
+
+**Por baixo do capô.**
+- **`js/render-entradas.js`:** o card `#cardParcelasPrevistas` ganhou a linha de total no cabeçalho (reaproveitando a mesma soma `valorPrevisto` que o KPI já calculava) e um `<tfoot>` na tabela.
+- **`js/render-planejado.js`:** `renderPlanejadoXRealizado` agora soma `linhas` (o resultado de `Calc.planejadoXRealizado`, que já existia) separando por `categoria.tipo` ('entrada'/'saida') e somando `estimado` (tratando categoria sem planejamento como R$0 na soma — ela continua de fora do total planejado, mas o realizado dela entra normal) e `realizado`. Nenhuma função nova em `js/calculos.js` — é só uma soma em cima do que `planejadoXRealizado` já devolvia.
+
+### 97. Testes realizados
+
+- **`tests/test-totais-parcelas-previstas-planejado-render.js`** (novo, 11 verificações): cenário com 3 contratos/parcelas pendentes num mês (e uma 4ª parcela de propósito no mês seguinte, pra confirmar que ela fica de fora da soma) — confirma o total certo (R$ 3.066,67) tanto no cabeçalho do card quanto no rodapé da tabela em Entradas; e, em Planejado x Realizado, confirma os 4 números do "Resumo do período" (1.500/1.000 de entrada, 200/300 de saída), que o card aparece ANTES da tabela, e que os cartões de Saída ficam com o destaque de atenção quando o realizado passa do planejado.
+- Também rodei o cenário manualmente com os 4 clientes exatos do print da Mayara (Demetrio Construções, Surreal Doces, VK Shoes, Churrascaria - O Jozimar) — o total bateu certinho com R$ 5.441,67, o mesmo número (arredondado) que já aparecia como "Planejado" da categoria "Parcela de contrato" no segundo print dela.
+- **Regressão completa** (93 arquivos de teste, incluindo o novo) rodada depois da mudança — ver resultado abaixo.
+
+### 97. O que rodar
+
+1. Nenhuma mudança de banco — suba os arquivos alterados: `index.html` (versão `?v=97`), `js/render-entradas.js` e `js/render-planejado.js`.

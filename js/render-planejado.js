@@ -14,7 +14,30 @@ function renderPlanejadoXRealizado(root){
   const linhas = Calc.planejadoXRealizado(state, mes, ano);
   const temCategorias = state.categorias.length>0;
 
+  // Pedido da usuária: um resumo no topo com o total de Entrada e Saída,
+  // planejado x realizado, pra não precisar somar linha por linha na
+  // tabela de baixo. "estimado" vem null quando a categoria não tem
+  // nenhum valor planejado/previsto definido — tratamos como 0 na soma
+  // (categoria sem planejamento simplesmente não entra no total
+  // planejado, mas continua contando no realizado).
+  const linhasEntrada = linhas.filter(l=>l.categoria.tipo==='entrada');
+  const linhasSaida = linhas.filter(l=>l.categoria.tipo==='saida');
+  const totalEntradaPlanejado = linhasEntrada.reduce((s,l)=>s+(l.estimado!=null?l.estimado:0), 0);
+  const totalEntradaRealizado = linhasEntrada.reduce((s,l)=>s+l.realizado, 0);
+  const totalSaidaPlanejado = linhasSaida.reduce((s,l)=>s+(l.estimado!=null?l.estimado:0), 0);
+  const totalSaidaRealizado = linhasSaida.reduce((s,l)=>s+l.realizado, 0);
+
   root.innerHTML = `
+    <div class="card">
+      <div class="card-header"><h2>Resumo do período</h2><p>Total de entradas e saídas, planejado x realizado, somando todas as categorias de ${NOMES_MESES[mes-1]}/${ano}.</p></div>
+      <div class="kpi-grid">
+        <div class="kpi-tile highlight"><div class="lbl">Entradas planejadas</div><div class="val">${fmtBRL(totalEntradaPlanejado)}</div></div>
+        <div class="kpi-tile"><div class="lbl">Entradas realizadas</div><div class="val">${fmtBRL(totalEntradaRealizado)}</div><div class="sub">${totalEntradaRealizado>=totalEntradaPlanejado?'dentro ou acima do planejado':`${fmtBRL(totalEntradaPlanejado-totalEntradaRealizado)} abaixo do planejado`}</div></div>
+        <div class="kpi-tile ${totalSaidaRealizado>totalSaidaPlanejado?'warn':''}"><div class="lbl">Saídas planejadas</div><div class="val">${fmtBRL(totalSaidaPlanejado)}</div></div>
+        <div class="kpi-tile ${totalSaidaRealizado>totalSaidaPlanejado?'warn':''}"><div class="lbl">Saídas realizadas</div><div class="val">${fmtBRL(totalSaidaRealizado)}</div><div class="sub">${totalSaidaRealizado>totalSaidaPlanejado?`${fmtBRL(totalSaidaRealizado-totalSaidaPlanejado)} acima do planejado`:'dentro do planejado'}</div></div>
+      </div>
+    </div>
+
     <div class="toolbar-row">
       <div class="field" style="margin:0;min-width:220px;">
         <label>Mês</label>
