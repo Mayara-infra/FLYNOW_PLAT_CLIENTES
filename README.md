@@ -2632,3 +2632,34 @@ Pedido da Mayara, com 3 prints do PDF gerado (contrato "CHURRASCARIA - O JOZIMAR
 ### 95. O que rodar
 
 1. Nenhuma mudança de banco — suba só o arquivo alterado: `index.html` (versão `?v=94`) e `js/export-pdf.js`.
+
+## 96. "Valor em caixa" vira ponto de partida — atualiza sozinho com novas Entradas/Saídas
+
+Pedido da Mayara, com print do Dashboard (card "Valor em caixa", R$ 3.218,77, "atualizado por você em 26/10/2026 · não muda com o filtro de período"):
+
+*"eu fiz uma saida agora e o valor de caixa não atualizou"*
+
+**Contexto — é a 3ª volta nesse mesmo KPI.** Na entrega #92, o pedido foi o oposto: que o "Valor em caixa" só mudasse quando ela mesma voltasse em Configurações e atualizasse o número, porque a versão de então estava somando (dobrando) lançamentos que ela já tinha contado na cabeça ao digitar o valor. Aquela correção resolveu a duplicidade, mas foi longe demais — virou um valor 100% congelado, e agora uma Saída nova não refletia em lugar nenhum. Perguntada diretamente como preferia que funcionasse dali pra frente, ela escolheu a opção **"vira ponto de partida"**.
+
+**Feito.** A partir de agora:
+
+- O valor que você cadastra em Configurações vira uma **base, numa data**.
+- Toda Entrada ou Saída lançada **depois** dessa data soma ou subtrai automaticamente do "Valor em caixa" do Dashboard — sem precisar voltar em Configurações toda vez.
+- Lançamentos **no mesmo dia da data cadastrada, ou antes dela**, continuam de fora da conta — é exatamente isso que evita o bug original (contar de novo algo que você já tinha incluído no número que digitou).
+- **Proteção extra:** sempre que você digita um novo "Valor em caixa", o campo "Data do valor em caixa" agora é preenchido sozinho com a data de hoje — pra nunca mais acontecer de atualizar o valor e esquecer de também atualizar a data (o que reintroduziria o mesmo bug de duplicidade). Se quiser um ponto de partida diferente de hoje, é só editar a data manualmente depois. Limpar o valor também limpa a data junto.
+
+**Por baixo do capô.**
+- **`js/calculos.js`:** `Calc.valorEmCaixaAtual` — com valor manual cadastrado E com data, soma Entradas/Saídas com data estritamente DEPOIS da data do valor manual (exclui o próprio dia, de propósito — era essa inclusão que causava a duplicidade reportada na #92). Sem data cadastrada (valor antigo, sem referência), mantém congelado.
+- **`js/render-dashboard.js`:** subtítulo do KPI atualizado — agora diz "ponto de partida em [data] · atualiza sozinho com novas entradas/saídas".
+- **`js/render-config.js`:** nova função `_cfgAtualizarSaldoInicialCaixa` — digitar um valor carimba a data de hoje automaticamente; limpar o valor limpa a data junto. Tooltips dos dois campos reescritos pra explicar o novo comportamento (a data agora REALMENTE entra no cálculo, diferente de antes).
+
+### 96. Testes realizados
+
+- **`tests/test-store-mock.js`** (ampliado): confirma que `valorEmCaixaAtual` soma só lançamentos com data depois da data do valor manual (exclui antes E o próprio dia); que sem data cadastrada fica congelado; que uma nova Entrada depois da data SOMA e uma nova Saída depois da data SUBTRAI, automaticamente; e que atualizar o valor manual reflete na hora.
+- **`tests/test-cliente-entrada-produtoservico-render.js`** (ajustado): o cenário já existente (valor manual de R$ 500, uma entrada de R$ 1.000 antes da data e uma de R$ 80 depois, no mesmo mês) agora espera **R$ 580,00** (500 + 80 da entrada de depois) — era R$ 500,00 na versão anterior.
+- **`tests/test-valor-em-caixa-ponto-partida-render.js`** (novo, 10 verificações): no formulário de Configurações, confirma que digitar o valor carimba a data de hoje sozinho (e que isso aparece já atualizado na tela); que limpar o valor limpa a data; e, ponta a ponta no Dashboard, que uma Saída lançada depois da data do valor manual já reflete sozinha (1.000 → 850,00) enquanto uma Entrada no mesmo dia da data cadastrada não altera nada.
+- **Regressão completa** (92 arquivos de teste, incluindo o novo): os arquivos ligados a esta entrega (Dashboard, Configurações, cálculo) passaram limpos. Nesta rodada específica, 7 testes do Catálogo Online falharam por instabilidade de rede do ambiente desta sessão (não do código) — eles usam fotos de produto com URL de exemplo (`exemplo.com`), e a conexão de rede do ambiente ficou instável bem na hora de carregar essas imagens de teste; reexecutados sozinhos, continuaram inconsistentes, mas nenhum arquivo relacionado a esta entrega (`js/calculos.js`, `js/render-dashboard.js`, `js/render-config.js`) sequer é carregado pela tela de Catálogo Online — são arquivos completamente separados. Segue também a falha de sempre do smoke test que depende de credenciais de banco real. Vale uma nova rodada de regressão num momento de rede mais estável pra confirmar os testes de Catálogo.
+
+### 96. O que rodar
+
+1. Nenhuma mudança de banco — suba os arquivos alterados: `index.html` (versão `?v=95`), `js/calculos.js`, `js/render-dashboard.js` e `js/render-config.js`.

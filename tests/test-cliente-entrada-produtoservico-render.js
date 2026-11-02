@@ -1,13 +1,15 @@
 /* =====================================================================
    Smoke test — 3 pedidos da usuária num navegador real:
 
-   (1) "Valor em caixa" mostra EXATAMENTE o valor cadastrado em
-       Configurações (Fase 4, parte 92 — pedido da usuária: "eu preciso
-       somente que ele atualize caso eu mude nas configurações"), mesmo
-       havendo Entradas lançadas antes E depois da data do valor manual
-       no mesmo mês que o Dashboard está filtrando — sem somar nada disso
-       por cima (o fix de Calc.valorEmCaixaAtual já é testado a fundo em
-       unidade, aqui só confirmamos que o Dashboard usa o valor certo).
+   (1) "Valor em caixa" usa o valor cadastrado em Configurações como
+       PONTO DE PARTIDA (Fase 4, parte 92, revisado na parte 96 — pedido
+       da usuária, dias depois: "eu fiz uma saida agora e o valor de
+       caixa não atualizou", escolhendo a opção "vira ponto de partida"
+       quando perguntada): a Entrada lançada ANTES da data do valor
+       manual (e qualquer uma no próprio dia) NÃO entra na conta, mas a
+       lançada DEPOIS entra, somando automaticamente (o fix de
+       Calc.valorEmCaixaAtual já é testado a fundo em unidade, aqui só
+       confirmamos que o Dashboard usa o valor certo).
    (2) O modal "Sobre o cálculo" não mostra mais o aviso amarelo sobre a
        metodologia provisória.
    (3) "Nova entrada" (abrirFormLancamento) ganhou:
@@ -64,9 +66,9 @@ const path = require('path');
       categorias:[ {id:'cat-vendas', nome:'Vendas de produtos', tipo:'entrada', grupo:null, criadoEm:new Date().toISOString()} ],
       // Lançamentos DENTRO DE SETEMBRO propositalmente ANTES e DEPOIS da data do
       // valor em caixa (13/09) — mesmo mês que o Dashboard está filtrando
-      // (window._filtroDashboard abaixo). Prova visual de que NENHUM dos dois
-      // (nem o de antes, nem o de depois) entra na conta — o KPI mostra só o
-      // valor manual cadastrado (ver Calc.valorEmCaixaAtual).
+      // (window._filtroDashboard abaixo). Prova visual de que só o de DEPOIS
+      // (20/09) entra na conta — o de ANTES (05/09) fica de fora, porque já
+      // estava contado no valor manual digitado (ver Calc.valorEmCaixaAtual).
       entradas:[
         { id:'ent-antes', data:'2026-09-05', valor:1000, categoriaId:'cat-vendas', formaPagamento:'PIX', clienteNome:'', clienteId:null, vendaId:null, contratoId:null, taxas:null, desconto:null, criadoEm:new Date().toISOString() },
         { id:'ent-depois', data:'2026-09-20', valor:80, categoriaId:'cat-vendas', formaPagamento:'PIX', clienteNome:'', clienteId:null, vendaId:null, contratoId:null, taxas:null, desconto:null, criadoEm:new Date().toISOString() }
@@ -103,13 +105,11 @@ const path = require('path');
     const tile = tiles.find(t => /valor em caixa/i.test(t.textContent));
     return tile ? tile.querySelector('.val').textContent : null;
   });
-  // Esperado: EXATAMENTE 500,00 (o valor manual cadastrado) — nem os 1.000 de
-  // 05/09 (antes da data do valor em caixa) nem os 80 de 20/09 (depois dela)
-  // devem entrar na conta: o pedido da usuária foi que esse card só mude
-  // quando ela mesma atualizar o valor em Configurações, nunca por conta de
-  // Entradas/Saídas lançadas.
+  // Esperado: 580,00 = 500 (valor manual) + 80 (entrada de 20/09, DEPOIS da
+  // data do valor em caixa) — os 1.000 de 05/09 (ANTES da data) ficam de
+  // fora, porque já estavam contados no valor que a usuária digitou.
   check('KPI "Valor em caixa" existe no Dashboard', valorCaixaTexto !== null);
-  check('"Valor em caixa" mostra EXATAMENTE o valor manual (500,00), sem somar a entrada de antes (1000) nem a de depois (80) da data cadastrada', /^R\$\s*500,00$/.test((valorCaixaTexto||'').trim()));
+  check('"Valor em caixa" soma o valor manual (500) + a entrada de DEPOIS da data (80) = 580,00, sem somar a de ANTES (1000)', /^R\$\s*580,00$/.test((valorCaixaTexto||'').trim()));
 
   /* ============ (2) Modal "Sobre o cálculo" sem o aviso amarelo ============ */
   await page.click('#btnSobreFormula');

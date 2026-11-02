@@ -45,13 +45,13 @@ function renderConfig(root){
         </div>
         <div class="field">
           <label>Valor em caixa <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
-          <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="cfg_saldoInicialCaixa" value="${state.meta.saldoInicialCaixa??''}" placeholder="0,00" onchange="Store.updateMeta({saldoInicialCaixa: this.value===''?null:parseFloat(this.value)});showToast('Salvo.');App.rerender();"></div>
-          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Quanto você tem em caixa agora. O card "Valor em caixa" do Dashboard mostra exatamente esse número — ele NÃO soma Entradas/Saídas lançadas depois automaticamente; só muda quando você volta aqui e atualiza o valor de novo (esse card também não muda com o filtro de mês/ano do Dashboard, diferente de Faturamento e Gastos).</span></span>
+          <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="cfg_saldoInicialCaixa" value="${state.meta.saldoInicialCaixa??''}" placeholder="0,00" onchange="_cfgAtualizarSaldoInicialCaixa(this.value)"></div>
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Quanto você tem em caixa na data ao lado — vira o "ponto de partida" do card "Valor em caixa" do Dashboard. A partir dessa data, Entradas e Saídas que você lançar vão atualizando o número sozinhas; lançamentos no mesmo dia ou antes da data não entram (porque já estavam contados no valor que você digitou aqui).</span></span>
         </div>
         <div class="field">
           <label>Data do valor em caixa</label>
           <input type="date" id="cfg_saldoInicialData" value="${state.meta.saldoInicialData||''}" onchange="Store.updateMeta({saldoInicialData: this.value||null});showToast('Salvo.');App.rerender();">
-          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Só pra sua referência (quando você atualizou esse valor pela última vez) — não entra em nenhum cálculo.</span></span>
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">A partir de quando esse valor vale. O "Valor em caixa" do Dashboard soma a essa base só as Entradas/Saídas lançadas DEPOIS dessa data — então, se você atualizar o valor hoje, deixe a data de hoje (ou a data em que você de fato conferiu o caixa).</span></span>
         </div>
 
         <!-- Fase 4, parte 87 — pedido da Mayara (redesign do PDF de orçamento):
@@ -146,6 +146,27 @@ function renderConfig(root){
    de textos é feita direto no HTML (ver index.html) + App.atualizarMarcaSidebar
    (chamada no login e sempre que a logo/nome mudam aqui); esta logo é
    separada da logo da vitrine pública (Cadastros → Catálogo). */
+/* Fase 4, parte 96 — pedido da Mayara: o "Valor em caixa" virou um "ponto
+   de partida" (ver Calc.valorEmCaixaAtual) — a data cadastrada ao lado
+   agora DEFINE a partir de quando novos lançamentos entram na conta. Se a
+   usuária atualizasse o valor mas esquecesse de também atualizar a data,
+   o sistema reintroduziria o bug original (contaria de novo lançamentos
+   que ela já tinha somado na cabeça ao digitar o novo valor). Por isso,
+   sempre que ela digita um novo "Valor em caixa", a data é carimbada
+   automaticamente com hoje — ela ainda pode editar a data manualmente
+   depois, se quiser um ponto de partida diferente de hoje. */
+function _cfgAtualizarSaldoInicialCaixa(valorDigitado){
+  const vazio = valorDigitado === '';
+  const hoje = new Date();
+  const hojeISO = `${hoje.getFullYear()}-${String(hoje.getMonth()+1).padStart(2,'0')}-${String(hoje.getDate()).padStart(2,'0')}`;
+  Store.updateMeta({
+    saldoInicialCaixa: vazio ? null : parseFloat(valorDigitado),
+    saldoInicialData: vazio ? null : hojeISO
+  });
+  showToast('Salvo.');
+  App.rerender();
+}
+
 async function _config_subirLogoSistema(input){
   const file = input.files && input.files[0];
   if(!file) return;

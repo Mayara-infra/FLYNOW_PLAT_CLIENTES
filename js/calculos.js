@@ -961,52 +961,64 @@ const Calc = {
   },
 
   /**
-   * "Valor em caixa" — versão ATUAL do KPI do Dashboard (Fase 4, parte 92).
+   * "Valor em caixa" — versão ATUAL do KPI do Dashboard (Fase 4, parte 96).
    *
    * Histórico: a 1ª versão (`Calc.saldoInicial`, acima) cortava no início
    * do mês/ano filtrado e nunca aplicava o valor manual dentro do próprio
-   * mês em que a data cai. A 2ª versão (a que esta substitui) resolveu
-   * isso, mas passou a SOMAR ao valor manual tudo que fosse lançado (
-   * Entradas e Saídas) a partir da data informada, pra sempre refletir
-   * "quanto tem em caixa agora". A usuária reportou de volta (com print de
-   * Configurações mostrando R$ 2.421,09 cadastrado em 21/10) que isso
-   * continuava errado do ponto de vista dela: *"eu coloquei o valor em
-   * caixa e não atualizou no dashboard, acho que ele fez foi somar com o
-   * que ja tinha. não é para acontecer isso"* — e, confirmando o que ela
-   * realmente espera: *"eu preciso somente que ele atualize caso eu mude
-   * nas configurações"*.
+   * mês em que a data cai. A 2ª versão somava ao valor manual tudo que
+   * fosse lançado a partir da data informada (INCLUSIVE o próprio dia) —
+   * e por isso dobrava lançamentos do mesmo dia em que a usuária
+   * atualizava o valor (ela já tinha contado aquilo no número que
+   * digitou). A usuária reportou: *"eu coloquei o valor em caixa e não
+   * atualizou no dashboard, acho que ele fez foi somar com o que ja
+   * tinha. não é para acontecer isso"* — e, confirmando o que esperava
+   * naquele momento: *"eu preciso somente que ele atualize caso eu mude
+   * nas configurações"*. A 3ª versão (a que esta substitui) foi ao
+   * extremo oposto: parou de somar QUALQUER coisa, virando um valor
+   * 100% congelado. Isso resolveu a duplicidade, mas criou um problema
+   * novo — ela reportou de volta, dias depois: *"eu fiz uma saida agora e
+   * o valor de caixa não atualizou"*. Perguntada como preferia que
+   * funcionasse dali pra frente, escolheu explicitamente a opção
+   * "ponto de partida": o valor cadastrado vira uma base a partir de uma
+   * data, e novas Entradas/Saídas lançadas DEPOIS dessa data atualizam o
+   * número sozinhas — sem precisar voltar em Configurações toda hora.
    *
-   * Ou seja: ela NÃO quer um valor que cresce/diminui automaticamente
-   * conforme lança Entradas/Saídas — ela quer digitar "quanto eu tenho em
-   * caixa agora" em Configurações e ver EXATAMENTE esse número no
-   * Dashboard, parado, até ela mesma voltar lá e atualizar de novo (é ela
-   * quem decide quando reconferir o caixa físico e atualizar o valor —
-   * não o sistema tentando adivinhar somando lançamentos).
+   * Esta versão (4ª) é esse meio-termo:
    *
-   * Por isso, a partir desta versão:
-   *
-   *     com valor manual cadastrado  → valor em caixa = valor manual, sem
-   *                                     nenhuma soma de Entradas/Saídas
-   *                                     por cima (só muda se a usuária
-   *                                     editar o campo de novo em
-   *                                     Configurações)
-   *     sem valor manual cadastrado  → não existe nenhum valor que a
-   *                                     usuária tenha informado como base,
-   *                                     então mantém o comportamento
-   *                                     automático de sempre: soma de
-   *                                     TODAS as entradas menos TODAS as
-   *                                     saídas já lançadas, desde o início
-   *                                     (único caso em que o card ainda
-   *                                     reage a lançamentos).
-   *
-   * `saldoManual.data` deixou de entrar no cálculo — vira só um registro
-   * de "quando ela atualizou esse valor pela última vez", mostrado como
-   * referência em Configurações e no próprio KPI (ver render-dashboard.js
-   * / render-config.js), nunca usado como filtro de lançamentos.
+   *     com valor manual cadastrado  → valor em caixa = valor manual
+   *                                     + Entradas − Saídas lançadas com
+   *                                     data ESTRITAMENTE DEPOIS da data
+   *                                     do valor manual (`saldoManual.data`).
+   *                                     Lançamentos no mesmo dia do valor
+   *                                     manual ou antes dele NÃO entram —
+   *                                     presume-se que já estavam
+   *                                     refletidos no número que a
+   *                                     usuária digitou (é exatamente essa
+   *                                     comparação, "a partir de" incluindo
+   *                                     o próprio dia, que causou o bug
+   *                                     original). Sem `saldoManual.data`
+   *                                     preenchida (valor antigo, sem
+   *                                     data), não dá pra saber o que já
+   *                                     está incluído — mantém congelado,
+   *                                     só o valor manual puro.
+   *     sem valor manual cadastrado  → mantém o automático de sempre: soma
+   *                                     de TODAS as entradas menos TODAS
+   *                                     as saídas já lançadas.
    */
   valorEmCaixaAtual(entradas, saidas, saldoManual){
     const temManual = !!(saldoManual && saldoManual.valor!=null);
-    if(temManual) return Number(saldoManual.valor) || 0;
+    if(temManual){
+      const base = Number(saldoManual.valor) || 0;
+      if(!saldoManual.data) return base;
+      const dataManual = new Date(saldoManual.data + 'T00:00:00');
+      const depoisDaData = (lancamentos) => (lancamentos||[]).filter(l=>{
+        if(!l.data) return false;
+        return new Date(l.data + 'T00:00:00') > dataManual;
+      });
+      const totalEntradas = this.somaLancamentos(depoisDaData(entradas));
+      const totalSaidas = this.somaLancamentos(depoisDaData(saidas));
+      return base + totalEntradas - totalSaidas;
+    }
     const totalEntradas = this.somaLancamentos(entradas);
     const totalSaidas = this.somaLancamentos(saidas);
     return totalEntradas - totalSaidas;

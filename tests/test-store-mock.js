@@ -794,16 +794,18 @@ const testBody = `
   check('Valor em caixa manual no meio do mês anterior é diferente da soma antiga (comprova que o bug de duplicidade foi corrigido)', Math.abs(saldoComManualNoMeioDoMesAnterior - (saldoInicialSetembro + 500)) > 0.001);
 
   // "Valor em caixa" — versão ATUAL do KPI (Calc.valorEmCaixaAtual), Fase 4
-  // parte 92. A versão anterior somava o valor manual com tudo que fosse
-  // lançado (Entradas/Saídas) a partir da data informada — a usuária
-  // reportou de volta (print de Configurações, R$ 2.421,09 em 21/10) que
-  // isso continuava errado do ponto de vista dela: "eu coloquei o valor em
-  // caixa e não atualizou no dashboard, acho que ele fez foi somar com o
-  // que ja tinha. não é para acontecer isso" — e confirmou o que realmente
-  // espera: "eu preciso somente que ele atualize caso eu mude nas
-  // configurações". Agora, com valor manual cadastrado, o resultado é
-  // EXATAMENTE esse valor, sem nenhuma soma de lançamentos por cima — só
-  // muda quando ela atualiza o campo de novo em Configurações.
+  // parte 96. Histórico resumido (ver docstring em js/calculos.js): a
+  // versão da parte 92 somava o valor manual com tudo lançado a partir da
+  // data informada (INCLUSIVE o próprio dia), duplicando lançamentos já
+  // contados no número digitado — a usuária reportou ("eu coloquei o
+  // valor em caixa e não atualizou no dashboard, acho que ele fez foi
+  // somar com o que ja tinha") e pediu que só mudasse quando ela mesma
+  // atualizasse o campo. A versão seguinte foi ao extremo de congelar
+  // 100% o valor — e ela reportou de volta, dias depois, que uma Saída
+  // nova não refletia no card. Perguntada, escolheu explicitamente que o
+  // valor manual vire um "ponto de partida": a partir da data cadastrada
+  // (exclusive, não o próprio dia — é isso que evita a duplicidade
+  // original), novas Entradas/Saídas atualizam o número sozinhas.
   const todasEntradas = Store.get().entradas;
   const todasSaidas = Store.get().saidas;
   const somaTodasEntradas = Calc.somaLancamentos(todasEntradas);
@@ -811,24 +813,49 @@ const testBody = `
   const valorEmCaixaSemManual = Calc.valorEmCaixaAtual(todasEntradas, todasSaidas, null);
   check('valorEmCaixaAtual sem valor manual cadastrado soma TUDO que já foi lançado, sem nenhuma base', Math.abs(valorEmCaixaSemManual - (somaTodasEntradas - somaTodasSaidas)) < 0.001);
 
-  // Caso central do novo pedido: valor manual cadastrado no MEIO do mês de
-  // agosto (mesmo mês de vários lançamentos do fixture) — o resultado tem
-  // que ser EXATAMENTE o valor manual (500), mesmo havendo entradas/saídas
-  // antes E depois dessa data no fixture (não soma nada por cima).
+  // Caso central: valor manual cadastrado no MEIO do mês de agosto (mesmo
+  // mês de vários lançamentos do fixture, incluindo um no PRÓPRIO dia
+  // 12/08) — o resultado soma só os lançamentos com data DEPOIS de 12/08
+  // (estritamente, exclui o próprio dia 12/08 — é o que evita a
+  // duplicidade relatada pela usuária).
+  const entradasDepoisDe12Ago = todasEntradas.filter(e=>e.data > '2026-08-12');
+  const saidasDepoisDe12Ago = todasSaidas.filter(s=>s.data > '2026-08-12');
+  const entradasNoProprioDia12Ago = todasEntradas.filter(e=>e.data === '2026-08-12');
+  check('Fixture de teste tem lançamento(s) no PRÓPRIO dia 12/08 (pré-condição: prova que o dia do valor manual é excluído, não só os anteriores)', entradasNoProprioDia12Ago.length>0);
+  const totalEntradasDepois = Calc.somaLancamentos(entradasDepoisDe12Ago);
+  const totalSaidasDepois = Calc.somaLancamentos(saidasDepoisDe12Ago);
   const valorEmCaixaComManual = Calc.valorEmCaixaAtual(todasEntradas, todasSaidas, { valor: 500, data: '2026-08-12' });
-  check('valorEmCaixaAtual com valor manual cadastrado devolve EXATAMENTE o valor manual (500), sem somar entradas/saídas por cima', valorEmCaixaComManual === 500);
-  check('valorEmCaixaAtual com valor manual é diferente da soma manual + lançamentos (prova que não soma mais com o que já tinha)', Math.abs(valorEmCaixaComManual - (500 + somaTodasEntradas - somaTodasSaidas)) > 0.001);
+  const esperadoComManual = 500 + totalEntradasDepois - totalSaidasDepois;
+  check('valorEmCaixaAtual com valor manual soma só entradas/saídas com data DEPOIS da data do valor manual (ponto de partida)', Math.abs(valorEmCaixaComManual - esperadoComManual) < 0.001);
+  check('valorEmCaixaAtual com valor manual é diferente de somar TUDO por cima (prova que não duplica o que já tinha antes/no mesmo dia)', Math.abs(valorEmCaixaComManual - (500 + somaTodasEntradas - somaTodasSaidas)) > 0.001);
 
-  // Lançar uma nova entrada DEPOIS de cadastrado o valor manual não deve
-  // mudar o resultado — ele só muda se a própria usuária voltar em
-  // Configurações e atualizar o campo (reflexo direto do pedido dela).
-  Store.addEntrada({ data:'2026-09-05', valor: 200, descricao:'Entrada de teste — valorEmCaixaAtual não deve reagir a isso' });
+  // Sem data cadastrada junto do valor manual (valor antigo, sem
+  // referência de corte), não dá pra saber o que já estava incluído —
+  // mantém 100% congelado, só o valor manual puro.
+  const valorEmCaixaManualSemData = Calc.valorEmCaixaAtual(todasEntradas, todasSaidas, { valor: 777, data: null });
+  check('valorEmCaixaAtual com valor manual SEM data cadastrada fica congelado (não dá pra saber o que já estava incluído)', valorEmCaixaManualSemData === 777);
+
+  // Lançar uma nova entrada DEPOIS da data do valor manual AGORA deve
+  // somar ao resultado automaticamente (pedido da usuária, dias depois:
+  // "eu fiz uma saida agora e o valor de caixa não atualizou" — escolheu
+  // a opção "vira ponto de partida" quando perguntada).
+  const valorEmCaixaAntesDaNovaEntrada = Calc.valorEmCaixaAtual(Store.get().entradas, Store.get().saidas, { valor: 500, data: '2026-08-12' });
+  Store.addEntrada({ data:'2026-09-05', valor: 200, descricao:'Entrada de teste — valorEmCaixaAtual DEVE somar isso (data depois do valor manual)' });
   await flush();
   const valorEmCaixaDepoisDaEntrada = Calc.valorEmCaixaAtual(Store.get().entradas, Store.get().saidas, { valor: 500, data: '2026-08-12' });
-  check('valorEmCaixaAtual com valor manual cadastrado NÃO muda com uma nova entrada lançada depois (só muda se a usuária atualizar o valor manual)', valorEmCaixaDepoisDaEntrada === 500);
+  check('valorEmCaixaAtual com valor manual (ponto de partida) SOMA uma nova entrada lançada depois da data', Math.abs(valorEmCaixaDepoisDaEntrada - (valorEmCaixaAntesDaNovaEntrada + 200)) < 0.001);
 
-  // Se a usuária atualiza o valor manual (novo valor, com ou sem nova
-  // data), o resultado reflete IMEDIATAMENTE o novo número digitado.
+  // Uma nova Saída lançada depois da data do valor manual SUBTRAI do
+  // resultado automaticamente (o caso exato que a usuária reportou).
+  const valorEmCaixaAntesDaNovaSaida = valorEmCaixaDepoisDaEntrada;
+  Store.addSaida({ data:'2026-09-06', valor: 90, descricao:'Saída de teste — valorEmCaixaAtual DEVE subtrair isso' });
+  await flush();
+  const valorEmCaixaDepoisDaSaida = Calc.valorEmCaixaAtual(Store.get().entradas, Store.get().saidas, { valor: 500, data: '2026-08-12' });
+  check('valorEmCaixaAtual com valor manual (ponto de partida) SUBTRAI uma nova saída lançada depois da data', Math.abs(valorEmCaixaDepoisDaSaida - (valorEmCaixaAntesDaNovaSaida - 90)) < 0.001);
+
+  // Se a usuária atualiza o valor manual (novo valor + nova data), o
+  // resultado reflete IMEDIATAMENTE o novo número digitado, sem somar
+  // nada por cima ainda (nenhum lançamento depois dessa nova data).
   const valorEmCaixaAtualizado = Calc.valorEmCaixaAtual(Store.get().entradas, Store.get().saidas, { valor: 2421.09, data: '2026-10-21' });
   check('valorEmCaixaAtual reflete imediatamente um novo valor manual cadastrado', valorEmCaixaAtualizado === 2421.09);
 
