@@ -983,24 +983,34 @@ const Calc = {
    * data, e novas Entradas/Saídas lançadas DEPOIS dessa data atualizam o
    * número sozinhas — sem precisar voltar em Configurações toda hora.
    *
-   * Esta versão (4ª) é esse meio-termo:
+   * Esta versão (5ª) refina o meio-termo acima pra resolver um caso muito
+   * comum que ele ainda deixava passar: a usuária cadastra o valor HOJE e já
+   * continua lançando normalmente, no mesmo dia. Ela reportou de volta,
+   * vendo isso acontecer: *"dei uma saida e nao atualizou o caixa"* —
+   * confirmado que tanto o ponto de partida quanto a saída foram no mesmo
+   * dia. Pelo critério só-de-data acima, QUALQUER lançamento do mesmo dia
+   * ficava de fora até o dia seguinte, mesmo quando era óbvio que ela tinha
+   * acabado de digitar o valor e só DEPOIS lançado algo novo.
    *
    *     com valor manual cadastrado  → valor em caixa = valor manual
-   *                                     + Entradas − Saídas lançadas com
-   *                                     data ESTRITAMENTE DEPOIS da data
-   *                                     do valor manual (`saldoManual.data`).
-   *                                     Lançamentos no mesmo dia do valor
-   *                                     manual ou antes dele NÃO entram —
-   *                                     presume-se que já estavam
-   *                                     refletidos no número que a
-   *                                     usuária digitou (é exatamente essa
-   *                                     comparação, "a partir de" incluindo
-   *                                     o próprio dia, que causou o bug
-   *                                     original). Sem `saldoManual.data`
-   *                                     preenchida (valor antigo, sem
-   *                                     data), não dá pra saber o que já
-   *                                     está incluído — mantém congelado,
-   *                                     só o valor manual puro.
+   *                                     + Entradas − Saídas, com a regra:
+   *
+   *       • data do lançamento DEPOIS do dia do valor manual → sempre entra.
+   *       • data do lançamento ANTES do dia do valor manual  → nunca entra.
+   *       • data do lançamento NO MESMO DIA do valor manual  → caso
+   *         ambíguo (pode já estar refletido no número digitado, ou pode
+   *         ser algo novo lançado depois) — desempatado pelo HORÁRIO exato:
+   *         entra só se foi CRIADO depois do momento em que o valor manual
+   *         foi salvo (`saldoManual.atualizadoEm` vs. `l.criadoEm`). Sem os
+   *         dois horários pra comparar (valor antigo sem
+   *         `atualizadoEm`, ou lançamento sem `criadoEm`), cai no
+   *         comportamento conservador de sempre: fica de fora.
+   *
+   *                                     Sem `saldoManual.data` preenchida
+   *                                     (valor antigo, sem data nenhuma),
+   *                                     não dá pra saber o que já está
+   *                                     incluído — mantém congelado, só o
+   *                                     valor manual puro.
    *     sem valor manual cadastrado  → mantém o automático de sempre: soma
    *                                     de TODAS as entradas menos TODAS
    *                                     as saídas já lançadas.
@@ -1011,12 +1021,19 @@ const Calc = {
       const base = Number(saldoManual.valor) || 0;
       if(!saldoManual.data) return base;
       const dataManual = new Date(saldoManual.data + 'T00:00:00');
-      const depoisDaData = (lancamentos) => (lancamentos||[]).filter(l=>{
+      const momentoSalvo = saldoManual.atualizadoEm ? new Date(saldoManual.atualizadoEm) : null;
+      const contaLancamento = (l) => {
         if(!l.data) return false;
-        return new Date(l.data + 'T00:00:00') > dataManual;
-      });
-      const totalEntradas = this.somaLancamentos(depoisDaData(entradas));
-      const totalSaidas = this.somaLancamentos(depoisDaData(saidas));
+        const dataLanc = new Date(l.data + 'T00:00:00');
+        if(dataLanc > dataManual) return true;
+        if(dataLanc < dataManual) return false;
+        // Mesmo dia do ponto de partida — só entra se foi criado DEPOIS do
+        // horário em que o valor manual foi salvo (ver comentário acima).
+        if(!momentoSalvo || !l.criadoEm) return false;
+        return new Date(l.criadoEm) > momentoSalvo;
+      };
+      const totalEntradas = this.somaLancamentos((entradas||[]).filter(contaLancamento));
+      const totalSaidas = this.somaLancamentos((saidas||[]).filter(contaLancamento));
       return base + totalEntradas - totalSaidas;
     }
     const totalEntradas = this.somaLancamentos(entradas);

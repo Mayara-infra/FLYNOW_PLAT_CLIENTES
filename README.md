@@ -2689,3 +2689,37 @@ Pedido da Mayara, com 2 prints — um do card "Parcelas previstas de contratos" 
 ### 97. O que rodar
 
 1. Nenhuma mudança de banco — suba os arquivos alterados: `index.html` (versão `?v=97`), `js/render-entradas.js` e `js/render-planejado.js`.
+
+## 98. "Valor em caixa" — desempate por horário pra lançamentos do mesmo dia do ponto de partida
+
+Pedido da Mayara, com print do Dashboard (card "Valor em caixa", R$ 1.721,05, "ponto de partida em 01/11/2026 · atualiza sozinho com novas entradas/saídas"):
+
+*"dei uma saida e nao atualizou o caixa"*
+
+**É a 4ª volta nesse mesmo KPI** — e desta vez não era nem a duplicidade da #92, nem o congelamento da versão intermediária, nem o caso "dia seguinte" que a #96 já cobria. Perguntei pra confirmar antes de mexer de novo (depois das duas voltas anteriores, não ia arriscar mudar errado uma 3ª vez): ela confirmou que **o ponto de partida foi cadastrado hoje e a saída também foi lançada hoje** — exatamente o caso que a regra da #96 ("lançamentos no mesmo dia do ponto de partida não entram") deixava de fora de propósito, só que esse "mesmo dia" é o cenário mais comum de todos: cadastrar o valor e já continuar usando o sistema no mesmo dia.
+
+**O problema de fundo.** Lançamentos no mesmo dia do ponto de partida são genuinamente ambíguos — podem já estar contados no valor que você digitou (ex: você lançou uma saída de manhã, conferiu o caixa à tarde e digitou o valor já com ela descontada) ou podem ser novos, lançados depois que você já tinha digitado o valor (o seu caso: você cadastrou o valor e, na sequência, lançou a saída). A versão da #96 tratava os dois casos da mesma forma — excluía sempre — porque só tinha a DATA de cada lançamento pra comparar, e data sozinha não resolve isso.
+
+**A correção.** Agora o sistema também guarda o HORÁRIO exato em que você salva o "Valor em caixa" (não só o dia). Pra lançamentos do mesmo dia do ponto de partida, o desempate passou a ser por horário: um lançamento criado DEPOIS do momento em que você salvou o valor entra na conta automaticamente; um que já existia ANTES de você salvar continua de fora (protegendo contra a duplicidade original da #92). Lançamentos de outros dias continuam exatamente como já funcionavam — nenhuma mudança aí.
+
+**Isso tem um efeito colateral bom, mas que você precisa saber:** se você editar só a "Data do valor em caixa" manualmente (sem reeditar o valor), o sistema não sabe mais qual seria o horário certo de referência — nesse caso ele volta a excluir tudo do mesmo dia, do jeito mais seguro (comportamento da #96). O desempate por horário só vale quando você digita o valor em caixa pelo campo de valor mesmo.
+
+**Por baixo do capô.**
+- **`sql/048_saldo_inicial_atualizado_em.sql`** (nova migração): coluna `saldo_inicial_atualizado_em` (timestamptz) em `public.companies`.
+- **`js/store.js`:** novo campo `meta.saldoInicialAtualizadoEm`, lido/gravado junto com `saldoInicialCaixa`/`saldoInicialData` (select, carregamento do estado, e `updateMeta`).
+- **`js/calculos.js`:** `Calc.valorEmCaixaAtual` — pra lançamentos do mesmo dia do ponto de partida, compara `saldoManual.atualizadoEm` com `l.criadoEm` do lançamento; sem os dois horários pra comparar (valor antigo sem o campo novo, ou lançamento sem `criadoEm`), cai no comportamento conservador de sempre.
+- **`js/render-config.js`:** `_cfgAtualizarSaldoInicialCaixa` agora também carimba `saldoInicialAtualizadoEm` com o horário exato de agora; editar a "Data do valor em caixa" manualmente limpa esse horário (volta ao modo conservador — ver acima). Tooltips dos dois campos atualizados.
+- **`js/render-dashboard.js`:** o `saldoManual` montado pra chamar `Calc.valorEmCaixaAtual` precisava passar o novo `atualizadoEm` adiante — sem isso a correção no cálculo não chegava no Dashboard (pego pelo teste automatizado antes de entregar, ver abaixo).
+
+### 98. Testes realizados
+
+- **`tests/test-store-mock.js`** (ampliado, 7 verificações novas): cobre a lógica pura do desempate — lançamento do mesmo dia criado DEPOIS do horário salvo entra; criado ANTES não entra; sem `criadoEm` ou sem `atualizadoEm` cai no padrão conservador (não entra); dia seguinte continua entrando sempre, sem precisar de horário. Também cobre que `Store.updateMeta` persiste `saldoInicialAtualizadoEm` na tabela `companies` (mock).
+- **`tests/test-valor-em-caixa-ponto-partida-render.js`** (ampliado, 9 verificações novas): reproduz o fluxo real na tela — digitar o valor carimba o horário junto com a data; limpar o valor limpa os dois; e, ponta a ponta no Dashboard, uma Saída lançada no MESMO DIA do ponto de partida, mas DEPOIS de salvar o valor, já reflete sozinha (2.000 → 1.880,00) — o caso exato relatado. Também confirma que uma saída que já existia ANTES de salvar o valor continua de fora, e que editar a data manualmente limpa o horário carimbado. **Foi esse teste que pegou o bug de fiação** em `js/render-dashboard.js` (o `saldoManual` montado ali não estava repassando o `atualizadoEm` pro cálculo) antes da entrega — sem ele, a correção funcionaria no cálculo mas não apareceria de verdade no Dashboard.
+- **Verificação visual:** reproduzi o cenário exato do print dela (valor R$ 1.721,05 cadastrado hoje + saída de R$ 250,00 lançada no mesmo dia, depois de salvar) e conferi por screenshot que o Dashboard já mostra R$ 1.471,05 sozinho.
+- **Regressão completa** (93 arquivos de teste) rodada depois da mudança — ver resultado abaixo.
+
+### 98. O que rodar
+
+1. **Rodar a migração nova no Supabase** (SQL Editor): `sql/048_saldo_inicial_atualizado_em.sql` — só adiciona uma coluna, não afeta dados existentes.
+2. Subir os arquivos alterados: `index.html` (versão `?v=98`), `js/calculos.js`, `js/store.js`, `js/render-config.js`, `js/render-dashboard.js`.
+3. **Importante pra você, Mayara:** o desempate por horário só funciona pra lançamentos feitos a partir de AGORA (depois dessa atualização) — lançamentos e valores cadastrados antes não têm o horário salvo, então continuam no comportamento conservador de sempre (exclui o mesmo dia). Não precisa fazer nada diferente: é só continuar usando normalmente que a partir de agora funciona.

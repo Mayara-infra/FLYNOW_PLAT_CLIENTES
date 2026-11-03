@@ -140,7 +140,10 @@ function renderDashboard(root){
   // início (ver Calc.valorEmCaixaAtual). Calculado UMA vez aqui, fora do
   // filtro de mês/ano do Dashboard — esse card não muda com o filtro,
   // diferente de Faturamento/Gastos.
-  const saldoManual = state.meta.saldoInicialCaixa!=null ? { valor: state.meta.saldoInicialCaixa, data: state.meta.saldoInicialData } : null;
+  // Fase 4, parte 98 — `atualizadoEm` precisa vir junto aqui: é o horário
+  // exato que Calc.valorEmCaixaAtual usa pra desempatar lançamentos do
+  // MESMO DIA do ponto de partida (ver docstring da função).
+  const saldoManual = state.meta.saldoInicialCaixa!=null ? { valor: state.meta.saldoInicialCaixa, data: state.meta.saldoInicialData, atualizadoEm: state.meta.saldoInicialAtualizadoEm } : null;
   const valorEmCaixaAtual = Calc.valorEmCaixaAtual(state.entradas, state.saidas, saldoManual);
   const recebidosFiadoMes = Calc.recebidosFiadoNoMes(state.entradas, mes, ano);
   const metaMes = Store.getMeta(mes, ano);

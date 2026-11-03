@@ -46,12 +46,12 @@ function renderConfig(root){
         <div class="field">
           <label>Valor em caixa <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
           <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="cfg_saldoInicialCaixa" value="${state.meta.saldoInicialCaixa??''}" placeholder="0,00" onchange="_cfgAtualizarSaldoInicialCaixa(this.value)"></div>
-          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Quanto você tem em caixa na data ao lado — vira o "ponto de partida" do card "Valor em caixa" do Dashboard. A partir dessa data, Entradas e Saídas que você lançar vão atualizando o número sozinhas; lançamentos no mesmo dia ou antes da data não entram (porque já estavam contados no valor que você digitou aqui).</span></span>
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">Quanto você tem em caixa na data ao lado — vira o "ponto de partida" do card "Valor em caixa" do Dashboard. Entradas e Saídas lançadas DEPOIS desse dia sempre atualizam o número sozinhas. As de ANTES desse dia não entram (já estavam contadas no valor digitado aqui). No PRÓPRIO dia: as que você lançar depois de salvar aqui entram normalmente; as que já existiam antes de você salvar não entram.</span></span>
         </div>
         <div class="field">
           <label>Data do valor em caixa</label>
-          <input type="date" id="cfg_saldoInicialData" value="${state.meta.saldoInicialData||''}" onchange="Store.updateMeta({saldoInicialData: this.value||null});showToast('Salvo.');App.rerender();">
-          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">A partir de quando esse valor vale. O "Valor em caixa" do Dashboard soma a essa base só as Entradas/Saídas lançadas DEPOIS dessa data — então, se você atualizar o valor hoje, deixe a data de hoje (ou a data em que você de fato conferiu o caixa).</span></span>
+          <input type="date" id="cfg_saldoInicialData" value="${state.meta.saldoInicialData||''}" onchange="Store.updateMeta({saldoInicialData: this.value||null, saldoInicialAtualizadoEm:null});showToast('Salvo.');App.rerender();">
+          <span class="campo-ajuda" tabindex="0"><span class="campo-ajuda-icone" aria-hidden="true">?</span><span class="campo-ajuda-texto" role="tooltip">A partir de quando esse valor vale. O "Valor em caixa" do Dashboard soma a essa base as Entradas/Saídas lançadas DEPOIS dessa data — então, se você atualizar o valor hoje, deixe a data de hoje (ou a data em que você de fato conferiu o caixa). Editar a data aqui manualmente (sem reeditar o valor) volta a excluir tudo do mesmo dia, pra ficar seguro.</span></span>
         </div>
 
         <!-- Fase 4, parte 87 — pedido da Mayara (redesign do PDF de orçamento):
@@ -154,14 +154,22 @@ function renderConfig(root){
    que ela já tinha somado na cabeça ao digitar o novo valor). Por isso,
    sempre que ela digita um novo "Valor em caixa", a data é carimbada
    automaticamente com hoje — ela ainda pode editar a data manualmente
-   depois, se quiser um ponto de partida diferente de hoje. */
+   depois, se quiser um ponto de partida diferente de hoje.
+
+   Fase 4, parte 98 — ela reportou de volta: "dei uma saida e nao atualizou
+   o caixa" — tanto o ponto de partida quanto a saída foram no MESMO dia.
+   Pra resolver isso sem reabrir o bug original, também carimbamos o
+   HORÁRIO exato (`saldoInicialAtualizadoEm`), não só a data — ver
+   Calc.valorEmCaixaAtual: lançamentos do mesmo dia só entram se foram
+   criados DEPOIS desse horário salvo aqui. */
 function _cfgAtualizarSaldoInicialCaixa(valorDigitado){
   const vazio = valorDigitado === '';
-  const hoje = new Date();
-  const hojeISO = `${hoje.getFullYear()}-${String(hoje.getMonth()+1).padStart(2,'0')}-${String(hoje.getDate()).padStart(2,'0')}`;
+  const agora = new Date();
+  const hojeISO = `${agora.getFullYear()}-${String(agora.getMonth()+1).padStart(2,'0')}-${String(agora.getDate()).padStart(2,'0')}`;
   Store.updateMeta({
     saldoInicialCaixa: vazio ? null : parseFloat(valorDigitado),
-    saldoInicialData: vazio ? null : hojeISO
+    saldoInicialData: vazio ? null : hojeISO,
+    saldoInicialAtualizadoEm: vazio ? null : agora.toISOString()
   });
   showToast('Salvo.');
   App.rerender();

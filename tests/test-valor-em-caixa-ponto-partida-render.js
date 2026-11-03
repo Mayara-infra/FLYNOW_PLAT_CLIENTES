@@ -92,19 +92,23 @@ const path = require('path');
     const h = new Date();
     return `${h.getFullYear()}-${String(h.getMonth()+1).padStart(2,'0')}-${String(h.getDate()).padStart(2,'0')}`;
   });
-  const metaDepoisDigitar = await page.evaluate(() => ({ valor: Store.get().meta.saldoInicialCaixa, data: Store.get().meta.saldoInicialData }));
+  const metaDepoisDigitar = await page.evaluate(() => ({ valor: Store.get().meta.saldoInicialCaixa, data: Store.get().meta.saldoInicialData, atualizadoEm: Store.get().meta.saldoInicialAtualizadoEm }));
   check('Digitar um novo "Valor em caixa" grava o valor certo', Math.abs(metaDepoisDigitar.valor - 3218.77) < 0.001);
   check('Digitar um novo "Valor em caixa" carimba a DATA DE HOJE sozinho (evita reintroduzir o bug de duplicidade por data velha esquecida)', metaDepoisDigitar.data === hojeISO);
   const inputDataNaTela = await page.evaluate(() => document.getElementById('cfg_saldoInicialData').value);
   check('O campo "Data do valor em caixa" na tela também mostra a data de hoje, já re-renderizado', inputDataNaTela === hojeISO);
+  // Fase 4, parte 98 — além da data, carimba também o HORÁRIO exato (usado
+  // pra desempatar lançamentos do mesmo dia — ver seção (4) abaixo).
+  check('Digitar um novo "Valor em caixa" também carimba o HORÁRIO exato (saldoInicialAtualizadoEm), não só a data', !!metaDepoisDigitar.atualizadoEm && !isNaN(new Date(metaDepoisDigitar.atualizadoEm).getTime()));
 
   /* ---------------- (2) Limpar o valor também limpa a data ---------------- */
   await page.fill('#cfg_saldoInicialCaixa', '');
   await page.dispatchEvent('#cfg_saldoInicialCaixa', 'change');
   await page.waitForTimeout(150);
-  const metaDepoisLimpar = await page.evaluate(() => ({ valor: Store.get().meta.saldoInicialCaixa, data: Store.get().meta.saldoInicialData }));
+  const metaDepoisLimpar = await page.evaluate(() => ({ valor: Store.get().meta.saldoInicialCaixa, data: Store.get().meta.saldoInicialData, atualizadoEm: Store.get().meta.saldoInicialAtualizadoEm }));
   check('Limpar o "Valor em caixa" zera o valor', metaDepoisLimpar.valor === null);
   check('Limpar o "Valor em caixa" também zera a data (não deixa uma data órfã)', metaDepoisLimpar.data === null);
+  check('Limpar o "Valor em caixa" também zera o horário carimbado', metaDepoisLimpar.atualizadoEm === null);
 
   /* ---------------- (3) Fluxo completo: valor manual numa data passada + Saída lançada depois → Dashboard reflete sozinho ---------------- */
   await page.evaluate(() => {
@@ -150,6 +154,72 @@ const path = require('path');
     return tile ? tile.querySelector('.val').textContent.trim() : null;
   });
   check('Uma Entrada no MESMO DIA da data do valor manual não altera o KPI (continua 850,00 — evita duplicar o que já tinha sido contado)', /850,00/.test(kpiDepoisEntradaMesmoDia||''));
+
+  /* ---------------- (4) Fase 4, parte 98 — o cenário exato que ela reportou de volta:
+     "dei uma saida e nao atualizou o caixa", com o ponto de partida E a
+     saída no MESMO dia. Simula a ordem real: ela salva o "Valor em caixa"
+     em Configurações (carimbando o horário) e só DEPOIS lança a Saída
+     (que nasce com criadoEm = agora, naturalmente depois do horário salvo). ---------------- */
+  await page.evaluate(() => { location.hash = '#/config'; });
+  await page.waitForTimeout(150);
+  await page.fill('#cfg_saldoInicialCaixa', '2000');
+  await page.dispatchEvent('#cfg_saldoInicialCaixa', 'change');
+  await page.waitForTimeout(150);
+  await page.evaluate(() => { location.hash = '#/dashboard'; });
+  await page.waitForTimeout(150);
+  const kpiLogoAposSalvar = await page.evaluate(() => {
+    const tiles = Array.from(document.querySelectorAll('.kpi-tile'));
+    const tile = tiles.find(t => /valor em caixa/i.test(t.textContent));
+    return tile ? tile.querySelector('.val').textContent.trim() : null;
+  });
+  check('Logo depois de salvar o "Valor em caixa" (2.000,00), o KPI já mostra esse valor', /2\.000,00/.test(kpiLogoAposSalvar||''));
+
+  // Lança a Saída DEPOIS de salvar o valor, NO MESMO DIA (cenário real
+  // relatado: "o ponto de partida foi hoje e o lançamento hoje").
+  await page.evaluate(() => {
+    Store.addSaida({ data: new Date().toISOString().substring(0,10), valor: 120, descricao:'Saída de teste — MESMO DIA, lançada DEPOIS de salvar o valor em caixa' });
+    App.rerender();
+  });
+  await page.waitForTimeout(200);
+  const kpiDepoisSaidaMesmoDia = await page.evaluate(() => {
+    const tiles = Array.from(document.querySelectorAll('.kpi-tile'));
+    const tile = tiles.find(t => /valor em caixa/i.test(t.textContent));
+    return tile ? tile.querySelector('.val').textContent.trim() : null;
+  });
+  check('Uma Saída lançada no MESMO DIA do ponto de partida, mas DEPOIS de salvar o valor, já reflete sozinha no KPI (2.000 - 120 = 1.880,00) — é exatamente o caso que a Mayara reportou', /1\.880,00/.test(kpiDepoisSaidaMesmoDia||''));
+
+  // Agora o caso oposto: um lançamento que já EXISTIA antes de ela salvar o
+  // valor (mesmo dia) — continua de fora, senão reabre o bug da #92.
+  await page.evaluate(() => {
+    Store._state.saidas.push({ id:'saida-anterior-ao-valor', data: new Date().toISOString().substring(0,10), valor: 300, categoriaId:null, descricao:'Saída já existente ANTES de salvar o valor em caixa', criadoEm: new Date(Date.now() - 60*60*1000).toISOString() });
+  });
+  await page.evaluate(() => { location.hash = '#/config'; });
+  await page.waitForTimeout(150);
+  await page.fill('#cfg_saldoInicialCaixa', '');
+  await page.dispatchEvent('#cfg_saldoInicialCaixa', 'change');
+  await page.waitForTimeout(100);
+  await page.fill('#cfg_saldoInicialCaixa', '5000');
+  await page.dispatchEvent('#cfg_saldoInicialCaixa', 'change');
+  await page.waitForTimeout(150);
+  await page.evaluate(() => { location.hash = '#/dashboard'; });
+  await page.waitForTimeout(150);
+  const kpiComSaidaAnterior = await page.evaluate(() => {
+    const tiles = Array.from(document.querySelectorAll('.kpi-tile'));
+    const tile = tiles.find(t => /valor em caixa/i.test(t.textContent));
+    return tile ? tile.querySelector('.val').textContent.trim() : null;
+  });
+  check('Uma Saída que já existia ANTES de ela salvar o valor (mesmo dia, criadoEm no passado) continua de fora — não subtrai de novo (mostra só o valor digitado, 5.000,00)', /5\.000,00/.test(kpiComSaidaAnterior||''));
+
+  /* ---------------- (5) Editar a "Data do valor em caixa" manualmente volta ao modo conservador ---------------- */
+  await page.evaluate(() => { location.hash = '#/config'; });
+  await page.waitForTimeout(150);
+  const temHorarioAntes = await page.evaluate(() => !!Store.get().meta.saldoInicialAtualizadoEm);
+  check('Antes de editar a data manualmente, o horário carimbado ainda está presente', temHorarioAntes);
+  await page.fill('#cfg_saldoInicialData', '2026-10-01');
+  await page.dispatchEvent('#cfg_saldoInicialData', 'change');
+  await page.waitForTimeout(150);
+  const horarioDepoisEditarData = await page.evaluate(() => Store.get().meta.saldoInicialAtualizadoEm);
+  check('Editar a "Data do valor em caixa" manualmente LIMPA o horário carimbado (volta a excluir tudo do mesmo dia, pra ficar seguro)', horarioDepoisEditarData === null);
 
   check('Nenhum erro de JS disparado durante todo o teste', pageErrors.length === 0);
 

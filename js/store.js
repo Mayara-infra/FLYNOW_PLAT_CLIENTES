@@ -26,7 +26,7 @@
 
 function estadoPadrao(){
   return {
-    meta: { empresa: '', faturamentoMedioMensal: null, segmentoNegocio: null, saldoInicialCaixa: null, saldoInicialData: null, atualizadoEm: null,
+    meta: { empresa: '', faturamentoMedioMensal: null, segmentoNegocio: null, saldoInicialCaixa: null, saldoInicialData: null, saldoInicialAtualizadoEm: null, atualizadoEm: null,
       // Catálogo Online — ver sql/025.
       catalogoAtivo: false, catalogoSlug: null, whatsappCatalogo: '',
       // Catálogo Online — logo e cores personalizadas da vitrine (Fase 4, parte 37, ver sql/029).
@@ -179,7 +179,7 @@ const Store = {
     const estado = estadoPadrao();
 
     const [empresaRes, insumosRes, histRes, itensPreparoRes, fichasRes, itensRes, custosRes, taxasRes, notifRes, categoriasRes, categoriasProdutoRes, entradasRes, saidasRes, planejadoRes, clientesRes, vendasRes, vendasItensRes, servicosRes, servicosItensRes, metasRes, reservasRes, contratosRes, contratosParcelasRes, caixinhasRes, caixinhasLancamentosRes, usuariosEmpresaRes, lojasRes, movimentosEstoqueRes, combosRes, combosItensRes, cartoesRes, comprasCartaoRes, fichasVariacoesRes, fichasFotosRes, fretesRes, fichasCoresRes, orcamentosRes, orcamentosItensRes] = await Promise.all([
-      sb.from('companies').select('nome, faturamento_medio_mensal, segmento_negocio, saldo_inicial_caixa, saldo_inicial_data, catalogo_ativo, catalogo_slug, whatsapp_catalogo, catalogo_logo_url, catalogo_logo_storage_path, catalogo_cor_primaria, catalogo_cor_secundaria, catalogo_slogan, catalogo_logo_pos_x, catalogo_logo_pos_y, catalogo_logo_escala, catalogo_permite_retirada, abas_ocultas, logo_sistema_url, logo_sistema_storage_path, cnpj, endereco_cep, endereco_rua, endereco_numero, endereco_complemento, endereco_bairro, endereco_cidade, endereco_estado').eq('id', companyId).single(),
+      sb.from('companies').select('nome, faturamento_medio_mensal, segmento_negocio, saldo_inicial_caixa, saldo_inicial_data, saldo_inicial_atualizado_em, catalogo_ativo, catalogo_slug, whatsapp_catalogo, catalogo_logo_url, catalogo_logo_storage_path, catalogo_cor_primaria, catalogo_cor_secundaria, catalogo_slogan, catalogo_logo_pos_x, catalogo_logo_pos_y, catalogo_logo_escala, catalogo_permite_retirada, abas_ocultas, logo_sistema_url, logo_sistema_storage_path, cnpj, endereco_cep, endereco_rua, endereco_numero, endereco_complemento, endereco_bairro, endereco_cidade, endereco_estado').eq('id', companyId).single(),
       sb.from('insumos').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
       sb.from('insumos_historico_precos').select('*').eq('company_id', companyId).order('data', {ascending:true}),
       sb.from('insumos_itens_preparo').select('*').eq('company_id', companyId),
@@ -229,6 +229,7 @@ const Store = {
       estado.meta.segmentoNegocio = empresaRes.data.segmento_negocio || null;
       estado.meta.saldoInicialCaixa = empresaRes.data.saldo_inicial_caixa==null ? null : Number(empresaRes.data.saldo_inicial_caixa);
       estado.meta.saldoInicialData = empresaRes.data.saldo_inicial_data || null;
+      estado.meta.saldoInicialAtualizadoEm = empresaRes.data.saldo_inicial_atualizado_em || null;
       // Catálogo Online — ver sql/025.
       estado.meta.catalogoAtivo = !!empresaRes.data.catalogo_ativo;
       estado.meta.catalogoSlug = empresaRes.data.catalogo_slug || null;
@@ -700,6 +701,7 @@ const Store = {
     if('segmentoNegocio' in dados) patch.segmento_negocio = dados.segmentoNegocio;
     if('saldoInicialCaixa' in dados) patch.saldo_inicial_caixa = dados.saldoInicialCaixa;
     if('saldoInicialData' in dados) patch.saldo_inicial_data = dados.saldoInicialData;
+    if('saldoInicialAtualizadoEm' in dados) patch.saldo_inicial_atualizado_em = dados.saldoInicialAtualizadoEm;
     // Catálogo Online — ver sql/025.
     if('catalogoAtivo' in dados) patch.catalogo_ativo = dados.catalogoAtivo;
     if('catalogoSlug' in dados) patch.catalogo_slug = dados.catalogoSlug;

@@ -859,6 +859,32 @@ const testBody = `
   const valorEmCaixaAtualizado = Calc.valorEmCaixaAtual(Store.get().entradas, Store.get().saidas, { valor: 2421.09, data: '2026-10-21' });
   check('valorEmCaixaAtual reflete imediatamente um novo valor manual cadastrado', valorEmCaixaAtualizado === 2421.09);
 
+  // Fase 4, parte 98 — pedido da Mayara, vendo acontecer exatamente o caso
+  // que a versão da parte 96 ainda deixava passar: "dei uma saida e nao
+  // atualizou o caixa", com o ponto de partida E a saída no MESMO dia.
+  // Desempate por HORÁRIO (saldoManual.atualizadoEm vs. l.criadoEm):
+  // lançado DEPOIS do momento em que o valor foi salvo → conta; lançado
+  // ANTES (já existia quando ela salvou) → não conta; sem os dois
+  // horários pra comparar → cai no comportamento conservador de sempre
+  // (não conta), idêntico ao já validado acima.
+  {
+    const saldoManualComHorario = { valor: 1000, data: '2026-09-20', atualizadoEm: '2026-09-20T15:00:00.000Z' };
+    const saidaDepoisDoHorario = [{ data:'2026-09-20', valor: 150, criadoEm: '2026-09-20T15:05:00.000Z' }]; // 5min DEPOIS de salvar
+    const saidaAntesDoHorario  = [{ data:'2026-09-20', valor: 150, criadoEm: '2026-09-20T09:00:00.000Z' }]; // de manhã, ANTES de salvar
+    const saidaSemCriadoEm     = [{ data:'2026-09-20', valor: 150 }]; // lançamento antigo/importado, sem criadoEm
+
+    check('Mesmo dia do ponto de partida: lançamento CRIADO DEPOIS do horário salvo ENTRA na conta',
+      Math.abs(Calc.valorEmCaixaAtual([], saidaDepoisDoHorario, saldoManualComHorario) - (1000-150)) < 0.001);
+    check('Mesmo dia do ponto de partida: lançamento CRIADO ANTES do horário salvo NÃO entra (já estava contado no valor digitado)',
+      Calc.valorEmCaixaAtual([], saidaAntesDoHorario, saldoManualComHorario) === 1000);
+    check('Mesmo dia do ponto de partida, lançamento sem criadoEm (antigo/importado): cai no padrão conservador, NÃO entra',
+      Calc.valorEmCaixaAtual([], saidaSemCriadoEm, saldoManualComHorario) === 1000);
+    check('Mesmo dia do ponto de partida, valor manual SEM atualizadoEm (cadastro antigo): cai no padrão conservador, NÃO entra mesmo com criadoEm',
+      Calc.valorEmCaixaAtual([], saidaDepoisDoHorario, { valor: 1000, data: '2026-09-20' }) === 1000);
+    check('Dia seguinte ao ponto de partida continua entrando sempre, sem precisar de horário (comportamento de sempre, sem mudança)',
+      Math.abs(Calc.valorEmCaixaAtual([], [{ data:'2026-09-21', valor: 150 }], saldoManualComHorario) - (1000-150)) < 0.001);
+  }
+
   // Store.updateMeta persiste saldoInicialCaixa/saldoInicialData (renomeação de "Saldo inicial" para "Valor em caixa").
   Store.updateMeta({ saldoInicialCaixa: 2500, saldoInicialData: '2026-01-15' });
   check('Store.updateMeta grava saldoInicialCaixa no cache local', Store.get().meta.saldoInicialCaixa === 2500);
@@ -866,6 +892,14 @@ const testBody = `
   await flush();
   check('Store.updateMeta persiste saldo_inicial_caixa na tabela companies (mock)', __db.companies['company-teste'].saldo_inicial_caixa === 2500);
   check('Store.updateMeta persiste saldo_inicial_data na tabela companies (mock)', __db.companies['company-teste'].saldo_inicial_data === '2026-01-15');
+
+  // Fase 4, parte 98 — Store.updateMeta também persiste o horário exato
+  // (saldoInicialAtualizadoEm / saldo_inicial_atualizado_em), usado pelo
+  // desempate do mesmo dia (ver blocos acima).
+  Store.updateMeta({ saldoInicialAtualizadoEm: '2026-01-15T18:30:00.000Z' });
+  check('Store.updateMeta grava saldoInicialAtualizadoEm no cache local', Store.get().meta.saldoInicialAtualizadoEm === '2026-01-15T18:30:00.000Z');
+  await flush();
+  check('Store.updateMeta persiste saldo_inicial_atualizado_em na tabela companies (mock)', __db.companies['company-teste'].saldo_inicial_atualizado_em === '2026-01-15T18:30:00.000Z');
 
   // Ajuste "Montar combos" — CRUD completo persistido no banco falso.
   // Produto próprio (nunca vendido) para não misturar com a proteção de
