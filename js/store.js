@@ -2761,6 +2761,10 @@ const Store = {
    * Itens de produto com estoque controlado (estoqueQtd preenchido) têm o
    * estoque descontado na hora — a mercadoria sai do estoque no momento da
    * venda, independente de já ter sido paga ou não.
+   * dados.dataPrevistaPagamento (opcional): quando a venda é 'fiado', pedido
+   * da Mayara pra saber quando espera receber — usado pela tela de Entradas
+   * pra avisar quando uma venda fiado estiver perto do vencimento ou já
+   * atrasada (ver _ent_badgeVencimentoFiado, js/render-entradas.js).
    */
   addVenda(dados){
     const id = uuidv4();
@@ -2797,7 +2801,12 @@ const Store = {
       descricao: dados.descricao || '',
       taxas: dados.taxas!=null && dados.taxas!=='' ? Number(dados.taxas) : null,
       desconto: dados.desconto!=null && dados.desconto!=='' ? Number(dados.desconto) : null,
-      frete
+      frete,
+      // Pedido da Mayara: "quando eu colocar fiado, tenha a opção de data
+      // prevista de pagamento" — só faz sentido pra venda fiado, mas o campo
+      // fica aceito independente do status (nunca usado quando 'pago'; se
+      // vier preenchido mesmo assim, é só guardado, sem efeito em nada).
+      dataPrevistaPagamento: dados.dataPrevistaPagamento || null
     };
     this._state.vendas.unshift(venda);
 
@@ -2806,6 +2815,7 @@ const Store = {
       id, company_id: companyId, data: venda.data, cliente_id: venda.clienteId, cliente_nome: venda.clienteNome || null,
       categoria_id: venda.categoriaId, descricao: venda.descricao || null,
       taxas: venda.taxas, desconto: venda.desconto, frete: venda.frete,
+      data_prevista_pagamento: venda.dataPrevistaPagamento,
       forma_pagamento: venda.formaPagamento, status: venda.status, valor_total: venda.valorTotal
     }).then(async r=>{
       if(r.error) return r;
@@ -3201,6 +3211,7 @@ const Store = {
       formaPagamento: (dadosVenda && dadosVenda.formaPagamento) || '',
       status: (dadosVenda && dadosVenda.status) || 'pago',
       categoriaId: (dadosVenda && dadosVenda.categoriaId) || null,
+      dataPrevistaPagamento: (dadosVenda && dadosVenda.dataPrevistaPagamento) || null,
       frete: orc.frete,
       descricao: `Venda gerada do orçamento nº ${orc.numero}`,
       itens: orc.itens.map(it=>({

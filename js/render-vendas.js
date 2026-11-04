@@ -191,10 +191,14 @@ function abrirFormLancamento(){
       <div class="field"><label>Desconto <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label><div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="lc_desconto" placeholder="0,00" oninput="_lanc_recalcularValor()"></div></div>
       <div class="field" id="lc_statusWrap" style="display:none;">
         <label>Status</label>
-        <select id="lc_status">
+        <select id="lc_status" onchange="_lanc_mudarStatus()">
           <option value="pago">Pago (gera a entrada agora)</option>
           <option value="fiado">Fiado / a receber (só gera a entrada quando for recebido)</option>
         </select>
+      </div>
+      <div class="field" id="lc_dataPrevistaWrap" style="display:none;">
+        <label>Data prevista de pagamento <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+        <input type="date" id="lc_dataPrevista">
       </div>
     </div>
     <div id="lc_avisoEstoque"></div>
@@ -304,6 +308,25 @@ function _lanc_mudarItem(){
   // técnicas têm um campo "categoria" próprio; serviços não têm equivalente).
   if(window._lancTipoItem!=='servico') _lanc_puxarCategoriaDoProduto(itemId);
   _lanc_recalcularValor();
+  // Status (e, dentro dele, "Data prevista de pagamento") some junto quando
+  // nenhum item está escolhido — ver _lanc_mudarStatus().
+  _lanc_mudarStatus();
+}
+/**
+ * Pedido da Mayara: "quero a opção quando eu colocar fiado, tenha a opção de
+ * data prevista de pagamento". O campo "Data prevista de pagamento" só
+ * aparece quando o Status está visível (um item foi escolhido) E o valor
+ * escolhido é "fiado" — nunca quando não há item nenhum vinculado (campo
+ * Status nem aparece nesse caso, ver _lanc_mudarItem) nem quando é "pago"
+ * (data de recebimento aí é sempre a data da entrada, não faz sentido
+ * perguntar "quando vai pagar" de algo que já foi pago).
+ */
+function _lanc_mudarStatus(){
+  const wrapStatus = document.getElementById('lc_statusWrap');
+  const wrapData = document.getElementById('lc_dataPrevistaWrap');
+  const statusVisivel = wrapStatus && wrapStatus.style.display !== 'none';
+  const status = document.getElementById('lc_status') ? document.getElementById('lc_status').value : 'pago';
+  if(wrapData) wrapData.style.display = (statusVisivel && status==='fiado') ? '' : 'none';
 }
 /**
  * Ajuste pós-7.3 — "puxa a categoria de entrada de acordo com o cadastro":
@@ -439,13 +462,17 @@ async function salvarLancamento(){
       if(variacao && (variacao.estoqueQtd - quantidade) < 0) avisoEstoqueTamanho = true;
     }
     const status = document.getElementById('lc_status').value;
+    // Pedido da Mayara: "quando eu colocar fiado, tenha a opção de data
+    // prevista de pagamento" — só faz sentido (e só é enviada) quando o
+    // status é mesmo "fiado"; em "pago" o campo nem aparece na tela.
+    const dataPrevistaPagamento = status==='fiado' ? (document.getElementById('lc_dataPrevista').value || null) : null;
     // O valor final (já com desconto/edição manual considerados) é sempre respeitado —
     // por isso reconstruímos o preço unitário efetivo a partir dele, em vez de aplicar
     // o desconto uma segunda vez dentro de Store.addVenda.
     const precoUnitarioEfetivo = quantidade>0 ? valor/quantidade : 0;
     const venda = Store.addVenda({
       data, clienteId, clienteNome: clienteSelecionado ? clienteSelecionado.nome : '', categoriaId, descricao: descricao || nomeItem, formaPagamento, status,
-      taxas, desconto,
+      taxas, desconto, dataPrevistaPagamento,
       itens: [ehServico
         ? { tipo:'servico', servicoId: itemId, quantidade, precoUnitario: precoUnitarioEfetivo }
         : { tipo:'produto', fichaId: itemId, quantidade, precoUnitario: precoUnitarioEfetivo, tamanho, corId, corNome }]

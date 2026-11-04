@@ -677,10 +677,14 @@ function abrirAprovarOrcamento(id){
       </div>
       <div class="field">
         <label>Status</label>
-        <select id="oap_status">
+        <select id="oap_status" onchange="_oap_mudarStatus()">
           <option value="pago">Pago (gera a entrada agora)</option>
           <option value="fiado">Fiado / a receber (só gera a entrada quando for recebido)</option>
         </select>
+      </div>
+      <div class="field" id="oap_dataPrevistaWrap" style="display:none;">
+        <label>Data prevista de pagamento <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+        <input type="date" id="oap_dataPrevista">
       </div>
     </div>
     <div class="modal-actions">
@@ -690,12 +694,20 @@ function abrirAprovarOrcamento(id){
   `;
   Modal.openCustom(html);
 }
+/** Mesmo princípio de _lanc_mudarStatus (js/render-vendas.js) e _vd_mudarStatus, abaixo: "Data prevista de pagamento" só aparece quando Status="fiado". */
+function _oap_mudarStatus(){
+  const wrap = document.getElementById('oap_dataPrevistaWrap');
+  const status = document.getElementById('oap_status') ? document.getElementById('oap_status').value : 'pago';
+  if(wrap) wrap.style.display = status==='fiado' ? '' : 'none';
+}
 async function confirmarAprovarOrcamento(id){
+  const status = txtInput('oap_status') || 'pago';
   const dadosVenda = {
     data: txtInput('oap_data') || new Date().toISOString().substring(0,10),
     categoriaId: txtInput('oap_categoriaId') || null,
     formaPagamento: txtInput('oap_formaPagamento'),
-    status: txtInput('oap_status') || 'pago'
+    status,
+    dataPrevistaPagamento: status==='fiado' ? (txtInput('oap_dataPrevista') || null) : null
   };
   const r = Store.aprovarOrcamento(id, dadosVenda);
   if(r && r.erro){ showToast(r.erro, 'erro'); return; }
@@ -762,10 +774,14 @@ function abrirFormNovaVenda(){
       </div>
       <div class="field">
         <label>Status</label>
-        <select id="vd_status">
+        <select id="vd_status" onchange="_vd_mudarStatus()">
           <option value="pago">Pago (gera a entrada agora)</option>
           <option value="fiado">Fiado / a receber (só gera a entrada quando for recebido)</option>
         </select>
+      </div>
+      <div class="field" id="vd_dataPrevistaWrap" style="display:none;">
+        <label>Data prevista de pagamento <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+        <input type="date" id="vd_dataPrevista">
       </div>
     </div>
 
@@ -886,6 +902,12 @@ function _vd_atualizarSubtotalStaging(){
   const preco = parseFloat(document.getElementById('vd_precoUnit')?.value) || 0;
   const el = document.getElementById('vd_subtotalStaging');
   if(el) el.textContent = qtd>0 ? `Subtotal: ${fmtBRL(qtd*preco)}` : '';
+}
+/** Mesmo princípio de _lanc_mudarStatus (js/render-vendas.js): "Data prevista de pagamento" só aparece quando Status="fiado" — pedido da Mayara. */
+function _vd_mudarStatus(){
+  const wrap = document.getElementById('vd_dataPrevistaWrap');
+  const status = document.getElementById('vd_status') ? document.getElementById('vd_status').value : 'pago';
+  if(wrap) wrap.style.display = status==='fiado' ? '' : 'none';
 }
 /** Puxa a categoria de entrada a partir do cadastro do produto escolhido — mesmo princípio de _lanc_puxarCategoriaDoProduto (js/render-vendas.js), nunca sobrescreve uma categoria já escolhida manualmente. */
 function _vd_categoriaEscolhidaManualmente(){
@@ -1053,6 +1075,7 @@ async function salvarVendaDireta(){
   const categoriaId = document.getElementById('vd_categoria').value || null;
   const formaPagamento = document.getElementById('vd_formaPagamento').value;
   const status = document.getElementById('vd_status').value;
+  const dataPrevistaPagamento = status==='fiado' ? (document.getElementById('vd_dataPrevista').value || null) : null;
   const descontoVal = document.getElementById('vd_desconto').value;
   const desconto = descontoVal==='' ? null : (parseFloat(descontoVal)||0);
   let descricao = txtInput('vd_descricao');
@@ -1090,7 +1113,7 @@ async function salvarVendaDireta(){
 
   const venda = Store.addVenda({
     data, clienteId, clienteNome: clienteSelecionado ? clienteSelecionado.nome : '',
-    categoriaId, descricao, formaPagamento, status, desconto,
+    categoriaId, descricao, formaPagamento, status, desconto, dataPrevistaPagamento,
     itens: itensEfetivos
   });
   _vd_desativarBotaoSalvar(true);

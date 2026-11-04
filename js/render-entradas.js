@@ -157,7 +157,7 @@ function renderEntradas(root){
       <div class="card-header"><h2>Vendas fiado ainda não recebidas</h2><p>Vendas registradas como fiado neste período — não contam no total de entradas nem no faturamento até serem marcadas como recebidas.</p></div>
       ${vendasFiadoPendentes.length===0 ? `<p class="small-muted">Nenhuma venda fiado pendente neste período.</p>` : `
       <table class="data-table">
-        <thead><tr><th>Data</th><th>Cliente</th><th class="num">Valor</th><th></th></tr></thead>
+        <thead><tr><th>Data</th><th>Cliente</th><th>Vence em</th><th class="num">Valor</th><th></th></tr></thead>
         <tbody>
           ${vendasFiadoPendentes.map(v=>{
             const cliente = v.clienteId ? state.clientes.find(c=>c.id===v.clienteId) : null;
@@ -165,6 +165,7 @@ function renderEntradas(root){
             <tr>
               <td data-label="Data">${fmtData(v.data+'T00:00:00')}</td>
               <td data-label="Cliente">${cliente?escapeHtml(cliente.nome):'<span class="small-muted">—</span>'}</td>
+              <td data-label="Vence em">${_ent_badgeVencimentoFiado(v.dataPrevistaPagamento)}</td>
               <td data-label="Valor" class="num">${fmtBRL(v.valorTotal)}</td>
               <td data-label="" style="text-align:right;"><button class="btn btn-secondary btn-sm" onclick="confirmarRecebimentoVenda('${v.id}')">Marcar recebido</button></td>
             </tr>
@@ -290,6 +291,28 @@ function salvarEntrada(id){
   Modal.closeCustom();
   App.rerender();
   showToast('Entrada salva.');
+}
+/**
+ * Selo de vencimento de uma venda fiado — pedido da Mayara: "quero a opção
+ * quando eu colocar fiado, tenha a opção de data prevista de pagamento, e
+ * nas vendas fiados ainda não recebida me sinalizar quando tiver perto de
+ * receber". Usa Calc.diasParaVencer, mesma função já usada pros avisos de
+ * vencimento de Custo Fixo/produto/insumo (nunca um cálculo de dias próprio
+ * e divergente). Sem data prevista informada (venda antiga, ou a usuária não
+ * preencheu — o campo é opcional): mostra só "—", nunca inventa uma data.
+ */
+function _ent_badgeVencimentoFiado(dataPrevista){
+  if(!dataPrevista) return '<span class="small-muted">—</span>';
+  const dias = Calc.diasParaVencer(dataPrevista);
+  const dataFmt = fmtData(dataPrevista+'T00:00:00');
+  if(dias==null) return escapeHtml(dataFmt);
+  if(dias<0) return `<span class="badge badge-alerta" title="Era esperado para ${escapeHtml(dataFmt)}">⚠️ Atrasada (${Math.abs(dias)}d)</span>`;
+  // "Perto de receber": limiar de 3 dias escolhido agora (não existia um
+  // padrão de "perto do vencimento" pra pagamento em nenhuma outra tela —
+  // só esse número for curto/longo demais na prática, é só mudar aqui).
+  // Nunca bloqueia nada, só chama atenção visualmente.
+  if(dias<=3) return `<span class="badge badge-alerta" title="Previsto para ${escapeHtml(dataFmt)}">⏰ ${dias===0?'Vence hoje':dias===1?'Vence amanhã':`Vence em ${dias} dias`}</span>`;
+  return escapeHtml(dataFmt);
 }
 /** Descreve os itens de uma venda numa linha curta, para a lista de vendas
  * órfãs (ver Store.listarVendasOrfas) — ex: "1x Sapato Casual" ou
