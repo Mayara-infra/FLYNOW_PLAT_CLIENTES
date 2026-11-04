@@ -1580,6 +1580,30 @@ const Calc = {
     };
   },
 
+  /**
+   * Ranking das categorias de SAÍDA por valor Real do período, juntando
+   * fixo + variável + não classificado num só lugar — pedido da usuária:
+   * "quero que aqui, tenha os itens que mais gasto de acordo com minhas
+   * saidas". Recebe o MESMO objeto já calculado por custosPorGrupo /
+   * custosPorGrupoAno (nunca recalcula Entradas/Saídas de novo, pra não
+   * correr o risco de um segundo número divergente na mesma tela).
+   * Categoria com Real = 0 no período não entra no ranking (não é
+   * "gasto que mais pesa" se não houve gasto nela).
+   */
+  rankingGastosPorCategoria(grupos){
+    const todasLinhas = [...grupos.fixos.linhas, ...grupos.variaveis.linhas, ...grupos.naoClassificados.linhas];
+    const totalReal = grupos.fixos.real + grupos.variaveis.real + grupos.naoClassificados.real;
+    return todasLinhas
+      .filter(l=>l.realizado>0)
+      .sort((a,b)=>b.realizado-a.realizado)
+      .map(l=>({
+        categoria: l.categoria,
+        estimado: l.estimado,
+        realizado: l.realizado,
+        percentual: totalReal>0 ? (l.realizado/totalReal)*100 : 0
+      }));
+  },
+
   /* ---------------------------------------------------------------
      TOP CLIENTES
      Ranking calculado só com vendas que têm cliente identificado — uma

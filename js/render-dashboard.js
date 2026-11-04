@@ -216,6 +216,12 @@ function renderDashboard(root){
   const pTicketMedio = Calc.ticketMedio(pVendas);
   const pTopClientes = Calc.topClientesPeriodo(pVendas, state.clientes, 3, pEntradas);
   const pPontoEquilibrio = Calc.pontoEquilibrioNegocio(pFaturamento, pGrupos.variaveis.real, pGrupos.fixos.real);
+  // Pedido da usuária: no card "Resumo dos seus gastos", além do Fixo x
+  // Variável, mostrar os itens (categorias) que mais pesam no gasto e
+  // pontos de melhoria — ambos calculados em cima do MESMO pGrupos já
+  // usado no resto do card, nunca um número novo e divergente.
+  const pRankingGastos = Calc.rankingGastosPorCategoria(pGrupos);
+  const pPontosMelhoriaGastos = Analise.pontosDeMelhoriaGastos(pRankingGastos, pGrupos);
   const pMetaPct = (pMetaValor!=null && pMetaValor>0) ? (pFaturamento/pMetaValor)*100 : null;
   const pTituloPeriodo = modoPeriodo==='ano' ? `${ano} (ano inteiro)` : `${NOMES_MESES[mes-1]}`;
 
@@ -408,6 +414,31 @@ function renderDashboard(root){
       ${renderBlocoCustosGrupo('Gastos variáveis', pGrupos.variaveis)}
       ${pGrupos.naoClassificados.linhas.length>0 ? `
         <div class="note-box info" style="margin-top:10px;"><span class="icon">ℹ️</span><span>${pGrupos.naoClassificados.linhas.length} categoria(s) de saída ainda não classificada(s) como Fixo ou Variável: ${pGrupos.naoClassificados.linhas.map(l=>escapeHtml(l.categoria.nome)).join(', ')}. Real do período: ${fmtBRL(pGrupos.naoClassificados.real)}.</span></div>
+      ` : ''}
+      ${pRankingGastos.length>0 ? `
+        <div style="margin-top:16px;">
+          <b style="font-size:13px;">🔝 Itens que mais pesam no seu gasto</b>
+          <table class="data-table" style="margin-top:6px;">
+            <thead><tr><th></th><th>Categoria</th><th class="num">Valor real</th><th class="num">% do total gasto</th></tr></thead>
+            <tbody>
+              ${pRankingGastos.slice(0,5).map((l,i)=>`
+                <tr>
+                  <td data-label="">${i+1}º</td>
+                  <td data-label="Categoria">${escapeHtml(l.categoria.nome)}</td>
+                  <td data-label="Valor real" class="num"><b>${fmtBRL(l.realizado)}</b></td>
+                  <td data-label="% do total gasto" class="num">${fmtPct(l.percentual)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+          <p class="small-muted" style="margin-top:6px;">Junta Fixo, Variável e não classificado — ranking por valor Real do período, da categoria que mais gastou para a que menos gastou.</p>
+        </div>
+      ` : ''}
+      ${pPontosMelhoriaGastos.length>0 ? `
+        <div style="margin-top:16px;">
+          <b style="font-size:13px;">💡 Pontos de melhoria</b>
+          ${pPontosMelhoriaGastos.map(f=>`<p class="sentence-box">${escapeHtml(f)}</p>`).join('')}
+        </div>
       ` : ''}
     </div>
 

@@ -214,5 +214,53 @@ const Analise = {
     frases.push('Esta análise é gerada automaticamente a partir dos dados que você cadastrou (Entradas, Saídas e Meta), usando regras simples — não é gerada por inteligência artificial e não substitui a avaliação de um consultor FLYNOW.');
 
     return { frases, metaSugerida, proximoMes: prox, temDadosMesAtual:true };
+  },
+
+  /**
+   * "Pontos de melhoria" do card "Resumo dos seus gastos" (Dashboard) —
+   * pedido da usuária: além de ver quanto gastou em cada categoria,
+   * quer ver os itens que mais pesam e sugestões do que vale olhar.
+   * Mesmo princípio do resto deste módulo: só interpreta por regras
+   * simples o que já foi calculado (`ranking`, de Calc.rankingGastosPorCategoria,
+   * e `grupos`, de Calc.custosPorGrupo/custosPorGrupoAno) — nunca
+   * recalcula nem inventa um número novo.
+   */
+  pontosDeMelhoriaGastos(ranking, grupos){
+    if(!ranking || ranking.length===0) return [];
+    const frases = [];
+
+    // ---------- Concentração: uma categoria sozinha pesando muito no total ----------
+    const top = ranking[0];
+    if(top.percentual >= 30){
+      frases.push(`"${top.categoria.nome}" sozinha responde por ${fmtPct(top.percentual)} dos seus gastos do período (${fmtBRL(top.realizado)}) — vale avaliar se dá para negociar um valor menor ou reduzir esse gasto.`);
+    }
+
+    // ---------- Categorias que estouraram o Estimado (Planejado) ----------
+    const estouraram = ranking.filter(l=>l.estimado!=null && l.realizado>l.estimado);
+    if(estouraram.length>0){
+      const nomes = estouraram.map(l=>l.categoria.nome).join(', ');
+      frases.push(`${estouraram.length} categoria(s) passaram do valor estimado no Planejado: ${nomes}. Vale entender o que gerou esse excesso ou ajustar a estimativa do próximo mês.`);
+    }
+
+    // ---------- Gasto variável muito maior que o fixo ----------
+    if(grupos.fixos.real>0 && grupos.variaveis.real > grupos.fixos.real*2){
+      frases.push(`Os gastos variáveis (${fmtBRL(grupos.variaveis.real)}) estão bem acima dos fixos (${fmtBRL(grupos.fixos.real)}) neste período — isso costuma acontecer quando o movimento aumenta, mas vale conferir se não há algum gasto variável fora do padrão habitual.`);
+    }
+
+    // ---------- Top 3 concentrado (sem repetir o que já foi dito acima) ----------
+    if(ranking.length>=3){
+      const top3Pct = ranking.slice(0,3).reduce((s,l)=>s+l.percentual,0);
+      if(top3Pct>=60 && top.percentual<30){
+        const nomesTop3 = ranking.slice(0,3).map(l=>l.categoria.nome).join(', ');
+        frases.push(`As 3 categorias que mais pesam (${nomesTop3}) já somam ${fmtPct(top3Pct)} dos seus gastos do período — concentrar a atenção nelas tende a trazer mais resultado do que revisar as categorias menores.`);
+      }
+    }
+
+    if(frases.length===0){
+      frases.push('Nenhum gasto chamou atenção neste período — os valores estão razoavelmente distribuídos entre as categorias.');
+    }
+
+    frases.push('Estes pontos são gerados automaticamente a partir das categorias e valores que você já cadastrou, usando regras simples — não substituem a avaliação de um consultor FLYNOW.');
+    return frases;
   }
 };
