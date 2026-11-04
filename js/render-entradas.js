@@ -139,10 +139,11 @@ function renderEntradas(root){
               <td data-label="Categoria">${cat?(cat.transferencia?`<span class="badge badge-neutro" title="Só registro — não conta no total de entradas">🔄 ${escapeHtml(cat.nome)}</span>`:`<span class="badge badge-verde">${escapeHtml(cat.nome)}</span>`):'<span class="small-muted">—</span>'}</td>
               <td data-label="Item">${nomeItem?escapeHtml(nomeItem):(escapeHtml(e.descricao)||'<span class="small-muted">—</span>')}${e.contratoId?`<div style="margin-top:4px;"><span class="badge badge-info" style="cursor:pointer;" onclick="App.navigate('contratos')" title="Esta entrada foi gerada por um contrato — ir para Contratos">📄 contrato</span></div>`:''}</td>
               <td data-label="Qtd" class="num">${itemVenda?fmtNum(itemVenda.quantidade, itemVenda.quantidade%1?2:0):'—'}</td>
-              <td data-label="Cliente">${escapeHtml(e.clienteNome)||'<span class="small-muted">—</span>'}${e.criadoPor?`<div class="small-muted" style="font-size:11.5px;">Lançado por: ${escapeHtml(Store.nomeUsuario(e.criadoPor))}</div>`:''}</td>
+              <td data-label="Cliente">${escapeHtml(e.clienteNome)||'<span class="small-muted">—</span>'}${e.clienteId?` <button class="btn-icon" style="padding:0 2px;" onclick="abrirHistoricoCliente('${e.clienteId}')" title="Ver tudo que este cliente já comprou">🕘</button>`:''}${e.criadoPor?`<div class="small-muted" style="font-size:11.5px;">Lançado por: ${escapeHtml(Store.nomeUsuario(e.criadoPor))}</div>`:''}</td>
               <td data-label="Forma de pagamento">${escapeHtml(e.formaPagamento)||'—'}</td>
               <td data-label="Valor" class="num"><b>${fmtBRL(e.valor)}</b></td>
               <td data-label="" style="text-align:right;">
+                ${venda?`<button class="btn-icon" onclick="abrirDetalheVenda('${venda.id}')" title="Ver venda">👁️</button>`:''}
                 <button class="btn-icon" onclick="abrirFormEntrada('${e.id}')">✏️</button>
                 <button class="btn-icon" onclick="excluirEntrada('${e.id}')">🗑️</button>
               </td>
@@ -164,10 +165,13 @@ function renderEntradas(root){
             return `
             <tr>
               <td data-label="Data">${fmtData(v.data+'T00:00:00')}</td>
-              <td data-label="Cliente">${cliente?escapeHtml(cliente.nome):'<span class="small-muted">—</span>'}</td>
+              <td data-label="Cliente">${cliente?escapeHtml(cliente.nome):'<span class="small-muted">—</span>'}${v.clienteId?` <button class="btn-icon" style="padding:0 2px;" onclick="abrirHistoricoCliente('${v.clienteId}')" title="Ver tudo que este cliente já comprou">🕘</button>`:''}</td>
               <td data-label="Vence em">${_ent_badgeVencimentoFiado(v.dataPrevistaPagamento)}</td>
               <td data-label="Valor" class="num">${fmtBRL(v.valorTotal)}</td>
-              <td data-label="" style="text-align:right;"><button class="btn btn-secondary btn-sm" onclick="confirmarRecebimentoVenda('${v.id}')">Marcar recebido</button></td>
+              <td data-label="" style="text-align:right;">
+                <button class="btn-icon" onclick="abrirDetalheVenda('${v.id}')" title="Ver venda">👁️</button>
+                <button class="btn btn-secondary btn-sm" onclick="confirmarRecebimentoVenda('${v.id}')">Marcar recebido</button>
+              </td>
             </tr>
           `;}).join('')}
         </tbody>
@@ -327,6 +331,65 @@ function _ent_resumoItensVenda(venda, state){
       : (state.fichas.find(f=>f.id===it.fichaId)?.nome || '(excluído)');
     return `${nome} ×${it.quantidade}`;
   }).join(', ');
+}
+
+/**
+ * "Puxar tudo que o cliente me comprou" — pedido da Mayara. Modal somente
+ * leitura com a lista combinada de Calc.historicoComprasCliente (vendas, de
+ * qualquer status, + entradas avulsas desse cliente), mais recente primeiro,
+ * com um total geral no fim. Cada venda tem um 👁️ que abre o detalhe/PDF
+ * dela (abrirDetalheVenda, js/render-vendas.js).
+ */
+function abrirHistoricoCliente(clienteId){
+  const cliente = Store.getCliente(clienteId);
+  if(!cliente){ showToast('Cliente não encontrado.', 'erro'); return; }
+  const state = Store.get();
+  const historico = Calc.historicoComprasCliente(clienteId, state.vendas, state.entradas);
+  const total = historico.reduce((s,h)=>s+(Number(h.valor)||0), 0);
+  const html = `
+    <button class="modal-close" onclick="Modal.closeCustom()">×</button>
+    <h3>Histórico de compras — ${escapeHtml(cliente.nome)}</h3>
+    ${historico.length===0 ? `<p class="small-muted">Este cliente ainda não tem nenhuma compra ou entrada registrada.</p>` : `
+    <div style="overflow-x:auto;">
+    <table class="data-table">
+      <thead><tr><th>Data</th><th>O que foi</th><th>Status</th><th class="num">Valor</th><th></th></tr></thead>
+      <tbody>
+        ${historico.map(h=>{
+          if(h.tipo==='venda'){
+            const resumo = h.itens && h.itens.length>0 ? _ent_resumoItensVenda({itens:h.itens}, state) : (h.descricao || 'venda sem itens');
+            const statusHtml = h.status==='fiado'
+              ? `<span class="badge badge-alerta">Fiado</span>`
+              : `<span class="badge badge-verde">Pago</span>`;
+            return `<tr>
+              <td data-label="Data">${fmtData(h.data+'T00:00:00')}</td>
+              <td data-label="O que foi">${escapeHtml(resumo)} ${badgeStatusEntregaVendaHtml(h.statusEntrega)}</td>
+              <td data-label="Status">${statusHtml}</td>
+              <td data-label="Valor" class="num">${fmtBRL(h.valor)}</td>
+              <td data-label="" style="text-align:right;"><button class="btn-icon" onclick="abrirDetalheVenda('${h.id}')" title="Ver venda">👁️</button></td>
+            </tr>`;
+          }
+          return `<tr>
+            <td data-label="Data">${fmtData(h.data+'T00:00:00')}</td>
+            <td data-label="O que foi">${escapeHtml(h.descricao)||'<span class="small-muted">Entrada avulsa</span>'}</td>
+            <td data-label="Status"><span class="badge badge-verde">Pago</span></td>
+            <td data-label="Valor" class="num">${fmtBRL(h.valor)}</td>
+            <td data-label=""></td>
+          </tr>`;
+        }).join('')}
+      </tbody>
+      <tfoot>
+        <tr style="font-weight:700;border-top:2px solid var(--borda);">
+          <td data-label=""></td><td data-label="">TOTAL</td><td data-label=""></td>
+          <td data-label="Total" class="num">${fmtBRL(total)}</td><td data-label=""></td>
+        </tr>
+      </tfoot>
+    </table>
+    </div>`}
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="Modal.closeCustom()">Fechar</button>
+    </div>
+  `;
+  Modal.openCustom(html);
 }
 
 /** Exclui uma venda órfã (sem nenhuma Entrada vinculada) direto da tela de

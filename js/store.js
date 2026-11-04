@@ -2765,6 +2765,11 @@ const Store = {
    * da Mayara pra saber quando espera receber — usado pela tela de Entradas
    * pra avisar quando uma venda fiado estiver perto do vencimento ou já
    * atrasada (ver _ent_badgeVencimentoFiado, js/render-entradas.js).
+   * dados.statusEntrega ('programada'|'entregue'|'concluida', default
+   * 'programada'): pedido da Mayara — status de ENTREGA da venda, separado
+   * do status de PAGAMENTO (pago/fiado) acima. Escolhido uma única vez no
+   * momento da criação da venda (decisão explícita da Mayara: não existe
+   * tela/fluxo pra mudar depois).
    */
   addVenda(dados){
     const id = uuidv4();
@@ -2806,7 +2811,11 @@ const Store = {
       // prevista de pagamento" — só faz sentido pra venda fiado, mas o campo
       // fica aceito independente do status (nunca usado quando 'pago'; se
       // vier preenchido mesmo assim, é só guardado, sem efeito em nada).
-      dataPrevistaPagamento: dados.dataPrevistaPagamento || null
+      dataPrevistaPagamento: dados.dataPrevistaPagamento || null,
+      // Pedido da Mayara: "quero que os status adicione: venda programada,
+      // venda entregue, venda concluída" — status de ENTREGA, independente
+      // do status de pagamento (pago/fiado) acima. Default 'programada'.
+      statusEntrega: dados.statusEntrega || 'programada'
     };
     this._state.vendas.unshift(venda);
 
@@ -2816,6 +2825,7 @@ const Store = {
       categoria_id: venda.categoriaId, descricao: venda.descricao || null,
       taxas: venda.taxas, desconto: venda.desconto, frete: venda.frete,
       data_prevista_pagamento: venda.dataPrevistaPagamento,
+      status_entrega: venda.statusEntrega,
       forma_pagamento: venda.formaPagamento, status: venda.status, valor_total: venda.valorTotal
     }).then(async r=>{
       if(r.error) return r;
@@ -3212,6 +3222,7 @@ const Store = {
       status: (dadosVenda && dadosVenda.status) || 'pago',
       categoriaId: (dadosVenda && dadosVenda.categoriaId) || null,
       dataPrevistaPagamento: (dadosVenda && dadosVenda.dataPrevistaPagamento) || null,
+      statusEntrega: (dadosVenda && dadosVenda.statusEntrega) || 'programada',
       frete: orc.frete,
       descricao: `Venda gerada do orçamento nº ${orc.numero}`,
       itens: orc.itens.map(it=>({

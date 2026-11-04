@@ -539,6 +539,192 @@ async function gerarPDFOrcamento(orcamentoId){
 }
 
 /* =====================================================================
+   Exportação em PDF — Venda (Entradas), pedido da Mayara: "que nas
+   entradas eu consiga ver e imprimir em PDF a venda também igual do
+   orçamento." Mesmo template visual do PDF de Orçamento acima (logo/
+   dados da empresa, mesma grade de células, mesma tabela de itens) —
+   mas a Venda não tem "número" sequencial nem "vendedor" (Store.addVenda
+   nunca grava criadoPor — campo que só existe em Orçamento) nem data de
+   validade/entrega prevista do Orçamento, então a caixinha do topo e a
+   grade de cliente mostram os campos que a Venda REALMENTE tem: data da
+   venda, status de pagamento (Pago/Fiado, com a data prevista quando
+   fiado) e status de entrega (Programada/Entregue/Concluída — ver
+   sql/051). Itens podem ser produto OU serviço (orçamento só tem
+   produto) — por isso a busca do nome do item trata os dois casos.
+   ===================================================================== */
+async function gerarPDFVenda(vendaId){
+  try{
+    const venda = Store.getVenda(vendaId);
+    if(!venda){ showToast('Venda não encontrada.', 'erro'); return; }
+    if(!venda.itens || venda.itens.length===0){ showToast('Esta venda não tem itens.', 'erro'); return; }
+    const state = Store.get();
+    const cliente = venda.clienteId ? Store.getCliente(venda.clienteId) : null;
+    const totalItens = venda.itens.reduce((s,it)=>s + (it.quantidade*it.precoUnitario), 0);
+    const enderecoEmpresa = formatarEnderecoCliente(state.meta);
+    const enderecoCliente = cliente ? formatarEnderecoCliente(cliente) : '';
+
+    // Baixa a logo da empresa ANTES de começar a desenhar — addImage precisa
+    // do dataURL já em mãos, não aceita uma URL remota direto.
+    const logo = await _pdfCarregarLogoEmpresa(state.meta.logoSistemaUrl);
+
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({unit:'pt', format:'a4'});
+    const margin = 48; let y = margin;
+    const pageWidth = 595;
+
+    /* ---------------- Cabeçalho: logo/dados da empresa + caixinha de datas ---------------- */
+    let xTextoEmpresa = margin;
+    if(logo){
+      const alturaMax = 44, larguraMax = 130;
+      let w = larguraMax, h = w * (logo.h/logo.w);
+      if(h > alturaMax){ h = alturaMax; w = h * (logo.w/logo.h); }
+      try{ doc.addImage(logo.dataUrl, logo.formato, margin, y, w, h); }catch(e){ console.error('Falha ao desenhar a logo no PDF:', e); }
+      xTextoEmpresa = margin + Math.max(w, 90) + 14;
+    }
+    doc.setFont('helvetica','bold'); doc.setFontSize(15); doc.setTextColor(33,31,51);
+    doc.text(state.meta.empresa || 'Empresa não informada', xTextoEmpresa, y+14);
+    let yInfoEmpresa = y + 30;
+    doc.setFont('helvetica','normal'); doc.setFontSize(8.5); doc.setTextColor(120,128,138);
+    if(state.meta.cnpj){ doc.text(`CNPJ: ${state.meta.cnpj}`, xTextoEmpresa, yInfoEmpresa); yInfoEmpresa += 12; }
+    if(enderecoEmpresa){
+      const linhasEnd = doc.splitTextToSize(enderecoEmpresa, 260);
+      doc.text(linhasEnd, xTextoEmpresa, yInfoEmpresa);
+      yInfoEmpresa += linhasEnd.length*11;
+    }
+    if(state.meta.whatsappCatalogo){ doc.text(`WhatsApp: ${state.meta.whatsappCatalogo}`, xTextoEmpresa, yInfoEmpresa); yInfoEmpresa += 12; }
+
+    // Caixinha no topo direito: Data da venda / Registrada em — a Venda não
+    // tem "número" sequencial como o Orçamento (não existe esse contador).
+    const infoTopo = [
+      { label:'Data da venda', valor: fmtData(venda.data) },
+      { label:'Registrada em', valor: fmtData((venda.criadoEm||'').substring(0,10)) }
+    ];
+    const largCaixaTopo = 150;
+    let yCaixa = y;
+    infoTopo.forEach(info=>{
+      yCaixa = _pdfLinhaCelulas(doc, pageWidth-margin-largCaixaTopo, yCaixa, largCaixaTopo, [info]);
+    });
+
+    y = Math.max(yInfoEmpresa, yCaixa, y + (logo?54:24)) + 14;
+    doc.setDrawColor(222,226,232); doc.line(margin, y, pageWidth-margin, y); y += 22;
+
+    doc.setFont('helvetica','bold'); doc.setFontSize(12); doc.setTextColor(90,100,110);
+    doc.text('VENDA', pageWidth/2, y, {align:'center'});
+    y += 20;
+
+    /* ---------------- Cliente / forma de pagamento / status (grade de células) ---------------- */
+    const largGrade = pageWidth - margin*2;
+    y = _pdfLinhaCelulas(doc, margin, y, largGrade, [
+      { label:'Cliente', valor: cliente ? cliente.nome : (venda.clienteNome || 'não informado') },
+      { label:'Telefone', valor: (cliente && cliente.telefone) ? cliente.telefone : '—' }
+    ]);
+    const statusPagamentoValor = venda.status==='fiado'
+      ? `Fiado${venda.dataPrevistaPagamento ? ` — previsto p/ ${fmtData(venda.dataPrevistaPagamento)}` : ''}`
+      : 'Pago';
+    const celulasStatus = [
+      { label:'Status de pagamento', valor: statusPagamentoValor },
+      { label:'Status de entrega', valor: (VENDA_STATUS_ENTREGA_LABEL[venda.statusEntrega] || 'Programada') }
+    ];
+    y = _pdfLinhaCelulas(doc, margin, y, largGrade, celulasStatus);
+    if(venda.formaPagamento){
+      y = _pdfLinhaCelulas(doc, margin, y, largGrade, [{ label:'Forma de pagamento', valor: venda.formaPagamento }]);
+    }
+    if(enderecoCliente){
+      y = _pdfLinhaCelulas(doc, margin, y, largGrade, [{ label:'Endereço do cliente', valor: enderecoCliente }]);
+    }
+    y += 14;
+
+    /* ---------------- Tabela de itens (cabeçalho e linhas com borda) ---------------- */
+    const colX = { codigo: margin, produto: margin+56, qtd: 352, preco: 440, subtotal: pageWidth-margin };
+    doc.setFillColor(245,247,250);
+    doc.rect(margin, y, largGrade, 20, 'F');
+    doc.setDrawColor(222,226,232); doc.rect(margin, y, largGrade, 20);
+    doc.setFont('helvetica','bold'); doc.setFontSize(8.5); doc.setTextColor(90,100,110);
+    doc.text('CÓD.', colX.codigo+6, y+13);
+    doc.text('PRODUTO/SERVIÇO', colX.produto, y+13);
+    doc.text('QTD.', colX.qtd, y+13, {align:'right'});
+    doc.text('PREÇO UNIT.', colX.preco, y+13, {align:'right'});
+    doc.text('SUBTOTAL', colX.subtotal, y+13, {align:'right'});
+    y += 20;
+
+    doc.setFont('helvetica','normal'); doc.setFontSize(9.5);
+    venda.itens.forEach((it,i)=>{
+      if(y > 740){ doc.addPage(); y = margin; }
+      const ehServico = it.tipo==='servico';
+      const ficha = ehServico ? null : state.fichas.find(f=>f.id===it.fichaId);
+      const servico = ehServico ? state.servicos.find(s=>s.id===it.servicoId) : null;
+      let nome = ficha ? ficha.nome : (servico ? servico.nome : (ehServico ? 'Serviço removido' : 'Produto removido'));
+      if(it.corNome) nome += ` — ${it.corNome}`;
+      if(it.tamanho) nome += ` (Tam. ${it.tamanho})`;
+      const nomeCortado = doc.splitTextToSize(nome, 280)[0];
+      const alturaLinha = 20;
+      if(i%2===1){ doc.setFillColor(250,250,252); doc.rect(margin, y, largGrade, alturaLinha, 'F'); }
+      doc.setDrawColor(222,226,232); doc.rect(margin, y, largGrade, alturaLinha);
+      doc.setTextColor(120,128,138);
+      doc.text(ficha && ficha.codigo ? ficha.codigo : '—', colX.codigo+6, y+13);
+      doc.setTextColor(33,31,51);
+      doc.text(nomeCortado, colX.produto, y+13);
+      doc.setTextColor(90,100,110);
+      doc.text(fmtNum(it.quantidade, it.quantidade%1?2:0), colX.qtd, y+13, {align:'right'});
+      doc.text(fmtBRL(it.precoUnitario), colX.preco, y+13, {align:'right'});
+      doc.setFont('helvetica','bold'); doc.setTextColor(33,31,51);
+      doc.text(fmtBRL(it.quantidade*it.precoUnitario), colX.subtotal, y+13, {align:'right'});
+      doc.setFont('helvetica','normal');
+      y += alturaLinha;
+    });
+    y += 18;
+
+    /* ---------------- Totais (caixinha destacada, alinhada à direita) ---------------- */
+    const largTotais = 230;
+    const xTotais = pageWidth - margin - largTotais;
+    doc.setFont('helvetica','normal'); doc.setFontSize(10); doc.setTextColor(90,100,110);
+    doc.text('Total dos itens', xTotais, y);
+    doc.text(fmtBRL(totalItens), pageWidth-margin, y, {align:'right'});
+    y += 16;
+    if(venda.frete>0){
+      doc.text('Frete', xTotais, y);
+      doc.text(fmtBRL(venda.frete), pageWidth-margin, y, {align:'right'});
+      y += 16;
+    }
+    if(venda.desconto>0){
+      doc.text('Desconto (informativo)', xTotais, y);
+      doc.text(`- ${fmtBRL(venda.desconto)}`, pageWidth-margin, y, {align:'right'});
+      y += 16;
+    }
+    y += 4;
+    doc.setFillColor(245,247,250);
+    doc.rect(xTotais-10, y-15, largTotais+10, 26, 'F');
+    doc.setDrawColor(222,226,232); doc.rect(xTotais-10, y-15, largTotais+10, 26);
+    doc.setFont('helvetica','bold'); doc.setFontSize(12); doc.setTextColor(33,31,51);
+    doc.text('Valor total', xTotais, y+3);
+    doc.text(fmtBRL(venda.valorTotal), pageWidth-margin, y+3, {align:'right'});
+    y += 34;
+
+    if(venda.descricao){
+      doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(90,100,110);
+      doc.text('DESCRIÇÃO', margin, y); y += 14;
+      doc.setDrawColor(222,226,232);
+      const linhasObs = doc.splitTextToSize(venda.descricao, largGrade-16);
+      const alturaObs = (linhasObs.length*13) + 14;
+      doc.rect(margin, y-11, largGrade, alturaObs);
+      doc.setFont('helvetica','normal'); doc.setFontSize(9.5); doc.setTextColor(33,31,51);
+      doc.text(linhasObs, margin+8, y+2);
+      y += alturaObs + 10;
+    }
+
+    doc.setFontSize(8); doc.setTextColor(150,155,165);
+    doc.text('Venda gerada automaticamente pelo sistema.', margin, 815);
+
+    const nomeArquivoEmpresa = (state.meta.empresa||'venda').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,'');
+    doc.save(`venda-${venda.data}-${nomeArquivoEmpresa||'flynow'}.pdf`);
+    showToast('PDF gerado.');
+  }catch(e){
+    console.error(e);
+    showToast('Não foi possível gerar o PDF. Use a opção Imprimir como alternativa.', 'erro');
+  }
+}
+
+/* =====================================================================
    Exportação em PDF — Relatório de pagamento de um Contrato (Fase 4,
    parte 93). Pedido da Mayara, com print da listagem de Contratos
    (coluna "18/26 pagas"): "eu gostaria de emitir tipo um relatorio de

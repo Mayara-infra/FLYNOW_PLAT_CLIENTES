@@ -151,6 +151,18 @@ const FORMAS_PAGAMENTO = ['Dinheiro','PIX','Cartão de débito','Cartão de cré
 /** Nomes dos meses em português, para os seletores de mês (Etapa 2). */
 const NOMES_MESES = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 
+/** Status de ENTREGA da venda (pedido da Mayara — ver sql/051) — separado
+ * do status de PAGAMENTO (pago/fiado, que já existia). Usado em
+ * render-vendas.js, render-orcamentos.js e render-entradas.js (badge no
+ * detalhe/histórico da venda). */
+const VENDA_STATUS_ENTREGA_LABEL = { programada: 'Programada', entregue: 'Entregue', concluida: 'Concluída' };
+const VENDA_STATUS_ENTREGA_BADGE_CLASSE = { programada: 'badge-neutro', entregue: 'badge-info', concluida: 'badge-verde' };
+function badgeStatusEntregaVendaHtml(statusEntrega){
+  const classe = VENDA_STATUS_ENTREGA_BADGE_CLASSE[statusEntrega] || 'badge-neutro';
+  const label = VENDA_STATUS_ENTREGA_LABEL[statusEntrega] || 'Programada';
+  return `<span class="badge ${classe}">${escapeHtml(label)}</span>`;
+}
+
 /**
  * Gera um UUID v4 no navegador. Usamos crypto.randomUUID quando disponível
  * (contexto seguro: https/localhost) e um gerador manual como fallback —

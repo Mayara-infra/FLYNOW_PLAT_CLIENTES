@@ -1668,6 +1668,39 @@ const Calc = {
     }).reduce((s,e)=>s+(Number(e.valor)||0),0);
   },
 
+  /**
+   * Histórico de compras de um cliente — pedido da Mayara: "quero que em
+   * entradas eu consiga puxar tudo que o cliente me comprou." Diferente de
+   * faturamentoPorCliente (acima), que só soma um TOTAL de dinheiro já
+   * recebido: aqui o retorno é a lista ITEMIZADA, pensada pra mostrar numa
+   * tela (não um número só), e inclui TODAS as vendas do cliente
+   * independente do status de pagamento (pago/fiado) — "tudo que comprou",
+   * não só o que já foi pago.
+   *
+   * Dois tipos de linha:
+   * - {tipo:'venda', ...}: toda venda com v.clienteId===clienteId.
+   * - {tipo:'entrada', ...}: só entradas AVULSAS desse cliente — lançadas
+   *   direto (ajuste "Cliente na Entrada"), sem vendaId nem contratoId.
+   *   Mesmo princípio de anti-duplicação já usado em topClientesPeriodo
+   *   (`if(!e.clienteId || e.vendaId) return;`): uma entrada gerada
+   *   automaticamente por uma venda já aparece através da própria venda, e
+   *   uma gerada por parcela de contrato pertence à feature de Contratos,
+   *   não a "o que o cliente comprou" aqui.
+   *
+   * Ordenado por data decrescente (mais recente primeiro).
+   */
+  historicoComprasCliente(clienteId, vendas, entradas){
+    const linhasVenda = (vendas||[]).filter(v=>v.clienteId===clienteId).map(v=>({
+      tipo:'venda', id: v.id, data: v.data, valor: v.valorTotal,
+      status: v.status, statusEntrega: v.statusEntrega,
+      itens: v.itens, descricao: v.descricao
+    }));
+    const linhasEntrada = (entradas||[]).filter(e=>e.clienteId===clienteId && !e.vendaId && !e.contratoId).map(e=>({
+      tipo:'entrada', id: e.id, data: e.data, valor: e.valor, descricao: e.descricao
+    }));
+    return [...linhasVenda, ...linhasEntrada].sort((a,b)=> b.data.localeCompare(a.data));
+  },
+
   /* ---------------------------------------------------------------
      PONTO DE EQUILÍBRIO DO NEGÓCIO (Dashboard)
      Fórmula clássica: Custos Fixos ÷ Margem de Contribuição (%). Usa os

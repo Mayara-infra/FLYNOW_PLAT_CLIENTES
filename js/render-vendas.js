@@ -200,6 +200,14 @@ function abrirFormLancamento(){
         <label>Data prevista de pagamento <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
         <input type="date" id="lc_dataPrevista">
       </div>
+      <div class="field" id="lc_statusEntregaWrap" style="display:none;">
+        <label>Status de entrega</label>
+        <select id="lc_statusEntrega">
+          <option value="programada" selected>Programada</option>
+          <option value="entregue">Entregue</option>
+          <option value="concluida">Concluída</option>
+        </select>
+      </div>
     </div>
     <div id="lc_avisoEstoque"></div>
     <div class="modal-actions">
@@ -273,12 +281,17 @@ function _lanc_mudarItem(){
   const itemId = document.getElementById('lc_item').value;
   const wrapQtd = document.getElementById('lc_qtdWrap');
   const wrapStatus = document.getElementById('lc_statusWrap');
+  const wrapStatusEntrega = document.getElementById('lc_statusEntregaWrap');
   const wrapCor = document.getElementById('lc_corWrap');
   const selectCor = document.getElementById('lc_cor');
   const wrapTamanho = document.getElementById('lc_tamanhoWrap');
   const selectTamanho = document.getElementById('lc_tamanho');
   if(wrapQtd) wrapQtd.style.display = itemId ? '' : 'none';
   if(wrapStatus) wrapStatus.style.display = itemId ? '' : 'none';
+  // Status de entrega (pedido da Mayara: Programada/Entregue/Concluída) só
+  // faz sentido quando a entrada é mesmo uma venda de produto/serviço — sem
+  // item escolhido não existe "entrega" nenhuma, só um recebimento solto.
+  if(wrapStatusEntrega) wrapStatusEntrega.style.display = itemId ? '' : 'none';
   // Catálogo Online — Etapa B: produto com variação de
   // tamanho passa a exigir escolher o tamanho vendido, pra descontar do
   // tamanho certo (nunca do "estoque atual" genérico, que aqui é só a soma
@@ -466,13 +479,19 @@ async function salvarLancamento(){
     // prevista de pagamento" — só faz sentido (e só é enviada) quando o
     // status é mesmo "fiado"; em "pago" o campo nem aparece na tela.
     const dataPrevistaPagamento = status==='fiado' ? (document.getElementById('lc_dataPrevista').value || null) : null;
+    // Pedido da Mayara: "quero que os status adicione: venda programada,
+    // venda entregue, venda concluída" — escolhido uma única vez aqui, no
+    // momento da criação (sem fluxo de edição depois, por decisão explícita
+    // da Mayara).
+    const statusEntregaEl = document.getElementById('lc_statusEntrega');
+    const statusEntrega = statusEntregaEl ? statusEntregaEl.value : 'programada';
     // O valor final (já com desconto/edição manual considerados) é sempre respeitado —
     // por isso reconstruímos o preço unitário efetivo a partir dele, em vez de aplicar
     // o desconto uma segunda vez dentro de Store.addVenda.
     const precoUnitarioEfetivo = quantidade>0 ? valor/quantidade : 0;
     const venda = Store.addVenda({
       data, clienteId, clienteNome: clienteSelecionado ? clienteSelecionado.nome : '', categoriaId, descricao: descricao || nomeItem, formaPagamento, status,
-      taxas, desconto, dataPrevistaPagamento,
+      taxas, desconto, dataPrevistaPagamento, statusEntrega,
       itens: [ehServico
         ? { tipo:'servico', servicoId: itemId, quantidade, precoUnitario: precoUnitarioEfetivo }
         : { tipo:'produto', fichaId: itemId, quantidade, precoUnitario: precoUnitarioEfetivo, tamanho, corId, corNome }]
@@ -512,4 +531,68 @@ async function salvarLancamento(){
 function _lancDesativarBotaoSalvar(desativado){
   const btn = document.getElementById('lc_btnSalvar');
   if(btn) btn.disabled = !!desativado;
+}
+
+/* =====================================================================
+   "VER VENDA" (detalhe + PDF) — pedido da Mayara: "que nas entradas eu
+   consiga ver e imprimir em PDF a venda também igual do orçamento."
+   Modal somente leitura (a venda em si não tem tela de edição — mesmo
+   princípio já valendo pro status de entrega: escolhido uma vez na
+   criação, nunca editado depois). Chamado pela tela de Entradas
+   (js/render-entradas.js), tanto na tabela principal quanto no card
+   "Vendas fiado ainda não recebidas" — qualquer linha vinculada a uma
+   venda (e.vendaId, ou a própria venda no card de fiado).
+   ===================================================================== */
+function abrirDetalheVenda(vendaId){
+  const venda = Store.getVenda(vendaId);
+  if(!venda){ showToast('Venda não encontrada.', 'erro'); return; }
+  const state = Store.get();
+  const cliente = venda.clienteId ? Store.getCliente(venda.clienteId) : null;
+  const totalItens = venda.itens.reduce((s,it)=>s + (it.quantidade*it.precoUnitario), 0);
+  const statusPagamentoHtml = venda.status==='fiado'
+    ? `<span class="badge badge-alerta">Fiado</span>${venda.dataPrevistaPagamento ? ` <span class="small-muted">previsto p/ ${fmtData(venda.dataPrevistaPagamento)}</span>` : ''}`
+    : `<span class="badge badge-verde">Pago</span>`;
+  const html = `
+    <button class="modal-close" onclick="Modal.closeCustom()">×</button>
+    <h3>Venda de ${fmtData(venda.data)}</h3>
+    <div class="form-grid single" style="margin-bottom:10px;">
+      <div class="field"><label>Cliente</label><div>${cliente ? escapeHtml(cliente.nome) : (venda.clienteNome ? escapeHtml(venda.clienteNome) : '<span class="small-muted">Sem cliente identificado</span>')}</div></div>
+      <div class="field" style="display:flex;gap:18px;">
+        <div><label>Status de pagamento</label><div>${statusPagamentoHtml}</div></div>
+        <div><label>Status de entrega</label><div>${badgeStatusEntregaVendaHtml(venda.statusEntrega)}</div></div>
+      </div>
+      ${venda.formaPagamento ? `<div class="field"><label>Forma de pagamento</label><div>${escapeHtml(venda.formaPagamento)}</div></div>` : ''}
+    </div>
+    <table class="data-table">
+      <thead><tr><th>Item</th><th class="num">Qtd.</th><th class="num">Preço unit.</th><th class="num">Subtotal</th></tr></thead>
+      <tbody>
+        ${venda.itens.map(it=>{
+          const ehServico = it.tipo==='servico';
+          const ficha = ehServico ? null : state.fichas.find(f=>f.id===it.fichaId);
+          const servico = ehServico ? state.servicos.find(s=>s.id===it.servicoId) : null;
+          let nome = ficha ? ficha.nome : (servico ? servico.nome : (ehServico ? 'Serviço removido' : 'Produto removido'));
+          if(it.corNome) nome += ` — ${it.corNome}`;
+          if(it.tamanho) nome += ` (Tam. ${it.tamanho})`;
+          return `<tr>
+            <td data-label="Item">${escapeHtml(nome)}</td>
+            <td data-label="Qtd." class="num">${fmtNum(it.quantidade, it.quantidade%1?2:0)}</td>
+            <td data-label="Preço unit." class="num">${fmtBRL(it.precoUnitario)}</td>
+            <td data-label="Subtotal" class="num">${fmtBRL(it.quantidade*it.precoUnitario)}</td>
+          </tr>`;
+        }).join('')}
+      </tbody>
+    </table>
+    <div style="text-align:right;margin-top:10px;font-size:13px;">
+      <div class="small-muted">Total dos itens: ${fmtBRL(totalItens)}</div>
+      ${venda.frete>0 ? `<div class="small-muted">Frete: ${fmtBRL(venda.frete)}</div>` : ''}
+      ${venda.desconto>0 ? `<div class="small-muted">Desconto (informativo): -${fmtBRL(venda.desconto)}</div>` : ''}
+      <div style="font-weight:700;font-size:16px;margin-top:4px;">Valor total: ${fmtBRL(venda.valorTotal)}</div>
+    </div>
+    ${venda.descricao ? `<div class="field" style="margin-top:12px;"><label>Descrição</label><div>${escapeHtml(venda.descricao)}</div></div>` : ''}
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="Modal.closeCustom()">Fechar</button>
+      <button class="btn btn-primary" onclick="gerarPDFVenda('${venda.id}')">📄 Gerar PDF</button>
+    </div>
+  `;
+  Modal.openCustom(html);
 }

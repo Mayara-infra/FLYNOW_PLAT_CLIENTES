@@ -686,6 +686,14 @@ function abrirAprovarOrcamento(id){
         <label>Data prevista de pagamento <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
         <input type="date" id="oap_dataPrevista">
       </div>
+      <div class="field">
+        <label>Status de entrega</label>
+        <select id="oap_statusEntrega">
+          <option value="programada" selected>Programada</option>
+          <option value="entregue">Entregue</option>
+          <option value="concluida">Concluída</option>
+        </select>
+      </div>
     </div>
     <div class="modal-actions">
       <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
@@ -707,7 +715,8 @@ async function confirmarAprovarOrcamento(id){
     categoriaId: txtInput('oap_categoriaId') || null,
     formaPagamento: txtInput('oap_formaPagamento'),
     status,
-    dataPrevistaPagamento: status==='fiado' ? (txtInput('oap_dataPrevista') || null) : null
+    dataPrevistaPagamento: status==='fiado' ? (txtInput('oap_dataPrevista') || null) : null,
+    statusEntrega: txtInput('oap_statusEntrega') || 'programada'
   };
   const r = Store.aprovarOrcamento(id, dadosVenda);
   if(r && r.erro){ showToast(r.erro, 'erro'); return; }
@@ -782,6 +791,14 @@ function abrirFormNovaVenda(){
       <div class="field" id="vd_dataPrevistaWrap" style="display:none;">
         <label>Data prevista de pagamento <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
         <input type="date" id="vd_dataPrevista">
+      </div>
+      <div class="field">
+        <label>Status de entrega</label>
+        <select id="vd_statusEntrega">
+          <option value="programada" selected>Programada</option>
+          <option value="entregue">Entregue</option>
+          <option value="concluida">Concluída</option>
+        </select>
       </div>
     </div>
 
@@ -1076,6 +1093,12 @@ async function salvarVendaDireta(){
   const formaPagamento = document.getElementById('vd_formaPagamento').value;
   const status = document.getElementById('vd_status').value;
   const dataPrevistaPagamento = status==='fiado' ? (document.getElementById('vd_dataPrevista').value || null) : null;
+  // Pedido da Mayara: "quero que os status adicione: venda programada,
+  // venda entregue, venda concluída" — escolhido uma única vez aqui, no
+  // momento da criação (sem fluxo de edição depois, por decisão explícita
+  // da Mayara).
+  const statusEntregaEl = document.getElementById('vd_statusEntrega');
+  const statusEntrega = statusEntregaEl ? statusEntregaEl.value : 'programada';
   const descontoVal = document.getElementById('vd_desconto').value;
   const desconto = descontoVal==='' ? null : (parseFloat(descontoVal)||0);
   let descricao = txtInput('vd_descricao');
@@ -1113,7 +1136,7 @@ async function salvarVendaDireta(){
 
   const venda = Store.addVenda({
     data, clienteId, clienteNome: clienteSelecionado ? clienteSelecionado.nome : '',
-    categoriaId, descricao, formaPagamento, status, desconto, dataPrevistaPagamento,
+    categoriaId, descricao, formaPagamento, status, desconto, dataPrevistaPagamento, statusEntrega,
     itens: itensEfetivos
   });
   _vd_desativarBotaoSalvar(true);
