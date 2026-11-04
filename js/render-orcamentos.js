@@ -36,6 +36,26 @@ function _orcamentoBadgeStatusHtml(status){
   const label = ORCAMENTO_STATUS_LABEL[status] || status;
   return `<span class="badge ${classe}">${escapeHtml(label)}</span>`;
 }
+/**
+ * Pedido da Mayara, com print da lista de Vendas (orçamento "ENVIADO"):
+ * "preciso de uma lista suspensa no status, para mudar" — dropdown direto
+ * na listagem, sem precisar abrir o orçamento pra trocar o status.
+ * "Aprovado" é definitivo (já virou uma venda de verdade — ver
+ * Store.updateOrcamento) — por isso, uma vez aprovado, o seletor aparece
+ * travado (disabled), mesma regra que já existia na tela de detalhe.
+ */
+function _orcamentoStatusSelectHtml(o){
+  if(o.status==='aprovado'){
+    return `<select disabled title="Aprovado é definitivo — já virou uma venda de verdade, não dá mais pra mudar o status." style="width:auto;">
+      <option selected>${escapeHtml(ORCAMENTO_STATUS_LABEL.aprovado)}</option>
+    </select>`;
+  }
+  return `<select style="width:auto;" onchange="_orc_mudarStatusLista('${o.id}', this.value)">
+    ${['rascunho','enviado','aprovado','recusado'].map(s=>
+      `<option value="${s}" ${o.status===s?'selected':''}>${escapeHtml(ORCAMENTO_STATUS_LABEL[s])}</option>`
+    ).join('')}
+  </select>`;
+}
 function _orcamentoTotal(o){
   return (o.itens||[]).reduce((s,it)=>s + (it.quantidade*it.precoUnitario), 0) + (o.frete||0);
 }
@@ -127,7 +147,7 @@ function renderListaOrcamentos(){
             <td data-label="Emissão">${fmtData(o.dataEmissao)}</td>
             <td data-label="Validade">${o.dataValidade?fmtData(o.dataValidade):'<span class="small-muted">—</span>'}${vencido?' <span class="badge badge-alerta" title="Data de validade já passou">vencido</span>':''}</td>
             <td data-label="Total" class="num">${fmtBRL(_orcamentoTotal(o))}</td>
-            <td data-label="Status">${_orcamentoBadgeStatusHtml(o.status)}</td>
+            <td data-label="Status" onclick="event.stopPropagation();">${_orcamentoStatusSelectHtml(o)}</td>
             <td data-label="" style="text-align:right;white-space:nowrap;" onclick="event.stopPropagation();">
               <button class="btn-icon" title="Arquivar" onclick="arquivarOrcamento('${o.id}')">📦</button>
               <button class="btn-icon" title="Excluir" onclick="excluirOrcamento('${o.id}')">🗑️</button>
@@ -641,6 +661,33 @@ function _orc_voltarRascunho(id){
   if(r && r.erro){ showToast(r.erro, 'erro'); return; }
   App.rerender();
   showToast('Orçamento reaberto como rascunho — já pode editar.');
+}
+/**
+ * Pedido da Mayara: lista suspensa de status direto na listagem de Vendas
+ * (ver _orcamentoStatusSelectHtml acima). Roteia pra exatamente as mesmas
+ * funções já usadas na tela de detalhe — nenhuma regra de transição nova,
+ * só um atalho mais rápido pra chamar a mesma regra de sempre (inclusive a
+ * validação de origem permitida, que mora em Store._mudarStatusOrcamento).
+ * "Aprovado" nunca é uma troca de status direta — sempre abre o mesmo modal
+ * de "Aprovar e gerar venda" da tela de detalhe, porque aprovar gera uma
+ * venda de verdade (status de pagamento, status de entrega etc.), não é só
+ * marcar um campo.
+ */
+function _orc_mudarStatusLista(id, novoStatus){
+  const orc = Store.getOrcamento(id);
+  if(!orc || novoStatus===orc.status){ App.rerender(); return; }
+  if(novoStatus==='aprovado'){
+    abrirAprovarOrcamento(id);
+    App.rerender();
+    return;
+  }
+  let r;
+  if(novoStatus==='enviado') r = Store.marcarOrcamentoEnviado(id);
+  else if(novoStatus==='recusado') r = Store.marcarOrcamentoRecusado(id);
+  else if(novoStatus==='rascunho') r = Store.voltarOrcamentoParaRascunho(id);
+  if(r && r.erro){ showToast(r.erro, 'erro'); App.rerender(); return; }
+  App.rerender();
+  showToast('Status atualizado.');
 }
 
 /* ------------------- Aprovar e gerar venda ------------------- */
