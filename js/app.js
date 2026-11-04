@@ -171,11 +171,26 @@ const ITEM_USUARIOS = {rota:'usuarios', label:'Usuários', ic:'👥'};
  * já não tinha nenhuma restrição de RLS por papel (só por empresa —
  * ver sql/003_etapa3_clientes_vendas.sql), então este ajuste foi só
  * de front-end (menu + guarda de rota).
+ *
+ * Pedido da Mayara (novo): "liberar as categorias, vendas, cartões e
+ * catálogo para o perfil de colaborador". "Vendas" aqui é a mesma rota
+ * "orcamentos" do menu do Gerente (ver comentário em NAV_GROUPS acima
+ * sobre o alias morto "vendas") — colocada junto de Entradas/Saídas,
+ * igual à ordem do grupo "Fluxo de Caixa" do Gerente. Categorias,
+ * Cartões e Catálogo entraram num grupo "Cadastros" novo, espelhando o
+ * grupo "Cadastros" do menu do Gerente. Categorias/Vendas/Cartões já
+ * não tinham NENHUMA restrição de RLS por papel (só por empresa —
+ * conferido em sql/009, sql/043 e sql/023) — mudança só de front-end.
+ * Catálogo escreve em "companies" (Store.updateMeta), que até aqui só
+ * aceitava UPDATE de company_admin — a sql/049 libera isso só para os
+ * campos do Catálogo Online (um gatilho novo barra qualquer outro
+ * campo de Configurações, mesmo que algum código tente mandar).
  */
 const ATENDENTE_NAV_GROUPS = [
   { label: null, items: [
     {rota:'entradas', label:'Entradas', ic:'💵'},
     {rota:'saidas', label:'Saídas', ic:'💸'},
+    {rota:'orcamentos', label:'Vendas', ic:'🧾'},
     {rota:'clientes', label:'Clientes', ic:'🧑‍🤝‍🧑'}
   ]},
   { label: 'Estoque', items: [
@@ -184,10 +199,15 @@ const ATENDENTE_NAV_GROUPS = [
     {rota:'movimentacoes-estoque', label:'Histórico de Estoque', ic:'🔄'},
     {rota:'controle-estoque', label:'Controle de Estoque', ic:'📋'},
     {rota:'lista-compras', label:'Lista de Compras', ic:'🛒', badge:true}
+  ]},
+  { label: 'Cadastros', items: [
+    {rota:'categorias', label:'Categorias', ic:'🏷️'},
+    {rota:'cartoes', label:'Cartões', ic:'💳'},
+    {rota:'catalogo', label:'Catálogo', ic:'🛍️'}
   ]}
 ];
 /** Rotas que o Atendente de caixa pode acessar — usado como reforço visual em App.render() (a proteção real é o RLS). */
-const ATENDENTE_ROTAS_PERMITIDAS = ['entradas','vendas','saidas','clientes','insumos','fichas','movimentacoes-estoque','controle-estoque','lista-compras'];
+const ATENDENTE_ROTAS_PERMITIDAS = ['entradas','vendas','orcamentos','saidas','clientes','insumos','fichas','movimentacoes-estoque','controle-estoque','lista-compras','categorias','cartoes','catalogo'];
 const TITULOS = {
   'dashboard':['Dashboard','Visão geral do seu negócio'],
   'entradas':['Entradas','Registre suas vendas e entradas — tudo o que entrou na empresa, num lugar só'],

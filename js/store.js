@@ -163,6 +163,7 @@ const Store = {
     if(!this._state.cartoes) this._state.cartoes = [];
     if(!this._state.comprasCartao) this._state.comprasCartao = [];
     if(!this._state.fretes) this._state.fretes = [];
+    if(!this._state.orcamentos) this._state.orcamentos = [];
     if(this._state.meta.catalogoPermiteRetirada==null) this._state.meta.catalogoPermiteRetirada = true;
     // Ajuste 19, ponto 2 — recalculado a cada leitura (nunca persistido)
     // para nunca depender de passar por addEntrada/updateEntrada: cobre
