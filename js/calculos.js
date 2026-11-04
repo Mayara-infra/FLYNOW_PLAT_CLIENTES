@@ -18,23 +18,26 @@ const Calc = {
 
   /* ---------------------------------------------------------------
      CONVERSÃO DE UNIDADES
-     Famílias com conversão automática: peso (kg/g) e volume (l/ml) e
-     contagem (unidade/dúzia). "Caixa", "pacote" e "outra" não têm um
-     tamanho padrão — por isso são tratadas como unidades fechadas: a
-     conversão só é automática se a unidade de uso for igual à unidade
-     de compra; caso contrário, a quantidade é usada como está e um
-     aviso é mostrado na tela.
+     Famílias com conversão automática: peso (kg/g), volume (l/ml),
+     comprimento (m/cm — pedido da Mayara, ex: insumo "treliça" comprado
+     por metro) e contagem (unidade/dúzia). "Caixa", "pacote" e "outra"
+     não têm um tamanho padrão — por isso são tratadas como unidades
+     fechadas: a conversão só é automática se a unidade de uso for igual
+     à unidade de compra; caso contrário, a quantidade é usada como está
+     e um aviso é mostrado na tela.
   --------------------------------------------------------------- */
   FAMILIAS_UNIDADE: {
     kg: 'peso', g: 'peso',
     l: 'volume', ml: 'volume',
+    m: 'comprimento', cm: 'comprimento',
     un: 'contagem', dz: 'contagem',
     cx: 'fechada', pacote: 'fechada', outra: 'fechada'
   },
-  FATORES_UNIDADE: { kg:1000, g:1, l:1000, ml:1, un:1, dz:12, cx:1, pacote:1, outra:1 },
+  FATORES_UNIDADE: { kg:1000, g:1, l:1000, ml:1, m:100, cm:1, un:1, dz:12, cx:1, pacote:1, outra:1 },
   UNIDADES_DISPONIVEIS: [
     {valor:'kg', label:'kg'}, {valor:'g', label:'g'},
     {valor:'l', label:'litro'}, {valor:'ml', label:'ml'},
+    {valor:'m', label:'m'}, {valor:'cm', label:'cm'},
     {valor:'un', label:'unidade'}, {valor:'dz', label:'dúzia'},
     {valor:'cx', label:'caixa'}, {valor:'pacote', label:'pacote'},
     {valor:'outra', label:'outra'}

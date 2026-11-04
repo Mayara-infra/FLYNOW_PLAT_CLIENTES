@@ -86,6 +86,8 @@ function _parseUnidadeImportada(valor){
   if(/^g$|grama/.test(s)) return 'g';
   if(/^l$|litro/.test(s)) return 'l';
   if(/^ml|mililitro/.test(s)) return 'ml';
+  if(/^cm|centimetro/.test(s)) return 'cm';
+  if(/^m$|metro/.test(s)) return 'm';
   if(/^un|unidade|peca|pc$/.test(s)) return 'un';
   if(/^dz|duzia/.test(s)) return 'dz';
   if(/^cx|caixa/.test(s)) return 'cx';

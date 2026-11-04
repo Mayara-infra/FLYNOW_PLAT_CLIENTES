@@ -343,7 +343,7 @@ function _piAtualizarUnidades(insumoPreparadoId){
   selUnidade.innerHTML = opcoes.map(u=>`<option value="${u}">${u}</option>`).join('');
   document.getElementById('pi_help').textContent = familia==='fechada'
     ? `Este ingrediente foi comprado em "${ingrediente.unidadeCompra}" — use a mesma unidade aqui.`
-    : `Você pode usar qualquer unidade de ${familia==='peso'?'peso':familia==='volume'?'volume':'contagem'} — a conversão é automática.`;
+    : `Você pode usar qualquer unidade de ${familia==='peso'?'peso':familia==='volume'?'volume':familia==='comprimento'?'comprimento':'contagem'} — a conversão é automática.`;
   _piAtualizarPreview();
 }
 

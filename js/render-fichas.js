@@ -1050,7 +1050,7 @@ function atualizarUnidadesUso(){
   selUnidade.innerHTML = opcoes.map(u=>`<option value="${u}">${u}</option>`).join('');
   document.getElementById('ai_help').textContent = familia==='fechada'
     ? `Este insumo foi comprado em "${insumo.unidadeCompra}" — use a mesma unidade na ficha técnica.`
-    : `Você pode usar qualquer unidade de ${familia==='peso'?'peso':familia==='volume'?'volume':'contagem'} — a conversão é automática.`;
+    : `Você pode usar qualquer unidade de ${familia==='peso'?'peso':familia==='volume'?'volume':familia==='comprimento'?'comprimento':'contagem'} — a conversão é automática.`;
   atualizarPreviewItemFicha();
 }
 
