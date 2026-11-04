@@ -50,8 +50,11 @@ function renderOrcamentos(root){
   window._filtroStatusOrcamentos = 'todos';
   root.innerHTML = `
     <div class="toolbar-row">
-      <p class="small-muted" style="margin:0;">Monte um orçamento com vários produtos para um cliente — imprima/gere o PDF pra enviar, e aprove quando ele fechar negócio: vira venda de verdade na hora (desconta estoque e já lança no Fluxo de Caixa).</p>
-      <div class="actions"><button class="btn btn-primary" onclick="abrirFormOrcamento()">+ Novo orçamento</button></div>
+      <p class="small-muted" style="margin:0;">Monte um orçamento com vários produtos para um cliente — imprima/gere o PDF pra enviar, e aprove quando ele fechar negócio: vira venda de verdade na hora (desconta estoque e já lança no Fluxo de Caixa). Ou, se já fechou negócio, pule direto para "Nova venda".</p>
+      <div class="actions" style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-secondary" onclick="abrirFormNovaVenda()">+ Nova venda</button>
+        <button class="btn btn-primary" onclick="abrirFormOrcamento()">+ Novo orçamento</button>
+      </div>
     </div>
     <div class="toolbar-row" style="margin-bottom:12px;">
       <div class="field" style="margin:0;max-width:320px;flex:1;">
@@ -88,7 +91,7 @@ function renderListaOrcamentos(){
   const card = document.getElementById('cardOrcamentos');
   if(!card) return;
   if(state.orcamentos.length===0){
-    card.innerHTML = `<div class="empty-state"><div class="ic">🧾</div><h3>Nenhum orçamento criado ainda</h3><p class="small-muted">Monte um orçamento com vários produtos pra um cliente, imprima/gere o PDF pra enviar, e aprove quando ele fechar — vira venda de verdade na hora.</p><button class="btn btn-primary" onclick="abrirFormOrcamento()">+ Novo orçamento</button></div>`;
+    card.innerHTML = `<div class="empty-state"><div class="ic">🧾</div><h3>Nenhum orçamento criado ainda</h3><p class="small-muted">Monte um orçamento com vários produtos pra um cliente, imprima/gere o PDF pra enviar, e aprove quando ele fechar — vira venda de verdade na hora. Se já fechou negócio, registre direto em "Nova venda".</p><div class="actions" style="justify-content:center;gap:8px;flex-wrap:wrap;"><button class="btn btn-secondary" onclick="abrirFormNovaVenda()">+ Nova venda</button><button class="btn btn-primary" onclick="abrirFormOrcamento()">+ Novo orçamento</button></div></div>`;
     return;
   }
   const clientesPorId = Object.fromEntries(state.clientes.map(c=>[c.id,c]));
@@ -702,4 +705,402 @@ async function confirmarAprovarOrcamento(id){
   if(r.venda && r.venda._prontoEscrita) await r.venda._prontoEscrita;
   App.rerender();
   showToast('Orçamento aprovado — venda gerada com sucesso.');
+}
+
+/* =====================================================================
+   NOVA VENDA (direta, com vários itens) — pedido da Mayara: "quero que
+   em vendas eu consiga fazer um orçamento e uma venda direta, então ao
+   lado do novo orçamento fique nova venda".
+   ---------------------------------------------------------------------
+   Diferente do Orçamento (documento/proposta que só vira venda quando
+   aprovada) e diferente da "Nova entrada" de Entradas (um item só, ver
+   abrirFormLancamento em js/render-vendas.js) — aqui dá pra montar um
+   carrinho com VÁRIOS produtos/serviços de uma vez, pra um cliente, sem
+   nenhum orçamento no meio: ao clicar em "Registrar venda", já chama
+   Store.addVenda com todos os itens de uma vez só — mesmo motor de
+   sempre (desconta estoque de cada item e gera a Entrada financeira,
+   se marcada como paga).
+
+   Reaproveita funções que já existem em js/render-vendas.js
+   (_lanc_htmlOpcoesItem/_lanc_htmlOpcoesCor/_lanc_htmlOpcoesTamanho/
+   _precoSugeridoOuAtual) — são funções globais, não precisam ser
+   duplicadas aqui.
+   ===================================================================== */
+function abrirFormNovaVenda(){
+  const state = Store.get();
+  const categorias = state.categorias.filter(c=>c.tipo==='entrada');
+  const hoje = new Date().toISOString().substring(0,10);
+  window._vendaItens = [];
+  window._vdTipoItem = state.fichas.length>0 ? 'produto' : 'servico';
+  const temAmbosTipos = state.fichas.length>0 && state.servicos.length>0;
+  const html = `
+    <button class="modal-close" onclick="Modal.closeCustom()">×</button>
+    <h3>Nova venda</h3>
+    <p class="small-muted" style="margin-top:-6px;">Registre uma venda com um ou mais produtos/serviços pra um cliente — diferente do orçamento, vira venda de verdade na hora (desconta estoque e já lança em Entradas, se marcada como paga).</p>
+    <div class="form-grid">
+      <div class="field"><label>Data <span class="req">*</span></label><input type="date" id="vd_data" value="${hoje}"></div>
+      <div class="field">
+        <label>Cliente <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+        <select id="vd_clienteId">
+          <option value="">Sem cliente identificado</option>
+          ${state.clientes.map(c=>`<option value="${c.id}">${escapeHtml(c.nome)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="field">
+        <label>Categoria</label>
+        <select id="vd_categoria" onchange="_vd_categoriaEscolhidaManualmente()">
+          <option value="">Sem categoria</option>
+          ${categorias.map(c=>`<option value="${c.id}">${escapeHtml(c.nome)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="field">
+        <label>Forma de pagamento</label>
+        <select id="vd_formaPagamento">
+          <option value="">Não informado</option>
+          ${FORMAS_PAGAMENTO.map(f=>`<option value="${f}">${f}</option>`).join('')}
+        </select>
+      </div>
+      <div class="field">
+        <label>Status</label>
+        <select id="vd_status">
+          <option value="pago">Pago (gera a entrada agora)</option>
+          <option value="fiado">Fiado / a receber (só gera a entrada quando for recebido)</option>
+        </select>
+      </div>
+    </div>
+
+    <hr class="divider">
+    <h4 style="margin-bottom:6px;">Produtos / serviços desta venda</h4>
+    <div class="form-grid single" id="vd_staging">
+      ${temAmbosTipos ? `
+      <div class="field">
+        <select id="vd_tipoItem" onchange="_vd_mudarTipoItem(this.value)" style="max-width:170px;">
+          <option value="produto" selected>Produto</option>
+          <option value="servico">Serviço</option>
+        </select>
+      </div>` : ''}
+      <div class="field">
+        <label id="vd_itemLabel">${window._vdTipoItem==='servico'?'Serviço':'Produto'} <span class="req">*</span></label>
+        <input type="text" class="busca-mini" id="vd_busca" placeholder="Buscar..." oninput="filtrarSelectPorTexto(this,'vd_item')" style="margin-bottom:4px;">
+        <select id="vd_item" onchange="_vd_mudarItem()">
+          ${_lanc_htmlOpcoesItem(window._vdTipoItem, state)}
+        </select>
+      </div>
+      <div class="field" id="vd_corWrap" style="display:none;">
+        <label>Cor <span class="req">*</span></label>
+        <select id="vd_cor" onchange="_vd_mudarCor()"></select>
+      </div>
+      <div class="field" id="vd_tamanhoWrap" style="display:none;">
+        <label>Tamanho <span class="req">*</span></label>
+        <select id="vd_tamanho"></select>
+      </div>
+      <div class="field" style="display:flex;gap:10px;">
+        <div style="flex:1;"><label>Quantidade</label><input type="number" min="0.01" step="0.01" id="vd_qtd" value="1" oninput="_vd_atualizarSubtotalStaging()"></div>
+        <div style="flex:1;"><label>Preço unitário</label><div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="vd_precoUnit" value="0.00" oninput="_vd_atualizarSubtotalStaging()"></div></div>
+      </div>
+      <div class="actions" style="margin-top:2px;">
+        <span class="small-muted" id="vd_subtotalStaging" style="margin-right:auto;align-self:center;"></span>
+        <button class="btn btn-secondary btn-sm" onclick="_vd_adicionarItem()">+ Adicionar item</button>
+      </div>
+    </div>
+    <div id="vd_carrinho" style="margin-top:10px;"></div>
+
+    <hr class="divider">
+    <div class="form-grid">
+      <div class="field"><label>Observação/Descrição <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label><input type="text" id="vd_descricao" placeholder="Opcional"></div>
+      <div class="field"><label>Desconto <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label><div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="vd_desconto" placeholder="0,00" oninput="_vd_recalcularTotal()"></div></div>
+      <div class="field">
+        <label>Valor total <span class="req">*</span></label>
+        <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="vd_valor" value="0.00" placeholder="0,00"></div>
+        <span class="error-msg">Informe um valor válido (maior ou igual a zero).</span>
+      </div>
+    </div>
+    <div id="vd_avisoEstoque"></div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
+      <button class="btn btn-primary" id="vd_btnSalvar" onclick="salvarVendaDireta()">Registrar venda</button>
+    </div>
+  `;
+  Modal.openCustom(html);
+  _vd_renderCarrinho();
+}
+function _vd_mudarTipoItem(tipo){
+  window._vdTipoItem = tipo==='servico' ? 'servico' : 'produto';
+  const state = Store.get();
+  const select = document.getElementById('vd_item');
+  if(select) select.innerHTML = _lanc_htmlOpcoesItem(window._vdTipoItem, state);
+  const busca = document.getElementById('vd_busca');
+  if(busca) busca.value = '';
+  const label = document.getElementById('vd_itemLabel');
+  if(label) label.innerHTML = `${window._vdTipoItem==='servico'?'Serviço':'Produto'} <span class="req">*</span>`;
+  _vd_mudarItem();
+}
+function _vd_mudarItem(){
+  const state = Store.get();
+  const itemId = document.getElementById('vd_item').value;
+  const ehServico = window._vdTipoItem==='servico';
+  const ficha = (itemId && !ehServico) ? state.fichas.find(f=>f.id===itemId) : null;
+  const servico = (itemId && ehServico) ? state.servicos.find(s=>s.id===itemId) : null;
+  const wrapCor = document.getElementById('vd_corWrap');
+  const selectCor = document.getElementById('vd_cor');
+  const wrapTamanho = document.getElementById('vd_tamanhoWrap');
+  const selectTamanho = document.getElementById('vd_tamanho');
+  if(ficha && ficha.temCor){
+    wrapCor.style.display = '';
+    selectCor.innerHTML = _lanc_htmlOpcoesCor(ficha);
+    wrapTamanho.style.display = 'none';
+    selectTamanho.innerHTML = '';
+  }else{
+    wrapCor.style.display = 'none';
+    selectCor.innerHTML = '';
+    if(ficha && ficha.temVariacao){
+      wrapTamanho.style.display = '';
+      selectTamanho.innerHTML = _lanc_htmlOpcoesTamanho(ficha, null);
+    }else{
+      wrapTamanho.style.display = 'none';
+      selectTamanho.innerHTML = '';
+    }
+  }
+  const precoEl = document.getElementById('vd_precoUnit');
+  if(precoEl) precoEl.value = ficha ? _precoSugeridoOuAtual(ficha).toFixed(2) : (servico ? (Number(servico.valor)||0).toFixed(2) : '0.00');
+  _vd_atualizarSubtotalStaging();
+}
+function _vd_mudarCor(){
+  const state = Store.get();
+  const itemId = document.getElementById('vd_item').value;
+  const ficha = (itemId && window._vdTipoItem!=='servico') ? state.fichas.find(f=>f.id===itemId) : null;
+  const corId = document.getElementById('vd_cor').value || null;
+  const wrapTamanho = document.getElementById('vd_tamanhoWrap');
+  const selectTamanho = document.getElementById('vd_tamanho');
+  if(ficha && ficha.temVariacao && corId){
+    wrapTamanho.style.display = '';
+    selectTamanho.innerHTML = _lanc_htmlOpcoesTamanho(ficha, corId);
+  }else{
+    wrapTamanho.style.display = 'none';
+    selectTamanho.innerHTML = '';
+  }
+  _vd_atualizarSubtotalStaging();
+}
+function _vd_atualizarSubtotalStaging(){
+  const qtd = parseFloat(document.getElementById('vd_qtd')?.value) || 0;
+  const preco = parseFloat(document.getElementById('vd_precoUnit')?.value) || 0;
+  const el = document.getElementById('vd_subtotalStaging');
+  if(el) el.textContent = qtd>0 ? `Subtotal: ${fmtBRL(qtd*preco)}` : '';
+}
+/** Puxa a categoria de entrada a partir do cadastro do produto escolhido — mesmo princípio de _lanc_puxarCategoriaDoProduto (js/render-vendas.js), nunca sobrescreve uma categoria já escolhida manualmente. */
+function _vd_categoriaEscolhidaManualmente(){
+  const select = document.getElementById('vd_categoria');
+  if(select) select.dataset.manual = '1';
+}
+function _vd_puxarCategoriaDoProduto(ficha){
+  const selectCategoria = document.getElementById('vd_categoria');
+  if(!ficha || !ficha.categoria || !selectCategoria) return;
+  if(selectCategoria.value && selectCategoria.dataset.manual==='1') return;
+  const categoria = Store.obterOuCriarCategoriaEntradaPorNome(ficha.categoria);
+  if(!categoria) return;
+  const jaExisteOption = [...selectCategoria.options].some(op=>op.value===categoria.id);
+  if(!jaExisteOption) selectCategoria.insertAdjacentHTML('beforeend', `<option value="${categoria.id}">${escapeHtml(categoria.nome)}</option>`);
+  selectCategoria.value = categoria.id;
+}
+/** Valida o item escolhido na área de montagem e empilha no carrinho em memória (window._vendaItens). Devolve false (e mostra o toast) se alguma validação falhar — usado também por salvarVendaDireta() pra "aproveitar" um item deixado selecionado sem ter clicado em "+ Adicionar item". */
+function _vd_adicionarItem(){
+  const state = Store.get();
+  const itemId = document.getElementById('vd_item').value;
+  if(!itemId){ showToast('Selecione um produto ou serviço.', 'erro'); return false; }
+  const ehServico = window._vdTipoItem==='servico';
+  const ficha = ehServico ? null : state.fichas.find(f=>f.id===itemId);
+  const servico = ehServico ? state.servicos.find(s=>s.id===itemId) : null;
+  const nomeItem = ficha ? ficha.nome : (servico ? servico.nome : '');
+  const qtd = parseFloat(document.getElementById('vd_qtd').value) || 0;
+  if(qtd<=0){ showToast('Informe uma quantidade maior que zero.', 'erro'); return false; }
+  const precoUnit = parseFloat(document.getElementById('vd_precoUnit').value);
+  if(isNaN(precoUnit) || precoUnit<0){ showToast('Informe um preço unitário válido.', 'erro'); return false; }
+  let tamanho = null, corId = null, corNome = null;
+  if(ficha && ficha.temCor){
+    corId = document.getElementById('vd_cor').value;
+    if(!corId){ showToast('Escolha a cor deste produto.', 'erro'); return false; }
+    const cor = (ficha.cores||[]).find(c=>c.id===corId);
+    corNome = cor ? cor.nome : null;
+    tamanho = document.getElementById('vd_tamanho').value || null;
+    if(ficha.temVariacao && !tamanho){ showToast('Escolha o tamanho desta cor.', 'erro'); return false; }
+  }else if(ficha && ficha.temVariacao){
+    tamanho = document.getElementById('vd_tamanho').value;
+    if(!tamanho){ showToast('Escolha o tamanho deste produto.', 'erro'); return false; }
+  }
+  window._vendaItens.push({
+    tipo: ehServico?'servico':'produto', fichaId: ehServico?null:itemId, servicoId: ehServico?itemId:null,
+    nome: nomeItem, quantidade: qtd, precoUnitario: precoUnit, tamanho, corId, corNome
+  });
+  if(ficha) _vd_puxarCategoriaDoProduto(ficha);
+  document.getElementById('vd_item').value = '';
+  document.getElementById('vd_busca').value = '';
+  document.getElementById('vd_qtd').value = '1';
+  _vd_mudarItem();
+  _vd_renderCarrinho();
+  _vd_recalcularTotal();
+  showToast(`${nomeItem} adicionado à venda.`);
+  return true;
+}
+function _vd_editarItem(idx, campo, valor){
+  const v = parseFloat(valor);
+  if(!window._vendaItens[idx]) return;
+  window._vendaItens[idx][campo] = isNaN(v) || v<0 ? 0 : v;
+  _vd_renderCarrinho();
+  _vd_recalcularTotal();
+}
+function _vd_removerItem(idx){
+  window._vendaItens.splice(idx,1);
+  _vd_renderCarrinho();
+  _vd_recalcularTotal();
+}
+function _vd_renderCarrinho(){
+  const div = document.getElementById('vd_carrinho');
+  if(!div) return;
+  const itens = window._vendaItens || [];
+  if(itens.length===0){
+    div.innerHTML = `<p class="small-muted">Nenhum item adicionado ainda — a venda pode ficar sem nenhum produto/serviço vinculado também (ex: um recebimento avulso), preenchendo só o Valor total mais abaixo.</p>`;
+    return;
+  }
+  div.innerHTML = `
+    <div style="overflow-x:auto;">
+    <table class="data-table">
+      <thead><tr><th>Item</th><th class="num">Qtd</th><th class="num">Preço unit.</th><th class="num">Subtotal</th><th></th></tr></thead>
+      <tbody>
+        ${itens.map((it,idx)=>`
+          <tr>
+            <td data-label="Item">${escapeHtml(it.nome)}${it.corNome?` · ${escapeHtml(it.corNome)}`:''}${it.tamanho?` · Tam. ${escapeHtml(it.tamanho)}`:''}</td>
+            <td data-label="Qtd" class="num"><input type="number" min="0.01" step="0.01" value="${it.quantidade}" style="width:70px;text-align:right;" onchange="_vd_editarItem(${idx},'quantidade',this.value)"></td>
+            <td data-label="Preço unit." class="num"><div class="prefix-wrap" style="justify-content:flex-end;"><span class="prefix">R$</span><input type="number" min="0" step="0.01" value="${it.precoUnitario}" style="width:90px;text-align:right;" onchange="_vd_editarItem(${idx},'precoUnitario',this.value)"></div></td>
+            <td data-label="Subtotal" class="num"><b>${fmtBRL(it.quantidade*it.precoUnitario)}</b></td>
+            <td data-label="" style="text-align:right;"><button class="btn-icon" title="Remover" onclick="_vd_removerItem(${idx})">🗑️</button></td>
+          </tr>
+        `).join('')}
+      </tbody>
+      <tfoot>
+        <tr style="font-weight:700;border-top:2px solid var(--borda);">
+          <td data-label="" colspan="3">Total dos itens</td>
+          <td data-label="Total dos itens" class="num">${fmtBRL(itens.reduce((s,it)=>s+it.quantidade*it.precoUnitario,0))}</td>
+          <td data-label=""></td>
+        </tr>
+      </tfoot>
+    </table>
+    </div>
+  `;
+  _vd_atualizarAvisoEstoque();
+}
+/** Avisa (texto único, somando todos os itens do carrinho) quando algum produto vai ficar sem estoque ou negativo — nunca bloqueia a venda, só avisa (mesma decisão já usada em "Nova entrada"). */
+function _vd_atualizarAvisoEstoque(){
+  const state = Store.get();
+  const el = document.getElementById('vd_avisoEstoque');
+  if(!el) return;
+  const avisos = [];
+  const somaPorChave = {};
+  (window._vendaItens||[]).forEach(it=>{
+    if(it.tipo!=='produto' || !it.fichaId) return;
+    const chave = it.fichaId+'|'+(it.corId||'')+'|'+(it.tamanho!=null?it.tamanho:'');
+    somaPorChave[chave] = (somaPorChave[chave]||0) + (Number(it.quantidade)||0);
+  });
+  Object.keys(somaPorChave).forEach(chave=>{
+    const [fichaId, corId, tamanho] = chave.split('|');
+    const ficha = state.fichas.find(f=>f.id===fichaId);
+    if(!ficha) return;
+    const qtd = somaPorChave[chave];
+    if(ficha.temVariacao && tamanho){
+      const variacao = (ficha.variacoes||[]).find(v=>v.tamanho===tamanho && (v.corId||'')===corId);
+      if(variacao){
+        const restante = variacao.estoqueQtd - qtd;
+        if(restante<0) avisos.push(`${ficha.nome} (tam. ${tamanho}) vai ficar sem estoque (ou negativo)`);
+      }
+    }else if(ficha.estoqueQtd!=null){
+      const restante = ficha.estoqueQtd - qtd;
+      if(restante<0) avisos.push(`${ficha.nome} vai ficar sem estoque (ou negativo)`);
+    }
+  });
+  el.innerHTML = avisos.length>0 ? `<div class="small-muted" style="margin-top:6px;color:var(--alerta,#b45309);">⚠️ ${avisos.map(escapeHtml).join('; ')}</div>` : '';
+}
+/** Recalcula "Valor total" automaticamente a partir do carrinho (soma dos itens, menos o desconto informado) — some quando o carrinho está vazio (nesse caso o campo fica totalmente manual, pra um recebimento sem produto vinculado). */
+function _vd_recalcularTotal(){
+  const itens = window._vendaItens || [];
+  if(itens.length===0) return;
+  const soma = itens.reduce((s,it)=>s+it.quantidade*it.precoUnitario, 0);
+  const desconto = parseFloat(document.getElementById('vd_desconto')?.value) || 0;
+  const valorEl = document.getElementById('vd_valor');
+  if(valorEl) valorEl.value = Math.max(0, soma-desconto).toFixed(2);
+}
+async function salvarVendaDireta(){
+  // Se ainda tem um item escolhido na área de montagem (selecionado mas sem
+  // clicar em "+ Adicionar item"), tenta empilhar ele primeiro — evita
+  // obrigar esse clique extra numa venda de 1 item só.
+  const itemStagedId = document.getElementById('vd_item')?.value;
+  if(itemStagedId){
+    if(!_vd_adicionarItem()) return;
+  }
+  const itens = window._vendaItens || [];
+  if(itens.length===0){ showToast('Adicione ao menos um produto ou serviço.', 'erro'); return; }
+
+  const data = document.getElementById('vd_data').value;
+  const valorStr = document.getElementById('vd_valor').value;
+  const valor = parseFloat(valorStr);
+  const dataInvalida = !data;
+  const valorInvalido = isNaN(valor) || valor<0 || valorStr==='';
+  setErro('vd_data', dataInvalida);
+  setErro('vd_valor', valorInvalido);
+  if(dataInvalida || valorInvalido){ showToast('Verifique os campos destacados.', 'erro'); return; }
+
+  const state = Store.get();
+  const clienteId = document.getElementById('vd_clienteId').value || null;
+  const clienteSelecionado = clienteId ? state.clientes.find(c=>c.id===clienteId) : null;
+  const categoriaId = document.getElementById('vd_categoria').value || null;
+  const formaPagamento = document.getElementById('vd_formaPagamento').value;
+  const status = document.getElementById('vd_status').value;
+  const descontoVal = document.getElementById('vd_desconto').value;
+  const desconto = descontoVal==='' ? null : (parseFloat(descontoVal)||0);
+  let descricao = txtInput('vd_descricao');
+  if(!descricao){
+    descricao = itens.length===1 ? itens[0].nome : `Venda (${itens.length} itens): ${itens.slice(0,4).map(it=>it.nome).join(', ')}${itens.length>4?'...':''}`;
+  }
+
+  // "Valor total" é sempre a palavra final (mesmo princípio já usado em
+  // "Nova entrada", js/render-vendas.js) — por isso reconstruímos o preço
+  // unitário efetivo de cada item PROPORCIONALMENTE ao preço original de
+  // cada um, pra soma bater exatamente com o valor digitado/ajustado na mão
+  // (ex: quando a usuária aplicou um desconto ou editou o total direto).
+  const somaBruta = itens.reduce((s,it)=>s+it.quantidade*it.precoUnitario, 0);
+  const fator = somaBruta>0 ? valor/somaBruta : 0;
+  // O último item absorve a diferença de centavos que sobra do arredondamento
+  // dos outros — sem isso, a soma dos itens quase nunca bate EXATAMENTE com o
+  // valor digitado (ex: 400/450 gera dízimas como 88,888...), e o valor final
+  // da venda/Entrada saía com um ou dois centavos de diferença do que a
+  // usuária realmente editou no campo "Valor total".
+  let somaParcial = 0;
+  const itensEfetivos = itens.map((it, idx) => {
+    let precoFinal;
+    if(idx < itens.length-1){
+      precoFinal = Math.round(it.precoUnitario*fator*100)/100;
+      somaParcial += precoFinal*it.quantidade;
+    }else{
+      const restante = valor - somaParcial;
+      precoFinal = it.quantidade>0 ? Math.round((restante/it.quantidade)*100)/100 : 0;
+    }
+    return {
+      tipo: it.tipo, fichaId: it.fichaId, servicoId: it.servicoId, quantidade: it.quantidade,
+      precoUnitario: Math.max(0, precoFinal), tamanho: it.tamanho, corId: it.corId, corNome: it.corNome
+    };
+  });
+
+  const venda = Store.addVenda({
+    data, clienteId, clienteNome: clienteSelecionado ? clienteSelecionado.nome : '',
+    categoriaId, descricao, formaPagamento, status, desconto,
+    itens: itensEfetivos
+  });
+  _vd_desativarBotaoSalvar(true);
+  await venda._prontoEscrita;
+  Modal.closeCustom();
+  App.rerender();
+  showToast(status==='pago' ? 'Venda registrada e estoque atualizado.' : 'Registrado como fiado (a receber).');
+}
+/** Desabilita o botão "Registrar venda" enquanto espera a gravação terminar no banco — evita clique duplo (mesmo padrão de _lancDesativarBotaoSalvar, js/render-vendas.js). */
+function _vd_desativarBotaoSalvar(desativado){
+  const btn = document.getElementById('vd_btnSalvar');
+  if(btn) btn.disabled = !!desativado;
 }
