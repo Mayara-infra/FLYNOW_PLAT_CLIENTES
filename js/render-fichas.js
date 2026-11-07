@@ -92,6 +92,8 @@ function renderListaFichas(){
       <span id="fi_contagemSelecao" class="small-muted">${selecionados.size} selecionado(s)</span>
       <div class="actions">
         <button class="btn btn-secondary btn-sm" onclick="_fi_limparSelecao()">Cancelar seleção</button>
+        <button class="btn btn-secondary btn-sm" onclick="marcarTipoFichasSelecionadas('revenda')">🏷️ Marcar como Revenda</button>
+        <button class="btn btn-secondary btn-sm" onclick="marcarTipoFichasSelecionadas('fabricado')">🏷️ Marcar como Fabricado</button>
         <button class="btn btn-secondary btn-sm" onclick="arquivarFichasSelecionadas()">📦 Arquivar selecionados</button>
         <button class="btn btn-ghost btn-sm" onclick="excluirFichasSelecionadas()">🗑️ Excluir selecionados</button>
       </div>
@@ -203,6 +205,30 @@ function excluirFichasSelecionadas(){
     msg += `${msg?' ':''}${bloqueados.length} não puderam ser excluídos porque já foram vendidos: ${bloqueados.slice(0,5).join(', ')}${bloqueados.length>5?` e mais ${bloqueados.length-5}`:''}.`;
   }
   showToast(msg || 'Nenhum produto foi excluído.', bloqueados.length>0 ? 'erro' : undefined);
+  App.rerender();
+}
+
+/**
+ * Muda o tipo (Fabricado/Revenda) de todos os produtos marcados de uma vez
+ * só. Pedido direto da Mayara: importou 848 produtos de uma planilha sem
+ * coluna de Tipo (ver README 104/105) e todos vieram como "Fabricado" — o
+ * padrão que já existia — quando na real eram produtos de revenda
+ * (código de barras, comprados prontos). Em vez de abrir produto por
+ * produto no formulário de edição e trocar o "Tipo de produto" um a um,
+ * ela seleciona os que quer corrigir (dá pra combinar com o filtro "Tipo"
+ * no topo da tela, e com "Selecionar todos") e corrige todos de uma vez.
+ * Não toca em mais nenhum campo da ficha (preço, estoque, receita) — é
+ * exatamente o mesmo efeito de trocar o campo "Tipo de produto" no
+ * formulário de edição individual, só que em massa.
+ */
+function marcarTipoFichasSelecionadas(tipo){
+  const ids = Array.from(window._fichasSelecionadas);
+  if(ids.length===0) return;
+  const label = tipo==='revenda' ? 'Revenda' : 'Fabricado';
+  if(!confirmar(`Marcar ${ids.length} produto(s) selecionado(s) como "${label}"? Só o campo Tipo muda — preço, estoque e o resto continuam iguais.`)) return;
+  ids.forEach(id=>Store.updateFicha(id, { tipoProduto: tipo }));
+  window._fichasSelecionadas.clear();
+  showToast(`${ids.length} produto(s) marcado(s) como "${label}".`);
   App.rerender();
 }
 

@@ -190,6 +190,14 @@ function _htmlImportarMapeamento(){
     <option value="-1" ${campoSelecionado===-1?'selected':''}>— Não importar —</option>
     ${st.headers.map((h,i)=>`<option value="${i}" ${campoSelecionado===i?'selected':''}>${escapeHtml(h||`(coluna ${i+1})`)}</option>`).join('')}
   `;
+  // Pedido da Mayara: a planilha dela não tem coluna de "Tipo", e os 848
+  // produtos importados vieram todos como "Fabricado" (o padrão fixo que
+  // já existia) — ela queria que ficassem "Revenda". Em vez de trocar o
+  // padrão fixo pra todo mundo (o que mudaria o comportamento de qualquer
+  // outra empresa que também não tenha coluna de Tipo), este seletor deixa
+  // CADA IMPORTAÇÃO escolher o próprio padrão — mesmo padrão já usado em
+  // "Sem coluna de Unidade: usar como padrão" na importação de Insumos.
+  const temColunaTipo = st.mapeamento.tipoProduto!=null && st.mapeamento.tipoProduto!==-1;
   const linhasPreview = st.linhas.slice(0,5);
   return `
     <p class="small-muted">Arquivo: <b>${escapeHtml(st.nomeArquivo)}</b> — ${st.linhas.length} linha(s) de produto encontrada(s). Confira se cada campo abaixo está apontando para a coluna certa (o sistema já tenta adivinhar).</p>
@@ -206,6 +214,13 @@ function _htmlImportarMapeamento(){
           </select>
         </div>
       `).join('')}
+      <div class="field" id="imp_prod_campoTipoPadrao" style="${temColunaTipo?'display:none;':''}">
+        <label>Sem coluna de Tipo: usar como padrão</label>
+        <select id="imp_prod_tipoPadrao">
+          <option value="fabricado">Fabricado (tem receita, usa insumos)</option>
+          <option value="revenda">Revenda (comprado pronto, sem receita)</option>
+        </select>
+      </div>
     </div>
     <div class="card-header" style="margin-top:14px;"><h2 style="font-size:14px;">Prévia (primeiras ${linhasPreview.length} linhas do arquivo)</h2></div>
     <div style="overflow-x:auto;">
@@ -225,6 +240,10 @@ function _htmlImportarMapeamento(){
 
 function _importarProdutos_mudarMapeamento(campo, valor){
   window._importarProdutos.mapeamento[campo] = parseInt(valor, 10);
+  if(campo==='tipoProduto'){
+    const div = document.getElementById('imp_prod_campoTipoPadrao');
+    if(div) div.style.display = (parseInt(valor,10)===-1) ? '' : 'none';
+  }
 }
 
 function _importarProdutos_confirmar(){
@@ -238,6 +257,14 @@ function _importarProdutos_confirmar(){
     return (idx==null || idx===-1) ? null : linha[idx];
   };
   const mapeado = (campo) => { const idx = st.mapeamento[campo]; return idx!=null && idx!==-1; };
+  // Padrão escolhido na tela de mapeamento quando a planilha não tem coluna
+  // de Tipo (ver _htmlImportarMapeamento) — só entra em jogo na CRIAÇÃO de
+  // produto novo, igual a categoria/unidadeVenda/código/fornecedor abaixo;
+  // nunca sobrescreve o tipo de um produto já cadastrado que esteja sendo
+  // atualizado por nome (mesma regra: coluna não mapeada nunca apaga dado
+  // que já existia).
+  const tipoProdutoPadraoEl = document.getElementById('imp_prod_tipoPadrao');
+  const tipoProdutoPadrao = tipoProdutoPadraoEl ? tipoProdutoPadraoEl.value : 'fabricado';
 
   // Nome (normalizado) -> id da ficha, para decidir "criar" vs. "sobrepor".
   // Atualizado a cada linha, para que duas linhas com o mesmo nome DENTRO
@@ -279,7 +306,7 @@ function _importarProdutos_confirmar(){
         nome,
         categoria: dadosCampos.categoria || 'Outros',
         unidadeVenda: dadosCampos.unidadeVenda || '1 unidade',
-        tipoProduto: dadosCampos.tipoProduto || 'fabricado',
+        tipoProduto: dadosCampos.tipoProduto || tipoProdutoPadrao,
         precoAtual: dadosCampos.precoAtual ?? null,
         precoCompra: dadosCampos.precoCompra ?? null,
         estoqueQtd: dadosCampos.estoqueQtd ?? null,
