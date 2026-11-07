@@ -5,8 +5,17 @@
    puxar os produtos de um excel ou PDF". Ela confirmou que o formato
    real que usa é uma planilha (Excel/CSV) com uma linha por produto e
    colunas — por isso esta primeira versão cobre .xlsx/.xls/.csv, usando
-   a mesma biblioteca (SheetJS, vendor/xlsx.mini.min.js) já usada para
+   a mesma biblioteca (SheetJS, vendor/xlsx.full.min.js) já usada para
    GERAR planilhas em js/export-excel.js, só que agora para LER.
+
+   Ajuste pós-101 — trocado de vendor/xlsx.mini.min.js pro build "full": a
+   Mayara mandou um .xls de verdade (Excel 97-2003, formato binário CFB)
+   que dava "Não consegui ler esse arquivo" — a build "mini" do SheetJS
+   simplesmente NÃO TEM o parser desse formato binário antigo (só lê
+   .xlsx/.xlsb/.csv, que são baseados em zip); só a build "full" inclui o
+   parser de CFB/BIFF (parse_xlscfb) e as tabelas de codepage necessárias
+   pra acentuação de arquivos .xls antigos. Reproduzido e confirmado com o
+   arquivo real da Mayara antes de trocar — ver README 104.
 
    Importar de PDF ficou de fora desta versão de propósito: extrair uma
    tabela de um PDF de forma confiável depende muito do layout de cada

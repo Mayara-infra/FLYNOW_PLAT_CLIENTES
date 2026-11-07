@@ -44,7 +44,7 @@ const { chromium } = require('playwright');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const XLSX = require(path.join(__dirname, '..', 'vendor', 'xlsx.mini.min.js'));
+const XLSX = require(path.join(__dirname, '..', 'vendor', 'xlsx.full.min.js'));
 
 function linha(mapa){
   const maxIdx = Math.max(0, ...Object.keys(mapa).map(Number));

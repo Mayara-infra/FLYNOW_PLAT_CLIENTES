@@ -32,7 +32,7 @@ const { chromium } = require('playwright');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const XLSX = require(path.join(__dirname, '..', 'vendor', 'xlsx.mini.min.js'));
+const XLSX = require(path.join(__dirname, '..', 'vendor', 'xlsx.full.min.js'));
 
 (async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flynow-import-insumos-'));
