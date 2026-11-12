@@ -558,6 +558,10 @@ function abrirDetalheVenda(vendaId){
   if(!venda){ showToast('Venda não encontrada.', 'erro'); return; }
   const state = Store.get();
   const cliente = venda.clienteId ? Store.getCliente(venda.clienteId) : null;
+  // Pedido da Mayara: "depois que eu vendi eu quero editar ou adicionar mais
+  // um item mesmo depois que finalizado" — usado só pra avisar, no texto
+  // abaixo da tabela, que editar também atualiza a Entrada já lançada.
+  const entradaDaVenda = state.entradas.find(e=>e.vendaId===venda.id) || null;
   const totalItens = venda.itens.reduce((s,it)=>s + (it.quantidade*it.precoUnitario), 0);
   const statusPagamentoHtml = venda.status==='fiado'
     ? `<span class="badge badge-alerta">Fiado</span>${venda.dataPrevistaPagamento ? ` <span class="small-muted">previsto p/ ${fmtData(venda.dataPrevistaPagamento)}</span>` : ''}`
@@ -575,8 +579,9 @@ function abrirDetalheVenda(vendaId){
         ${(venda.formasPagamento && venda.formasPagamento.length>0) ? `<div class="small-muted" style="margin-top:2px;">${venda.formasPagamento.map(f=>`${escapeHtml(f.forma)}: ${fmtBRL(f.valor)}`).join(' · ')}</div>` : ''}
       </div>` : ''}
     </div>
+    <div style="overflow-x:auto;">
     <table class="data-table">
-      <thead><tr><th>Item</th><th class="num">Qtd.</th><th class="num">Preço unit.</th><th class="num">Subtotal</th></tr></thead>
+      <thead><tr><th>Item</th><th class="num">Qtd.</th><th class="num">Preço unit.</th><th class="num">Subtotal</th><th></th></tr></thead>
       <tbody>
         ${venda.itens.map(it=>{
           const ehServico = it.tipo==='servico';
@@ -587,13 +592,19 @@ function abrirDetalheVenda(vendaId){
           if(it.tamanho) nome += ` (Tam. ${it.tamanho})`;
           return `<tr>
             <td data-label="Item">${escapeHtml(nome)}</td>
-            <td data-label="Qtd." class="num">${fmtNum(it.quantidade, it.quantidade%1?2:0)}</td>
-            <td data-label="Preço unit." class="num">${fmtBRL(it.precoUnitario)}</td>
-            <td data-label="Subtotal" class="num">${fmtBRL(it.quantidade*it.precoUnitario)}</td>
+            <td data-label="Qtd." class="num"><input type="number" min="0.01" step="0.01" value="${it.quantidade}" style="width:80px;text-align:right;" onchange="atualizarItemVenda('${venda.id}','${it.id}','quantidade',this.value)"></td>
+            <td data-label="Preço unit." class="num"><div class="prefix-wrap" style="justify-content:flex-end;"><span class="prefix">R$</span><input type="number" min="0" step="0.01" value="${it.precoUnitario}" style="width:90px;text-align:right;" onchange="atualizarItemVenda('${venda.id}','${it.id}','precoUnitario',this.value)"></div></td>
+            <td data-label="Subtotal" class="num"><b>${fmtBRL(it.quantidade*it.precoUnitario)}</b></td>
+            <td data-label="" style="text-align:right;"><button class="btn-icon" title="Remover" onclick="removerItemVenda('${venda.id}','${it.id}')">🗑️</button></td>
           </tr>`;
         }).join('')}
       </tbody>
     </table>
+    </div>
+    <div class="actions" style="margin-top:8px;">
+      <button class="btn btn-secondary btn-sm" onclick="abrirAdicionarItemVenda('${venda.id}')">+ Adicionar item</button>
+    </div>
+    <p class="small-muted" style="margin-top:6px;">Editar quantidade/preço, adicionar ou remover um item ajusta o estoque automaticamente${entradaDaVenda ? ' e atualiza o valor já lançado em Entradas' : ''}.</p>
     <div style="text-align:right;margin-top:10px;font-size:13px;">
       <div class="small-muted">Total dos itens: ${fmtBRL(totalItens)}</div>
       ${venda.frete>0 ? `<div class="small-muted">Frete: ${fmtBRL(venda.frete)}</div>` : ''}
@@ -618,4 +629,175 @@ function _venda_mudarStatusEntregaDetalhe(vendaId, novoStatus){
   if(r && r.erro){ showToast(r.erro, 'erro'); return; }
   showToast('Status de entrega atualizado.');
   abrirDetalheVenda(vendaId);
+}
+
+/* =====================================================================
+   EDITAR ITENS DE UMA VENDA JÁ REGISTRADA — pedido da Mayara: "depois
+   que eu vendi eu quero editar ou adicionar mais um item mesmo depois
+   que finalizado". Confirmado com ela (duas perguntas — ver
+   Store.updateVenda): editar quantidade/preço ou adicionar/remover um
+   item AJUSTA O ESTOQUE automaticamente, e se a venda já tiver uma
+   Entrada financeira vinculada (já paga), o VALOR dela é atualizado
+   junto. Tudo isso funciona independente do status de entrega — vale
+   até numa venda já "Finalizada".
+   ===================================================================== */
+/** Edita quantidade OU preço unitário de um item direto na tabela do modal "Ver venda" (mesmo padrão de atualizarItemOrcamento). */
+function atualizarItemVenda(vendaId, itemId, campo, valor){
+  const venda = Store.getVenda(vendaId);
+  if(!venda) return;
+  const v = parseFloat(valor);
+  if(isNaN(v) || v<0 || (campo==='quantidade' && v<=0)){
+    showToast(campo==='quantidade' ? 'Informe uma quantidade maior que zero.' : 'Informe um preço válido.', 'erro');
+    abrirDetalheVenda(vendaId); // reabre com o valor de antes (desfaz o que ficou digitado no campo)
+    return;
+  }
+  const itens = venda.itens.map(it => it.id===itemId ? { ...it, [campo]: v } : it);
+  const r = Store.updateVenda(vendaId, { itens });
+  if(r && r.erro){ showToast(r.erro, 'erro'); abrirDetalheVenda(vendaId); return; }
+  App.rerender();
+  abrirDetalheVenda(vendaId);
+}
+/** Remove um item da venda — mesma regra de sempre: a venda precisa ficar com ao menos 1 item (pra remover tudo, exclui a venda inteira). */
+function removerItemVenda(vendaId, itemId){
+  const venda = Store.getVenda(vendaId);
+  if(!venda) return;
+  if(venda.itens.length<=1){ showToast('A venda precisa ter ao menos um item — pra remover tudo, exclua a venda inteira.', 'erro'); return; }
+  const r = Store.updateVenda(vendaId, { itens: venda.itens.filter(it=>it.id!==itemId) });
+  if(r && r.erro){ showToast(r.erro, 'erro'); return; }
+  App.rerender();
+  abrirDetalheVenda(vendaId);
+  showToast('Item removido — estoque e valor já atualizados.');
+}
+/** Abre, dentro do mesmo modal "Ver venda", o mini-formulário pra escolher um novo produto/serviço e adicionar à venda. Mesmo princípio de _vd_* (Nova venda) e _oit_* (item de orçamento) — reaproveita _lanc_htmlOpcoesItem/_lanc_htmlOpcoesCor/_lanc_htmlOpcoesTamanho/_precoSugeridoOuAtual (já globais, definidos mais acima neste mesmo arquivo). */
+function abrirAdicionarItemVenda(vendaId){
+  const venda = Store.getVenda(vendaId);
+  if(!venda) return;
+  const state = Store.get();
+  window._veiTipoItem = state.fichas.length>0 ? 'produto' : 'servico';
+  const temAmbosTipos = state.fichas.length>0 && state.servicos.length>0;
+  const html = `
+    <button class="modal-close" onclick="abrirDetalheVenda('${vendaId}')">×</button>
+    <h3>Adicionar item à venda</h3>
+    <div class="form-grid single">
+      ${temAmbosTipos ? `
+      <div class="field">
+        <select id="vei_tipoItem" onchange="_vei_mudarTipoItem(this.value)" style="max-width:170px;">
+          <option value="produto" selected>Produto</option>
+          <option value="servico">Serviço</option>
+        </select>
+      </div>` : ''}
+      <div class="field">
+        <label id="vei_itemLabel">${window._veiTipoItem==='servico'?'Serviço':'Produto'} <span class="req">*</span></label>
+        <input type="text" class="busca-mini" id="vei_busca" placeholder="Buscar..." oninput="filtrarSelectPorTexto(this,'vei_item')" style="margin-bottom:4px;">
+        <select id="vei_item" onchange="_vei_mudarItem()">
+          ${_lanc_htmlOpcoesItem(window._veiTipoItem, state)}
+        </select>
+      </div>
+      <div class="field" id="vei_corWrap" style="display:none;">
+        <label>Cor <span class="req">*</span></label>
+        <select id="vei_cor" onchange="_vei_mudarCor()"></select>
+      </div>
+      <div class="field" id="vei_tamanhoWrap" style="display:none;">
+        <label>Tamanho <span class="req">*</span></label>
+        <select id="vei_tamanho"></select>
+      </div>
+      <div class="field" style="display:flex;gap:10px;">
+        <div style="flex:1;"><label>Quantidade</label><input type="number" min="0.01" step="0.01" id="vei_qtd" value="1"></div>
+        <div style="flex:1;"><label>Preço unitário</label><div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="vei_precoUnit" value="0.00"></div></div>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="abrirDetalheVenda('${vendaId}')">Cancelar</button>
+      <button class="btn btn-primary" onclick="confirmarAdicionarItemVenda('${vendaId}')">Adicionar</button>
+    </div>
+  `;
+  Modal.openCustom(html);
+}
+function _vei_mudarTipoItem(tipo){
+  window._veiTipoItem = tipo==='servico' ? 'servico' : 'produto';
+  const state = Store.get();
+  const select = document.getElementById('vei_item');
+  if(select) select.innerHTML = _lanc_htmlOpcoesItem(window._veiTipoItem, state);
+  const busca = document.getElementById('vei_busca');
+  if(busca) busca.value = '';
+  const label = document.getElementById('vei_itemLabel');
+  if(label) label.innerHTML = `${window._veiTipoItem==='servico'?'Serviço':'Produto'} <span class="req">*</span>`;
+  _vei_mudarItem();
+}
+function _vei_mudarItem(){
+  const state = Store.get();
+  const itemId = document.getElementById('vei_item').value;
+  const ehServico = window._veiTipoItem==='servico';
+  const ficha = (itemId && !ehServico) ? state.fichas.find(f=>f.id===itemId) : null;
+  const servico = (itemId && ehServico) ? state.servicos.find(s=>s.id===itemId) : null;
+  const wrapCor = document.getElementById('vei_corWrap');
+  const selectCor = document.getElementById('vei_cor');
+  const wrapTamanho = document.getElementById('vei_tamanhoWrap');
+  const selectTamanho = document.getElementById('vei_tamanho');
+  if(ficha && ficha.temCor){
+    wrapCor.style.display = '';
+    selectCor.innerHTML = _lanc_htmlOpcoesCor(ficha);
+    wrapTamanho.style.display = 'none';
+    selectTamanho.innerHTML = '';
+  }else{
+    wrapCor.style.display = 'none';
+    selectCor.innerHTML = '';
+    if(ficha && ficha.temVariacao){
+      wrapTamanho.style.display = '';
+      selectTamanho.innerHTML = _lanc_htmlOpcoesTamanho(ficha, null);
+    }else{
+      wrapTamanho.style.display = 'none';
+      selectTamanho.innerHTML = '';
+    }
+  }
+  const precoEl = document.getElementById('vei_precoUnit');
+  if(precoEl) precoEl.value = ficha ? _precoSugeridoOuAtual(ficha).toFixed(2) : (servico ? (Number(servico.valor)||0).toFixed(2) : '0.00');
+}
+function _vei_mudarCor(){
+  const state = Store.get();
+  const itemId = document.getElementById('vei_item').value;
+  const ficha = (itemId && window._veiTipoItem!=='servico') ? state.fichas.find(f=>f.id===itemId) : null;
+  const corId = document.getElementById('vei_cor').value || null;
+  const wrapTamanho = document.getElementById('vei_tamanhoWrap');
+  const selectTamanho = document.getElementById('vei_tamanho');
+  if(ficha && ficha.temVariacao && corId){
+    wrapTamanho.style.display = '';
+    selectTamanho.innerHTML = _lanc_htmlOpcoesTamanho(ficha, corId);
+  }else{
+    wrapTamanho.style.display = 'none';
+    selectTamanho.innerHTML = '';
+  }
+}
+function confirmarAdicionarItemVenda(vendaId){
+  const venda = Store.getVenda(vendaId);
+  if(!venda) return;
+  const state = Store.get();
+  const itemId = document.getElementById('vei_item').value;
+  if(!itemId){ showToast('Selecione um produto ou serviço.', 'erro'); return; }
+  const ehServico = window._veiTipoItem==='servico';
+  const ficha = ehServico ? null : state.fichas.find(f=>f.id===itemId);
+  const servico = ehServico ? state.servicos.find(s=>s.id===itemId) : null;
+  const nomeItem = ficha ? ficha.nome : (servico ? servico.nome : '');
+  const qtd = parseFloat(document.getElementById('vei_qtd').value) || 0;
+  if(qtd<=0){ showToast('Informe uma quantidade maior que zero.', 'erro'); return; }
+  const precoUnit = parseFloat(document.getElementById('vei_precoUnit').value);
+  if(isNaN(precoUnit) || precoUnit<0){ showToast('Informe um preço unitário válido.', 'erro'); return; }
+  let tamanho=null, corId=null, corNome=null;
+  if(ficha && ficha.temCor){
+    corId = document.getElementById('vei_cor').value;
+    if(!corId){ showToast('Escolha a cor deste produto.', 'erro'); return; }
+    const cor = (ficha.cores||[]).find(c=>c.id===corId);
+    corNome = cor ? cor.nome : null;
+    tamanho = document.getElementById('vei_tamanho').value || null;
+    if(ficha.temVariacao && !tamanho){ showToast('Escolha o tamanho desta cor.', 'erro'); return; }
+  }else if(ficha && ficha.temVariacao){
+    tamanho = document.getElementById('vei_tamanho').value;
+    if(!tamanho){ showToast('Escolha o tamanho deste produto.', 'erro'); return; }
+  }
+  const novoItem = { tipo: ehServico?'servico':'produto', fichaId: ehServico?null:itemId, servicoId: ehServico?itemId:null, quantidade: qtd, precoUnitario: precoUnit, tamanho, corId, corNome };
+  const r = Store.updateVenda(vendaId, { itens: [...venda.itens, novoItem] });
+  if(r && r.erro){ showToast(r.erro, 'erro'); return; }
+  App.rerender();
+  abrirDetalheVenda(vendaId);
+  showToast(`${nomeItem} adicionado à venda — estoque e valor já atualizados.`);
 }

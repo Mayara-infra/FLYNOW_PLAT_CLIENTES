@@ -2947,6 +2947,125 @@ const Store = {
   getVenda(id){
     return this._state.vendas.find(v=>v.id===id) || null;
   },
+  /**
+   * Pedido da Mayara: "depois que eu vendi eu quero editar ou adicionar
+   * mais um item mesmo depois que finalizado" — até aqui, uma vez
+   * registrada (Nova entrada/Nova venda/Aprovar orçamento), os itens de
+   * uma venda nunca podiam mudar depois — igual ainda vale pro
+   * ORÇAMENTO (Store.updateOrcamento continua travando os itens depois
+   * de aprovado: aquele é o documento histórico). Esta função é só pra
+   * VENDA (a transação em si, já aprovada/paga ou não, "finalizada" ou
+   * não — statusEntrega nunca trava nada aqui).
+   *
+   * Confirmado com ela (duas perguntas):
+   *  1) Mudar quantidade/preço, ou adicionar/remover um item, AJUSTA O
+   *     ESTOQUE automaticamente — a diferença entre a composição antiga e
+   *     a nova (nunca os dois ajustes separados: um único movimento por
+   *     produto/cor/tamanho que mudou, pra não poluir o histórico).
+   *  2) Se a venda já tem uma Entrada financeira vinculada (já foi
+   *     marcada como Paga), o VALOR dessa Entrada é atualizado junto, pra
+   *     sempre bater com o novo total da venda.
+   *
+   * Mesmo princípio de updateOrcamento (apaga e reinsere todos os itens
+   * no banco) — e mesma troca de ids de sempre (Store.updateOrcamento já
+   * tinha esse comportamento): todo item recebe um id novo a cada
+   * chamada, então quem chama nunca deve reaproveitar um id de item
+   * capturado antes desta função ser chamada outra vez.
+   */
+  updateVenda(id, dados){
+    const venda = this.getVenda(id);
+    if(!venda) return {erro:'Venda não encontrada.'};
+    if(!Array.isArray(dados.itens)) return {erro:'Nenhum item informado.'};
+    if(dados.itens.length===0) return {erro:'A venda precisa ter ao menos um item.'};
+    for(const it of dados.itens){
+      if(!(Number(it.quantidade)>0)) return {erro:'Cada item precisa ter uma quantidade maior que zero.'};
+      if(!(Number(it.precoUnitario)>=0)) return {erro:'Cada item precisa ter um preço unitário válido.'};
+    }
+    const novosItens = dados.itens.map(it=>({
+      id: uuidv4(),
+      tipo: it.tipo === 'servico' ? 'servico' : 'produto',
+      fichaId: it.tipo === 'servico' ? null : (it.fichaId || null),
+      servicoId: it.tipo === 'servico' ? (it.servicoId || null) : null,
+      quantidade: Number(it.quantidade)||0, precoUnitario: Number(it.precoUnitario)||0,
+      tamanho: it.tipo === 'servico' ? null : (it.tamanho!=null && it.tamanho!=='' ? String(it.tamanho) : null),
+      corId: it.tipo === 'servico' ? null : (it.corId || null),
+      corNome: it.tipo === 'servico' ? null : (it.corNome || null)
+    }));
+
+    // -------- Ajuste de estoque: só a DIFERENÇA entre a composição antiga e a nova --------
+    // Soma (negativa) o que a venda ANTIGA descontava e (positiva) o que a
+    // NOVA composição desconta, por ficha+cor+tamanho — o saldo líquido é
+    // o único movimento de estoque gerado por produto/variação, em vez de
+    // "devolve tudo" + "desconta tudo" como dois passos separados.
+    const chaveDe = (it) => (it.fichaId||'') + '|' + (it.corId||'') + '|' + (it.tamanho!=null?it.tamanho:'');
+    const deltaPorChave = {};
+    (venda.itens||[]).forEach(it=>{
+      if(it.tipo!=='produto' || !it.fichaId) return;
+      const chave = chaveDe(it);
+      (deltaPorChave[chave] ||= { fichaId: it.fichaId, corId: it.corId, tamanho: it.tamanho, delta: 0 }).delta -= (Number(it.quantidade)||0);
+    });
+    novosItens.forEach(it=>{
+      if(it.tipo!=='produto' || !it.fichaId) return;
+      const chave = chaveDe(it);
+      (deltaPorChave[chave] ||= { fichaId: it.fichaId, corId: it.corId, tamanho: it.tamanho, delta: 0 }).delta += (Number(it.quantidade)||0);
+    });
+    const hoje = new Date().toISOString().substring(0,10);
+    Object.values(deltaPorChave).forEach(({fichaId, corId, tamanho, delta})=>{
+      if(!delta) return;
+      const ficha = this.getFicha(fichaId);
+      if(!ficha) return;
+      const saida = delta>0; // delta>0 = a nova composição vende MAIS desse produto → desconta a diferença; delta<0 → devolve.
+      if(ficha.temVariacao){
+        if(tamanho!=null){
+          this.addMovimentoEstoque({
+            data: hoje, tipoMovimento: saida?'saida':'entrada', origem: saida?'venda':'ajuste', origemVendaId: id,
+            fichaId, quantidade: Math.abs(delta), tamanho, corId,
+            observacao: `Ajuste automático por edição da venda (tamanho ${tamanho})`
+          });
+        }
+      }else if(ficha.estoqueQtd!=null){
+        this.addMovimentoEstoque({
+          data: hoje, tipoMovimento: saida?'saida':'entrada', origem: saida?'venda':'ajuste', origemVendaId: id,
+          fichaId, quantidade: Math.abs(delta),
+          observacao: 'Ajuste automático por edição da venda'
+        });
+      }
+    });
+
+    // -------- Recalcula o total (mesma conta de addVenda: itens + frete, nunca taxas/desconto) --------
+    const totalItens = novosItens.reduce((s,it)=>s + (it.quantidade*it.precoUnitario), 0);
+    const novoValorTotal = totalItens + (venda.frete||0);
+    venda.itens = novosItens;
+    venda.valorTotal = novoValorTotal;
+
+    const companyId = this._companyId;
+    let escrita = _sb().from('vendas').update({ valor_total: novoValorTotal }).eq('id', id);
+    escrita = escrita.then(async r=>{
+      if(r.error) return r;
+      const del = await _sb().from('vendas_itens').delete().eq('venda_id', id);
+      if(del.error) return del;
+      return _sb().from('vendas_itens').insert(novosItens.map(it=>({
+        id: it.id, company_id: companyId, venda_id: id, ficha_id: it.fichaId, servico_id: it.servicoId,
+        quantidade: it.quantidade, preco_unitario: it.precoUnitario, tamanho: it.tamanho,
+        cor_id: it.corId, cor_nome: it.corNome
+      })));
+    });
+    const escritaVenda = _persistir(escrita, 'venda (edição de itens)');
+
+    // -------- Sincroniza o valor da Entrada vinculada, se já existir (venda paga) --------
+    let escritaEntrada = null;
+    const entradaVinculada = this._state.entradas.find(e=>e.vendaId===id);
+    if(entradaVinculada && entradaVinculada.valor !== novoValorTotal){
+      entradaVinculada.valor = novoValorTotal;
+      escritaEntrada = _persistir(_sb().from('entradas').update({ valor: novoValorTotal }).eq('id', entradaVinculada.id), 'entrada (sincronizada com a edição da venda)');
+    }
+
+    Object.defineProperty(venda, '_prontoEscrita', {
+      value: Promise.all([escritaVenda, escritaEntrada].filter(Boolean)),
+      enumerable:false, configurable:true
+    });
+    return {ok:true, venda};
+  },
   /** Marca uma venda "fiado" como recebida — gera a Entrada nesse momento (data do recebimento). */
   marcarVendaRecebida(id, dataRecebimento){
     const venda = this.getVenda(id);
