@@ -135,11 +135,18 @@ function renderListaOrcamentos(){
   }
   card.innerHTML = `
     <table class="data-table">
-      <thead><tr><th>Nº</th><th>Cliente</th><th>Emissão</th><th>Validade</th><th class="num">Total</th><th>Status</th><th></th></tr></thead>
+      <thead><tr><th>Nº</th><th>Cliente</th><th>Emissão</th><th>Validade</th><th class="num">Total</th><th>Status</th><th>Status de entrega</th><th></th></tr></thead>
       <tbody>
         ${filtrados.map(o=>{
           const cliente = o.clienteId ? clientesPorId[o.clienteId] : null;
           const vencido = _orcamentoVencido(o);
+          // Pedido da Mayara: além do status do ORÇAMENTO (rascunho/enviado/
+          // aprovado/recusado), quando ele já virou venda (aprovado) ela
+          // quer ver e poder mudar aqui mesmo o status de ENTREGA da venda
+          // de verdade por trás — Programada/Entregue/Finalizada. Antes de
+          // aprovar não existe venda nenhuma ainda, então não tem o que
+          // mostrar.
+          const vendaDoOrcamento = o.vendaId ? Store.getVenda(o.vendaId) : null;
           return `
           <tr style="cursor:pointer;" onclick="App.navigate('orcamentos','${o.id}')">
             <td data-label="Nº"><b>${o.numero}</b></td>
@@ -148,6 +155,7 @@ function renderListaOrcamentos(){
             <td data-label="Validade">${o.dataValidade?fmtData(o.dataValidade):'<span class="small-muted">—</span>'}${vencido?' <span class="badge badge-alerta" title="Data de validade já passou">vencido</span>':''}</td>
             <td data-label="Total" class="num">${fmtBRL(_orcamentoTotal(o))}</td>
             <td data-label="Status" onclick="event.stopPropagation();">${_orcamentoStatusSelectHtml(o)}</td>
+            <td data-label="Status de entrega" onclick="event.stopPropagation();">${vendaDoOrcamento ? selectStatusEntregaVendaHtml(vendaDoOrcamento.statusEntrega, `_venda_mudarStatusEntregaLista('${vendaDoOrcamento.id}', this.value)`) : '<span class="small-muted">—</span>'}</td>
             <td data-label="" style="text-align:right;white-space:nowrap;" onclick="event.stopPropagation();">
               <button class="btn-icon" title="Arquivar" onclick="arquivarOrcamento('${o.id}')">📦</button>
               <button class="btn-icon" title="Excluir" onclick="excluirOrcamento('${o.id}')">🗑️</button>
@@ -157,6 +165,19 @@ function renderListaOrcamentos(){
       </tbody>
     </table>
   `;
+}
+/**
+ * Pedido da Mayara: trocar o status de entrega (Programada/Entregue/
+ * Finalizada) direto na listagem de Vendas, sem abrir nada — mesma venda
+ * de verdade por trás de um orçamento Aprovado. Persiste via
+ * Store.mudarStatusEntregaVenda (mesmo campo já usado em "Nova venda"/
+ * "Aprovar orçamento", só que agora editável a qualquer momento depois).
+ */
+function _venda_mudarStatusEntregaLista(vendaId, novoStatus){
+  const r = Store.mudarStatusEntregaVenda(vendaId, novoStatus);
+  if(r && r.erro){ showToast(r.erro, 'erro'); App.rerender(); return; }
+  App.rerender();
+  showToast('Status de entrega atualizado.');
 }
 
 /** Cria o orçamento (só cabeçalho — itens são adicionados na tela de detalhe, mesmo padrão de Combos). */
@@ -760,7 +781,7 @@ function abrirAprovarOrcamento(id){
         <select id="oap_statusEntrega">
           <option value="programada" selected>Programada</option>
           <option value="entregue">Entregue</option>
-          <option value="concluida">Concluída</option>
+          <option value="concluida">Finalizada</option>
         </select>
       </div>
     </div>
@@ -866,7 +887,7 @@ function abrirFormNovaVenda(){
         <select id="vd_statusEntrega">
           <option value="programada" selected>Programada</option>
           <option value="entregue">Entregue</option>
-          <option value="concluida">Concluída</option>
+          <option value="concluida">Finalizada</option>
         </select>
       </div>
     </div>

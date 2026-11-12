@@ -362,7 +362,7 @@ function abrirHistoricoCliente(clienteId){
               : `<span class="badge badge-verde">Pago</span>`;
             return `<tr>
               <td data-label="Data">${fmtData(h.data+'T00:00:00')}</td>
-              <td data-label="O que foi">${escapeHtml(resumo)} ${badgeStatusEntregaVendaHtml(h.statusEntrega)}</td>
+              <td data-label="O que foi">${escapeHtml(resumo)}<div style="margin-top:4px;">${selectStatusEntregaVendaHtml(h.statusEntrega, `_ent_mudarStatusEntregaVendaHistorico('${h.id}','${clienteId}', this.value)`)}</div></td>
               <td data-label="Status">${statusHtml}</td>
               <td data-label="Valor" class="num">${fmtBRL(h.valor)}</td>
               <td data-label="" style="text-align:right;"><button class="btn-icon" onclick="abrirDetalheVenda('${h.id}')" title="Ver venda">👁️</button></td>
@@ -390,6 +390,15 @@ function abrirHistoricoCliente(clienteId){
     </div>
   `;
   Modal.openCustom(html);
+}
+/** Pedido da Mayara: mudar o status de entrega direto no histórico do
+ * cliente, sem precisar abrir o "Ver venda" separado. Reabre o mesmo
+ * modal (abrirHistoricoCliente é idempotente) pra refletir o valor novo. */
+function _ent_mudarStatusEntregaVendaHistorico(vendaId, clienteId, novoStatus){
+  const r = Store.mudarStatusEntregaVenda(vendaId, novoStatus);
+  if(r && r.erro){ showToast(r.erro, 'erro'); return; }
+  showToast('Status de entrega atualizado.');
+  abrirHistoricoCliente(clienteId);
 }
 
 /** Exclui uma venda órfã (sem nenhuma Entrada vinculada) direto da tela de

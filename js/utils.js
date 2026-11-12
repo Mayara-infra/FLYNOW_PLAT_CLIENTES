@@ -154,13 +154,34 @@ const NOMES_MESES = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julh
 /** Status de ENTREGA da venda (pedido da Mayara — ver sql/051) — separado
  * do status de PAGAMENTO (pago/fiado, que já existia). Usado em
  * render-vendas.js, render-orcamentos.js e render-entradas.js (badge no
- * detalhe/histórico da venda). */
-const VENDA_STATUS_ENTREGA_LABEL = { programada: 'Programada', entregue: 'Entregue', concluida: 'Concluída' };
+ * detalhe/histórico da venda).
+ *
+ * Ajuste: a Mayara pediu pra trocar "Concluída" por "Finalizada" ("eu
+ * preciso da VENDA FINALIZADA, RETIRA O CONCLUIDO") — só o RÓTULO mudou
+ * (o valor salvo no banco continua 'concluida', sem precisar de migração
+ * nem arriscar dado já gravado; é só o texto que aparece pra ela). */
+const VENDA_STATUS_ENTREGA_OPCOES = ['programada','entregue','concluida'];
+const VENDA_STATUS_ENTREGA_LABEL = { programada: 'Programada', entregue: 'Entregue', concluida: 'Finalizada' };
 const VENDA_STATUS_ENTREGA_BADGE_CLASSE = { programada: 'badge-neutro', entregue: 'badge-info', concluida: 'badge-verde' };
 function badgeStatusEntregaVendaHtml(statusEntrega){
   const classe = VENDA_STATUS_ENTREGA_BADGE_CLASSE[statusEntrega] || 'badge-neutro';
   const label = VENDA_STATUS_ENTREGA_LABEL[statusEntrega] || 'Programada';
   return `<span class="badge ${classe}">${escapeHtml(label)}</span>`;
+}
+/**
+ * <select> EDITÁVEL de status de entrega — pedido da Mayara: antes só dava
+ * pra escolher na hora de criar a venda, sem jeito de mudar depois; agora
+ * ela quer ver e trocar direto nas listas de Vendas e Entradas. Mesmo
+ * princípio de _orcamentoStatusSelectHtml (js/render-orcamentos.js): cada
+ * tela que usa decide, em `onchangeExpr`, como persistir (sempre via
+ * Store.mudarStatusEntregaVenda) e como se re-renderizar depois.
+ */
+function selectStatusEntregaVendaHtml(statusAtual, onchangeExpr){
+  return `<select style="width:auto;" onchange="${onchangeExpr}">
+    ${VENDA_STATUS_ENTREGA_OPCOES.map(s=>
+      `<option value="${s}" ${statusAtual===s?'selected':''}>${escapeHtml(VENDA_STATUS_ENTREGA_LABEL[s])}</option>`
+    ).join('')}
+  </select>`;
 }
 
 /**

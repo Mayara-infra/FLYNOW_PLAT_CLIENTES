@@ -205,7 +205,7 @@ function abrirFormLancamento(){
         <select id="lc_statusEntrega">
           <option value="programada" selected>Programada</option>
           <option value="entregue">Entregue</option>
-          <option value="concluida">Concluída</option>
+          <option value="concluida">Finalizada</option>
         </select>
       </div>
     </div>
@@ -559,7 +559,7 @@ function abrirDetalheVenda(vendaId){
       <div class="field"><label>Cliente</label><div>${cliente ? escapeHtml(cliente.nome) : (venda.clienteNome ? escapeHtml(venda.clienteNome) : '<span class="small-muted">Sem cliente identificado</span>')}</div></div>
       <div class="field" style="display:flex;gap:18px;">
         <div><label>Status de pagamento</label><div>${statusPagamentoHtml}</div></div>
-        <div><label>Status de entrega</label><div>${badgeStatusEntregaVendaHtml(venda.statusEntrega)}</div></div>
+        <div><label>Status de entrega</label><div>${selectStatusEntregaVendaHtml(venda.statusEntrega, `_venda_mudarStatusEntregaDetalhe('${venda.id}', this.value)`)}</div></div>
       </div>
       ${venda.formaPagamento ? `<div class="field"><label>Forma de pagamento</label><div>${escapeHtml(venda.formaPagamento)}</div></div>` : ''}
     </div>
@@ -595,4 +595,15 @@ function abrirDetalheVenda(vendaId){
     </div>
   `;
   Modal.openCustom(html);
+}
+/** Pedido da Mayara: mudar o status de entrega direto neste modal "Ver
+ * venda", sem precisar fechar e abrir outra tela — mesmo campo de
+ * Store.mudarStatusEntregaVenda usado na listagem de Vendas. Reabre o
+ * mesmo modal (abrirDetalheVenda é idempotente) pra refletir o valor
+ * novo no próprio select. */
+function _venda_mudarStatusEntregaDetalhe(vendaId, novoStatus){
+  const r = Store.mudarStatusEntregaVenda(vendaId, novoStatus);
+  if(r && r.erro){ showToast(r.erro, 'erro'); return; }
+  showToast('Status de entrega atualizado.');
+  abrirDetalheVenda(vendaId);
 }

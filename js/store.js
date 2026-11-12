@@ -525,7 +525,15 @@ const Store = {
       descricao: v.descricao || '', taxas: v.taxas==null ? null : Number(v.taxas),
       desconto: v.desconto==null ? null : Number(v.desconto),
       // Fase 4, parte 85 — ver sql/043 (frete da venda, quando aprovada a partir de um orçamento).
-      frete: v.frete==null ? 0 : Number(v.frete)
+      frete: v.frete==null ? 0 : Number(v.frete),
+      // Correção: dataPrevistaPagamento (sql/050) e statusEntrega (sql/051)
+      // eram gravados no banco mas nunca eram lidos de volta aqui — depois
+      // de um recarregamento de página, toda venda voltava mostrando
+      // "Programada" e sem data prevista, mesmo quando o valor real salvo
+      // era outro. Achado ao implementar a edição de status de entrega
+      // depois de criada (pedido da Mayara: "venda finalizada").
+      dataPrevistaPagamento: v.data_prevista_pagamento || null,
+      statusEntrega: v.status_entrega || 'programada'
     }));
 
     // ---------------- Etapa 4 ----------------
@@ -2946,6 +2954,24 @@ const Store = {
       enumerable:false, configurable:true
     });
     return venda;
+  },
+  /**
+   * Muda o status de ENTREGA (Programada/Entregue/Finalizada) de uma venda
+   * já existente. Pedido da Mayara: até aqui esse status só dava pra
+   * escolher na hora de CRIAR a venda (ver addVenda/aprovarOrcamento),
+   * sem nenhuma tela pra mudar depois — "mesmo não precisando de edição
+   * depois", confirmado na época (ver README 101). Agora ela pediu pra
+   * poder mudar direto nas listas de Vendas e Entradas, então esta função
+   * existe especificamente pra isso — mexe só nesse UM campo, igual
+   * marcarVendaRecebida mexe só no status de pagamento.
+   */
+  mudarStatusEntregaVenda(id, novoStatus){
+    const venda = this.getVenda(id);
+    if(!venda) return {erro:'Venda não encontrada.'};
+    if(!VENDA_STATUS_ENTREGA_OPCOES.includes(novoStatus)) return {erro:'Status de entrega inválido.'};
+    venda.statusEntrega = novoStatus;
+    _persistir(_sb().from('vendas').update({ status_entrega: novoStatus }).eq('id', id), 'venda (status de entrega)');
+    return {ok:true, venda};
   },
   removeVenda(id){
     const venda = this.getVenda(id);
