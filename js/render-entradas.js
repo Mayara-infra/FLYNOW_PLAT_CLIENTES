@@ -140,7 +140,7 @@ function renderEntradas(root){
               <td data-label="Item">${nomeItem?escapeHtml(nomeItem):(escapeHtml(e.descricao)||'<span class="small-muted">—</span>')}${e.contratoId?`<div style="margin-top:4px;"><span class="badge badge-info" style="cursor:pointer;" onclick="App.navigate('contratos')" title="Esta entrada foi gerada por um contrato — ir para Contratos">📄 contrato</span></div>`:''}</td>
               <td data-label="Qtd" class="num">${itemVenda?fmtNum(itemVenda.quantidade, itemVenda.quantidade%1?2:0):'—'}</td>
               <td data-label="Cliente">${escapeHtml(e.clienteNome)||'<span class="small-muted">—</span>'}${e.clienteId?` <button class="btn-icon" style="padding:0 2px;" onclick="abrirHistoricoCliente('${e.clienteId}')" title="Ver tudo que este cliente já comprou">🕘</button>`:''}${e.criadoPor?`<div class="small-muted" style="font-size:11.5px;">Lançado por: ${escapeHtml(Store.nomeUsuario(e.criadoPor))}</div>`:''}</td>
-              <td data-label="Forma de pagamento">${escapeHtml(e.formaPagamento)||'—'}</td>
+              <td data-label="Forma de pagamento">${escapeHtml(e.formaPagamento)||'—'}${(e.formasPagamento && e.formasPagamento.length>0) ? `<div class="small-muted" style="font-size:11px;">${e.formasPagamento.map(f=>`${escapeHtml(f.forma)}: ${fmtBRL(f.valor)}`).join(' · ')}</div>` : ''}</td>
               <td data-label="Valor" class="num"><b>${fmtBRL(e.valor)}</b></td>
               <td data-label="" style="text-align:right;">
                 ${venda?`<button class="btn-icon" onclick="abrirDetalheVenda('${venda.id}')" title="Ver venda">👁️</button>`:''}

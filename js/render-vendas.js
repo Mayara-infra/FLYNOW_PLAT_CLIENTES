@@ -133,6 +133,7 @@ function abrirFormLancamento(){
   // Tipo inicial do item: produto se houver produto cadastrado, senão serviço.
   window._lancTipoItem = state.fichas.length>0 ? 'produto' : 'servico';
   const temAmbosTipos = state.fichas.length>0 && state.servicos.length>0;
+  _pagDividido_reset('lc');
   const html = `
     <button class="modal-close" onclick="Modal.closeCustom()">×</button>
     <h3>Nova entrada</h3>
@@ -187,6 +188,7 @@ function abrirFormLancamento(){
           ${FORMAS_PAGAMENTO.map(f=>`<option value="${f}">${f}</option>`).join('')}
         </select>
       </div>
+      ${pagamentoDivididoHtml('lc')}
       <div class="field"><label>Taxas <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label><div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="lc_taxas" placeholder="0,00"></div></div>
       <div class="field"><label>Desconto <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label><div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="lc_desconto" placeholder="0,00" oninput="_lanc_recalcularValor()"></div></div>
       <div class="field" id="lc_statusWrap" style="display:none;">
@@ -441,6 +443,14 @@ async function salvarLancamento(){
   const descontoVal = document.getElementById('lc_desconto').value;
   const taxas = taxasVal==='' ? null : (parseFloat(taxasVal)||0);
   const desconto = descontoVal==='' ? null : (parseFloat(descontoVal)||0);
+  // Pedido da Mayara: "as vezes o cliente paga em duas ou mais formas de
+  // pagamento" — ver bloco "PAGAMENTO DIVIDIDO" em js/utils.js. null =
+  // opção não marcada (segue com a forma única de sempre); false = marcada
+  // mas inválida (toast já mostrado, só sai sem salvar).
+  const splitPagamento = _pagDividido_lerEValidar('lc', valor);
+  if(splitPagamento === false) return;
+  const formaPagamentoFinal = splitPagamento ? splitPagamento.formaPagamentoResumo : formaPagamento;
+  const formasPagamento = splitPagamento ? splitPagamento.formasPagamento : null;
 
   if(itemId){
     const ficha = ehServico ? null : state.fichas.find(f=>f.id===itemId);
@@ -490,7 +500,7 @@ async function salvarLancamento(){
     // o desconto uma segunda vez dentro de Store.addVenda.
     const precoUnitarioEfetivo = quantidade>0 ? valor/quantidade : 0;
     const venda = Store.addVenda({
-      data, clienteId, clienteNome: clienteSelecionado ? clienteSelecionado.nome : '', categoriaId, descricao: descricao || nomeItem, formaPagamento, status,
+      data, clienteId, clienteNome: clienteSelecionado ? clienteSelecionado.nome : '', categoriaId, descricao: descricao || nomeItem, formaPagamento: formaPagamentoFinal, formasPagamento, status,
       taxas, desconto, dataPrevistaPagamento, statusEntrega,
       itens: [ehServico
         ? { tipo:'servico', servicoId: itemId, quantidade, precoUnitario: precoUnitarioEfetivo }
@@ -514,7 +524,7 @@ async function salvarLancamento(){
       showToast(status==='pago' ? 'Entrada registrada' + (ehServico?'.':' e estoque atualizado.') : 'Registrado como fiado (a receber).');
     }
   }else{
-    const entrada = Store.addEntrada({ data, valor, categoriaId, formaPagamento, clienteId, clienteNome: clienteSelecionado ? clienteSelecionado.nome : '', descricao, taxas, desconto });
+    const entrada = Store.addEntrada({ data, valor, categoriaId, formaPagamento: formaPagamentoFinal, formasPagamento, clienteId, clienteNome: clienteSelecionado ? clienteSelecionado.nome : '', descricao, taxas, desconto });
     _lancDesativarBotaoSalvar(true);
     await entrada._prontoEscrita;
     Modal.closeCustom();
@@ -561,7 +571,9 @@ function abrirDetalheVenda(vendaId){
         <div><label>Status de pagamento</label><div>${statusPagamentoHtml}</div></div>
         <div><label>Status de entrega</label><div>${selectStatusEntregaVendaHtml(venda.statusEntrega, `_venda_mudarStatusEntregaDetalhe('${venda.id}', this.value)`)}</div></div>
       </div>
-      ${venda.formaPagamento ? `<div class="field"><label>Forma de pagamento</label><div>${escapeHtml(venda.formaPagamento)}</div></div>` : ''}
+      ${venda.formaPagamento ? `<div class="field"><label>Forma de pagamento</label><div>${escapeHtml(venda.formaPagamento)}</div>
+        ${(venda.formasPagamento && venda.formasPagamento.length>0) ? `<div class="small-muted" style="margin-top:2px;">${venda.formasPagamento.map(f=>`${escapeHtml(f.forma)}: ${fmtBRL(f.valor)}`).join(' · ')}</div>` : ''}
+      </div>` : ''}
     </div>
     <table class="data-table">
       <thead><tr><th>Item</th><th class="num">Qtd.</th><th class="num">Preço unit.</th><th class="num">Subtotal</th></tr></thead>

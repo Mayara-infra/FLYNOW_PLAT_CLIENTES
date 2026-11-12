@@ -473,7 +473,9 @@ const Store = {
       // Ajuste pós-7.2 — campos informativos opcionais do form único de "Nova entrada".
       taxas: e.taxas==null ? null : Number(e.taxas), desconto: e.desconto==null ? null : Number(e.desconto),
       // Importação de relatório de fluxo de caixa — ver js/import-fluxocaixa.js.
-      referenciaExterna: e.referencia_externa || null
+      referenciaExterna: e.referencia_externa || null,
+      // Pagamento dividido em mais de uma forma (ver sql/053) — pedido da Mayara.
+      formasPagamento: Array.isArray(e.formas_pagamento) ? e.formas_pagamento : null
     }));
 
     estado.saidas = (saidasRes.data || []).map(s=>({
@@ -533,7 +535,9 @@ const Store = {
       // era outro. Achado ao implementar a edição de status de entrega
       // depois de criada (pedido da Mayara: "venda finalizada").
       dataPrevistaPagamento: v.data_prevista_pagamento || null,
-      statusEntrega: v.status_entrega || 'programada'
+      statusEntrega: v.status_entrega || 'programada',
+      // Pagamento dividido em mais de uma forma (ver sql/053) — pedido da Mayara.
+      formasPagamento: Array.isArray(v.formas_pagamento) ? v.formas_pagamento : null
     }));
 
     // ---------------- Etapa 4 ----------------
@@ -2151,6 +2155,11 @@ const Store = {
       // nunca tiveram um cliente formalmente vinculado.
       clienteNome: dados.clienteNome || '', clienteId: dados.clienteId || null, vendaId: dados.vendaId || null,
       contratoId: dados.contratoId || null,
+      // Pedido da Mayara: "as vezes o cliente paga em duas ou mais formas de
+      // pagamento" — array opcional [{forma,valor}] (ver sql/053). Quando
+      // presente, formaPagamento acima já chega como o texto-resumo
+      // ("Dinheiro + PIX"), montado por _pagDividido_lerEValidar (js/utils.js).
+      formasPagamento: Array.isArray(dados.formasPagamento) && dados.formasPagamento.length>0 ? dados.formasPagamento : null,
       // Pedido da usuária — vínculo com a parcela específica que gerou esta
       // entrada (preenchido só por Store.marcarParcelaRecebida), pra
       // Store.updateParcelaContrato conseguir corrigir esta entrada quando a
@@ -2186,7 +2195,8 @@ const Store = {
         descricao: item.descricao, forma_pagamento: item.formaPagamento, cliente_nome: item.clienteNome,
         cliente_id: item.clienteId,
         venda_id: item.vendaId, contrato_id: item.contratoId, parcela_contrato_id: item.parcelaContratoId,
-        taxas: item.taxas, desconto: item.desconto, referencia_externa: item.referenciaExterna
+        taxas: item.taxas, desconto: item.desconto, referencia_externa: item.referenciaExterna,
+        formas_pagamento: item.formasPagamento
       }), 'entrada');
     });
     // Promise "quando terminar de gravar de verdade no banco" — de propósito
@@ -2210,7 +2220,8 @@ const Store = {
       data: item.data, valor: item.valor, categoria_id: item.categoriaId,
       descricao: item.descricao, forma_pagamento: item.formaPagamento, cliente_nome: item.clienteNome,
       cliente_id: item.clienteId ?? null,
-      taxas: item.taxas ?? null, desconto: item.desconto ?? null
+      taxas: item.taxas ?? null, desconto: item.desconto ?? null,
+      formas_pagamento: item.formasPagamento ?? null
     }).eq('id', id), 'entrada');
     return item;
   },
@@ -2825,7 +2836,12 @@ const Store = {
       // Pedido da Mayara: "quero que os status adicione: venda programada,
       // venda entregue, venda concluída" — status de ENTREGA, independente
       // do status de pagamento (pago/fiado) acima. Default 'programada'.
-      statusEntrega: dados.statusEntrega || 'programada'
+      statusEntrega: dados.statusEntrega || 'programada',
+      // Pedido da Mayara: "as vezes o cliente paga em duas ou mais formas de
+      // pagamento" — mesmo campo de Store.addEntrada (ver sql/053), repassado
+      // de carona pra Entrada gerada abaixo (quando status='pago') e por
+      // marcarVendaRecebida (quando o fiado for recebido depois).
+      formasPagamento: Array.isArray(dados.formasPagamento) && dados.formasPagamento.length>0 ? dados.formasPagamento : null
     };
     this._state.vendas.unshift(venda);
 
@@ -2836,7 +2852,8 @@ const Store = {
       taxas: venda.taxas, desconto: venda.desconto, frete: venda.frete,
       data_prevista_pagamento: venda.dataPrevistaPagamento,
       status_entrega: venda.statusEntrega,
-      forma_pagamento: venda.formaPagamento, status: venda.status, valor_total: venda.valorTotal
+      forma_pagamento: venda.formaPagamento, formas_pagamento: venda.formasPagamento,
+      status: venda.status, valor_total: venda.valorTotal
     }).then(async r=>{
       if(r.error) return r;
       return _sb().from('vendas_itens').insert(itens.map(it=>({
@@ -2908,6 +2925,7 @@ const Store = {
         categoriaId: venda.categoriaId,
         descricao: venda.descricao || `Venda${itens.length>1?` (${itens.length} itens)`:''}`,
         taxas: venda.taxas, desconto: venda.desconto,
+        formasPagamento: venda.formasPagamento,
         vendaId: id
       }, { aguardar: escritaVenda });
       escritaEntrada = entradaGerada._prontoEscrita;
@@ -2946,6 +2964,7 @@ const Store = {
       categoriaId: venda.categoriaId,
       descricao: venda.descricao || `Recebimento de venda fiado`,
       taxas: venda.taxas, desconto: venda.desconto,
+      formasPagamento: venda.formasPagamento,
       vendaId: id
     });
     // Mesmo padrão não-enumerável de addVenda/addEntrada — ver comentário lá.
@@ -3252,6 +3271,7 @@ const Store = {
       clienteId: orc.clienteId,
       clienteNome: cliente ? cliente.nome : '',
       formaPagamento: (dadosVenda && dadosVenda.formaPagamento) || '',
+      formasPagamento: (dadosVenda && dadosVenda.formasPagamento) || null,
       status: (dadosVenda && dadosVenda.status) || 'pago',
       categoriaId: (dadosVenda && dadosVenda.categoriaId) || null,
       dataPrevistaPagamento: (dadosVenda && dadosVenda.dataPrevistaPagamento) || null,

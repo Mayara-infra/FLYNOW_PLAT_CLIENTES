@@ -745,6 +745,7 @@ function abrirAprovarOrcamento(id){
   // Store.addVenda/addEntrada (o cliente já vem sozinho, de orc.clienteId).
   const categorias = state.categorias.filter(c=>c.tipo==='entrada');
   const hoje = new Date().toISOString().substring(0,10);
+  _pagDividido_reset('oap');
   const html = `
     <button class="modal-close" onclick="Modal.closeCustom()">×</button>
     <h3>Aprovar orçamento nº ${orc.numero}</h3>
@@ -765,6 +766,7 @@ function abrirAprovarOrcamento(id){
           ${FORMAS_PAGAMENTO.map(f=>`<option value="${f}">${f}</option>`).join('')}
         </select>
       </div>
+      ${pagamentoDivididoHtml('oap')}
       <div class="field">
         <label>Status</label>
         <select id="oap_status" onchange="_oap_mudarStatus()">
@@ -800,10 +802,19 @@ function _oap_mudarStatus(){
 }
 async function confirmarAprovarOrcamento(id){
   const status = txtInput('oap_status') || 'pago';
+  // Pedido da Mayara: "as vezes o cliente paga em duas ou mais formas de
+  // pagamento" — ver bloco "PAGAMENTO DIVIDIDO" em js/utils.js. Aqui não tem
+  // um campo "Valor" próprio (diferente de "Nova entrada"/"Nova venda") — o
+  // valor esperado é sempre o total do próprio orçamento.
+  const orcParaValidar = Store.getOrcamento(id);
+  const valorEsperado = orcParaValidar ? _orcamentoTotal(orcParaValidar) : 0;
+  const splitPagamento = _pagDividido_lerEValidar('oap', valorEsperado);
+  if(splitPagamento === false) return;
   const dadosVenda = {
     data: txtInput('oap_data') || new Date().toISOString().substring(0,10),
     categoriaId: txtInput('oap_categoriaId') || null,
-    formaPagamento: txtInput('oap_formaPagamento'),
+    formaPagamento: splitPagamento ? splitPagamento.formaPagamentoResumo : txtInput('oap_formaPagamento'),
+    formasPagamento: splitPagamento ? splitPagamento.formasPagamento : null,
     status,
     dataPrevistaPagamento: status==='fiado' ? (txtInput('oap_dataPrevista') || null) : null,
     statusEntrega: txtInput('oap_statusEntrega') || 'programada'
@@ -842,6 +853,7 @@ function abrirFormNovaVenda(){
   const categorias = state.categorias.filter(c=>c.tipo==='entrada');
   const hoje = new Date().toISOString().substring(0,10);
   window._vendaItens = [];
+  _pagDividido_reset('vd');
   window._vdTipoItem = state.fichas.length>0 ? 'produto' : 'servico';
   const temAmbosTipos = state.fichas.length>0 && state.servicos.length>0;
   const html = `
@@ -871,6 +883,7 @@ function abrirFormNovaVenda(){
           ${FORMAS_PAGAMENTO.map(f=>`<option value="${f}">${f}</option>`).join('')}
         </select>
       </div>
+      ${pagamentoDivididoHtml('vd')}
       <div class="field">
         <label>Status</label>
         <select id="vd_status" onchange="_vd_mudarStatus()">
@@ -1181,6 +1194,12 @@ async function salvarVendaDireta(){
   const clienteSelecionado = clienteId ? state.clientes.find(c=>c.id===clienteId) : null;
   const categoriaId = document.getElementById('vd_categoria').value || null;
   const formaPagamento = document.getElementById('vd_formaPagamento').value;
+  // Pedido da Mayara: "as vezes o cliente paga em duas ou mais formas de
+  // pagamento" — ver bloco "PAGAMENTO DIVIDIDO" em js/utils.js.
+  const splitPagamento = _pagDividido_lerEValidar('vd', valor);
+  if(splitPagamento === false) return;
+  const formaPagamentoFinal = splitPagamento ? splitPagamento.formaPagamentoResumo : formaPagamento;
+  const formasPagamento = splitPagamento ? splitPagamento.formasPagamento : null;
   const status = document.getElementById('vd_status').value;
   const dataPrevistaPagamento = status==='fiado' ? (document.getElementById('vd_dataPrevista').value || null) : null;
   // Pedido da Mayara: "quero que os status adicione: venda programada,
@@ -1226,7 +1245,7 @@ async function salvarVendaDireta(){
 
   const venda = Store.addVenda({
     data, clienteId, clienteNome: clienteSelecionado ? clienteSelecionado.nome : '',
-    categoriaId, descricao, formaPagamento, status, desconto, dataPrevistaPagamento, statusEntrega,
+    categoriaId, descricao, formaPagamento: formaPagamentoFinal, formasPagamento, status, desconto, dataPrevistaPagamento, statusEntrega,
     itens: itensEfetivos
   });
   _vd_desativarBotaoSalvar(true);

@@ -148,6 +148,147 @@ function filtrarSelectPorTexto(inputEl, selectId){
  * baseada nos indicadores de "formas de pagamento" da metodologia FLYNOW. */
 const FORMAS_PAGAMENTO = ['Dinheiro','PIX','Cartão de débito','Cartão de crédito','Boleto','Transferência','Fiado / a prazo','Outra'];
 
+/* =====================================================================
+   PAGAMENTO DIVIDIDO EM MAIS DE UMA FORMA — pedido da Mayara: "Nas
+   entradas, as vezes o cliente paga em duas ou mais formas de pagamento,
+   adiciona um campos para caso isso ocorra." Confirmado com ela (duas
+   perguntas): (1) o VALOR é dividido entre as formas (não é só marcar
+   várias formas sem valor — ver README 108); (2) vale nas três telas que
+   criam uma venda/entrada: "Nova entrada" (abrirFormLancamento, em
+   render-vendas.js), "Nova venda" (abrirFormNovaVenda) e "Aprovar
+   orçamento" (abrirAprovarOrcamento), as duas últimas em
+   render-orcamentos.js.
+   ---------------------------------------------------------------------
+   Em vez de duplicar a UI três vezes, este bloco é compartilhado pelas
+   três telas — cada uma só chama pagamentoDivididoHtml(prefixo) dentro
+   do form (prefixo = 'lc'/'vd'/'oap', o mesmo prefixo usado no id do
+   <select> único "Forma de pagamento" daquela tela, ex: lc_formaPagamento)
+   e, ao salvar, chama _pagDividido_lerEValidar(prefixo, valorEsperado)
+   pra pegar as linhas digitadas já validadas (ou null se a pessoa não
+   marcou a opção, ou false se algo não bateu — nesses dois casos quem
+   chamou já recebeu o toast de erro, se houver).
+   O estado de cada formulário fica em window._pagDividido[prefixo]
+   (array de {forma, valor}) — nunca é persistido direto; cada tela só lê
+   esse array no momento de salvar.
+   ===================================================================== */
+window._pagDividido = window._pagDividido || {};
+
+/** HTML do checkbox "pagou em mais de uma forma" + a área (escondida até marcar) com as linhas forma/valor. Chamar dentro do form, logo depois do campo <select id="${prefixo}_formaPagamento">. */
+function pagamentoDivididoHtml(prefixo){
+  return `
+    <div class="field" style="grid-column:1/-1;margin-top:-4px;">
+      <label style="display:flex;align-items:center;gap:6px;font-weight:400;cursor:pointer;">
+        <input type="checkbox" id="${prefixo}_pagDivididoChk" onchange="_pagDividido_toggle('${prefixo}')" style="width:auto;">
+        O cliente pagou em mais de uma forma de pagamento
+      </label>
+      <div id="${prefixo}_pagDivididoArea" style="display:none;margin-top:8px;"></div>
+    </div>
+  `;
+}
+/** Liga/desliga a área de linhas — some com o <select> único (marcado pelo mesmo prefixo) enquanto a divisão estiver ativa, porque nesse caso a forma de pagamento "oficial" vira o resumo das linhas, não uma escolha única. */
+function _pagDividido_toggle(prefixo){
+  const chk = document.getElementById(prefixo+'_pagDivididoChk');
+  const area = document.getElementById(prefixo+'_pagDivididoArea');
+  if(!chk || !area) return;
+  const selectUnico = document.getElementById(prefixo+'_formaPagamento');
+  const campoUnico = selectUnico ? selectUnico.closest('.field') : null;
+  if(chk.checked){
+    area.style.display = '';
+    if(campoUnico) campoUnico.style.display = 'none';
+    if(!window._pagDividido[prefixo] || window._pagDividido[prefixo].length===0){
+      window._pagDividido[prefixo] = [{forma:'', valor:null},{forma:'', valor:null}];
+    }
+  }else{
+    area.style.display = 'none';
+    if(campoUnico) campoUnico.style.display = '';
+    window._pagDividido[prefixo] = [];
+  }
+  _pagDividido_render(prefixo);
+}
+function _pagDividido_render(prefixo){
+  const area = document.getElementById(prefixo+'_pagDivididoArea');
+  if(!area) return;
+  const linhas = window._pagDividido[prefixo] || [];
+  const soma = linhas.reduce((s,l)=>s+(Number(l.valor)||0), 0);
+  area.innerHTML = `
+    ${linhas.map((l,idx)=>`
+      <div style="display:flex;gap:8px;margin-bottom:6px;align-items:center;">
+        <select style="flex:1;" onchange="_pagDividido_atualizar('${prefixo}',${idx},'forma',this.value)">
+          <option value="">Escolha a forma...</option>
+          ${FORMAS_PAGAMENTO.map(f=>`<option value="${f}" ${l.forma===f?'selected':''}>${f}</option>`).join('')}
+        </select>
+        <div class="prefix-wrap" style="width:130px;"><span class="prefix">R$</span><input type="number" min="0" step="0.01" value="${l.valor!=null?l.valor:''}" placeholder="0,00" oninput="_pagDividido_atualizar('${prefixo}',${idx},'valor',this.value)"></div>
+        <button type="button" class="btn-icon" title="Remover esta forma" onclick="_pagDividido_removerLinha('${prefixo}',${idx})">🗑️</button>
+      </div>
+    `).join('')}
+    <button type="button" class="btn btn-secondary btn-sm" onclick="_pagDividido_addLinha('${prefixo}')">+ Adicionar forma</button>
+    <div class="small-muted" id="${prefixo}_pagDivididoSoma" style="margin-top:6px;">Soma das formas: ${fmtBRL(soma)}</div>
+  `;
+}
+function _pagDividido_addLinha(prefixo){
+  (window._pagDividido[prefixo] ||= []).push({forma:'', valor:null});
+  _pagDividido_render(prefixo);
+}
+function _pagDividido_removerLinha(prefixo, idx){
+  window._pagDividido[prefixo].splice(idx, 1);
+  _pagDividido_render(prefixo);
+}
+function _pagDividido_atualizar(prefixo, idx, campo, valor){
+  const linha = window._pagDividido[prefixo] && window._pagDividido[prefixo][idx];
+  if(!linha) return;
+  linha[campo] = campo==='valor' ? (valor===''? null : Number(valor)) : valor;
+  if(campo==='valor'){
+    const somaEl = document.getElementById(prefixo+'_pagDivididoSoma');
+    if(somaEl){
+      const soma = window._pagDividido[prefixo].reduce((s,l)=>s+(Number(l.valor)||0), 0);
+      somaEl.textContent = `Soma das formas: ${fmtBRL(soma)}`;
+    }
+  }
+}
+/** Zera o estado de pagamento dividido de um formulário — chamar sempre que a tela é aberta do zero, pra não arrastar linhas de uma abertura anterior do mesmo modal. */
+function _pagDividido_reset(prefixo){
+  window._pagDividido[prefixo] = [];
+}
+/**
+ * Lê e valida o que foi digitado nas linhas de pagamento dividido de um
+ * formulário, no momento de salvar.
+ * Devolve:
+ *  - null se a pessoa não marcou a opção (comportamento de sempre, com o
+ *    <select> único) — quem chamou deve seguir usando a forma de
+ *    pagamento única normalmente.
+ *  - false se marcou mas algo não é válido (já mostrou o toast de erro,
+ *    quem chamou deve só `return` sem salvar nada).
+ *  - { formasPagamento, formaPagamentoResumo } quando está tudo certo —
+ *    formasPagamento é o array [{forma, valor}] pra persistir junto da
+ *    venda/entrada, e formaPagamentoResumo é um texto curto ("Dinheiro +
+ *    Cartão de crédito") pra continuar preenchendo o campo de sempre
+ *    (forma_pagamento), que nunca deixa de existir — assim toda tela que
+ *    já mostra esse campo (lista de Entradas, PDF da venda, etc.) continua
+ *    funcionando sem precisar saber que a venda foi dividida.
+ */
+function _pagDividido_lerEValidar(prefixo, valorEsperado){
+  const chk = document.getElementById(prefixo+'_pagDivididoChk');
+  if(!chk || !chk.checked) return null;
+  const linhas = (window._pagDividido[prefixo] || []).filter(l=>l.forma || l.valor!=null);
+  if(linhas.length < 2){
+    showToast('Informe ao menos duas formas de pagamento, ou desmarque a opção.', 'erro');
+    return false;
+  }
+  for(const l of linhas){
+    if(!l.forma){ showToast('Escolha a forma de pagamento em todas as linhas.', 'erro'); return false; }
+    if(l.valor==null || l.valor<=0){ showToast('Informe um valor maior que zero em todas as formas de pagamento.', 'erro'); return false; }
+  }
+  const soma = linhas.reduce((s,l)=>s+Number(l.valor), 0);
+  if(Math.abs(soma - (Number(valorEsperado)||0)) > 0.01){
+    showToast(`A soma das formas de pagamento (${fmtBRL(soma)}) precisa ser igual ao valor total (${fmtBRL(valorEsperado)}).`, 'erro');
+    return false;
+  }
+  return {
+    formasPagamento: linhas.map(l=>({ forma: l.forma, valor: Number(l.valor) })),
+    formaPagamentoResumo: linhas.map(l=>l.forma).join(' + ')
+  };
+}
+
 /** Nomes dos meses em português, para os seletores de mês (Etapa 2). */
 const NOMES_MESES = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 
