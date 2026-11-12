@@ -639,6 +639,8 @@ const Store = {
         quantidade: Number(it.quantidade), precoUnitario: Number(it.preco_unitario),
         tamanho: it.tamanho!=null ? it.tamanho : null,
         corId: it.cor_id || null, corNome: it.cor_nome || null,
+        // Descrição/observação livre deste item (ver sql/052).
+        descricao: it.descricao || null,
         ordem: it.ordem || 0
       });
     });
@@ -3082,6 +3084,10 @@ const Store = {
       quantidade: Number(it.quantidade)||0, precoUnitario: Number(it.precoUnitario)||0,
       tamanho: it.tamanho!=null && it.tamanho!=='' ? String(it.tamanho) : null,
       corId: it.corId || null, corNome: it.corNome || null,
+      // Descrição/observação livre deste item (ver sql/052) — pedido da
+      // Mayara: "as vezes precisa especifiicar melhor o produto para o
+      // cliente enteder". Opcional, mostrada na tela e no PDF do orçamento.
+      descricao: it.descricao!=null && String(it.descricao).trim()!=='' ? String(it.descricao).trim() : null,
       ordem: i
     }));
     const orcamento = {
@@ -3111,7 +3117,7 @@ const Store = {
       return _sb().from('orcamentos_itens').insert(itens.map(it=>({
         id: it.id, company_id: companyId, orcamento_id: id, ficha_id: it.fichaId,
         quantidade: it.quantidade, preco_unitario: it.precoUnitario, tamanho: it.tamanho,
-        cor_id: it.corId, cor_nome: it.corNome, ordem: it.ordem
+        cor_id: it.corId, cor_nome: it.corNome, descricao: it.descricao, ordem: it.ordem
       })));
     });
     Object.defineProperty(orcamento, '_prontoEscrita', { value: _persistir(escrita, 'orçamento'), enumerable:false, configurable:true });
@@ -3150,6 +3156,7 @@ const Store = {
         quantidade: Number(it.quantidade)||0, precoUnitario: Number(it.precoUnitario)||0,
         tamanho: it.tamanho!=null && it.tamanho!=='' ? String(it.tamanho) : null,
         corId: it.corId || null, corNome: it.corNome || null,
+        descricao: it.descricao!=null && String(it.descricao).trim()!=='' ? String(it.descricao).trim() : null,
         ordem: i
       }));
     }
@@ -3168,7 +3175,7 @@ const Store = {
         return _sb().from('orcamentos_itens').insert(itensAtuais.map(it=>({
           id: it.id, company_id: companyId, orcamento_id: id, ficha_id: it.fichaId,
           quantidade: it.quantidade, preco_unitario: it.precoUnitario, tamanho: it.tamanho,
-          cor_id: it.corId, cor_nome: it.corNome, ordem: it.ordem
+          cor_id: it.corId, cor_nome: it.corNome, descricao: it.descricao, ordem: it.ordem
         })));
       });
     }

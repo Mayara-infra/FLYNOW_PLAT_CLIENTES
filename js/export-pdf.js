@@ -470,19 +470,29 @@ async function gerarPDFOrcamento(orcamentoId){
 
     doc.setFont('helvetica','normal'); doc.setFontSize(9.5);
     orc.itens.forEach((it,i)=>{
-      if(y > 740){ doc.addPage(); y = margin; }
       const ficha = state.fichas.find(f=>f.id===it.fichaId);
       let nome = ficha ? ficha.nome : 'Produto removido';
       if(it.corNome) nome += ` — ${it.corNome}`;
       if(it.tamanho) nome += ` (Tam. ${it.tamanho})`;
       const nomeCortado = doc.splitTextToSize(nome, 280)[0];
-      const alturaLinha = 20;
+      // Descrição opcional do item (ver sql/052) — pedido da Mayara: "as
+      // vezes precisa especifiicar melhor o produto para o cliente
+      // enteder". Quebra em várias linhas (sem cortar) e aumenta a altura
+      // da linha da tabela pra caber tudo.
+      const linhasDescricao = it.descricao ? doc.splitTextToSize(it.descricao, 280) : [];
+      const alturaLinha = linhasDescricao.length>0 ? (20 + linhasDescricao.length*11) : 20;
+      if(y + alturaLinha > 760){ doc.addPage(); y = margin; }
       if(i%2===1){ doc.setFillColor(250,250,252); doc.rect(margin, y, largGrade, alturaLinha, 'F'); }
       doc.setDrawColor(222,226,232); doc.rect(margin, y, largGrade, alturaLinha);
       doc.setTextColor(120,128,138);
       doc.text(ficha && ficha.codigo ? ficha.codigo : '—', colX.codigo+6, y+13);
       doc.setTextColor(33,31,51);
       doc.text(nomeCortado, colX.produto, y+13);
+      if(linhasDescricao.length>0){
+        doc.setFont('helvetica','italic'); doc.setFontSize(8); doc.setTextColor(140,145,155);
+        doc.text(linhasDescricao, colX.produto, y+24);
+        doc.setFont('helvetica','normal'); doc.setFontSize(9.5);
+      }
       doc.setTextColor(90,100,110);
       doc.text(fmtNum(it.quantidade, it.quantidade%1?2:0), colX.qtd, y+13, {align:'right'});
       doc.text(fmtBRL(it.precoUnitario), colX.preco, y+13, {align:'right'});

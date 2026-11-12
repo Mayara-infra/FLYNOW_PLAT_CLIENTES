@@ -388,7 +388,11 @@ function renderOrcamentoDetalhe(root, id){
               const ficha = state.fichas.find(f=>f.id===it.fichaId);
               return `
               <tr>
-                <td data-label="Produto">${ficha?escapeHtml(ficha.nome):'<span style="color:var(--erro)">Produto removido</span>'}${it.corNome?` · ${escapeHtml(it.corNome)}`:''}${it.tamanho?` · Tam. ${escapeHtml(it.tamanho)}`:''}</td>
+                <td data-label="Produto">${ficha?escapeHtml(ficha.nome):'<span style="color:var(--erro)">Produto removido</span>'}${it.corNome?` · ${escapeHtml(it.corNome)}`:''}${it.tamanho?` · Tam. ${escapeHtml(it.tamanho)}`:''}
+                  ${podeEditar
+                    ? `<textarea rows="2" placeholder="Descrição (opcional) — detalhe pro cliente" style="margin-top:4px;width:100%;min-width:170px;font-size:12.5px;" onchange="atualizarDescricaoItemOrcamento('${orc.id}','${it.id}',this.value)">${escapeHtml(it.descricao||'')}</textarea>`
+                    : (it.descricao ? `<div class="small-muted" style="margin-top:2px;white-space:pre-wrap;">${escapeHtml(it.descricao)}</div>` : '')}
+                </td>
                 <td data-label="Quantidade" class="num">${podeEditar ? `<input type="number" min="0.01" step="0.01" value="${it.quantidade}" style="width:80px;text-align:right;" onchange="atualizarItemOrcamento('${orc.id}','${it.id}','quantidade',this.value)">` : fmtNum(it.quantidade, it.quantidade%1?2:0)}</td>
                 <td data-label="Preço unitário" class="num">${podeEditar ? `<div class="prefix-wrap" style="justify-content:flex-end;"><span class="prefix">R$</span><input type="number" min="0" step="0.01" value="${it.precoUnitario}" style="width:90px;text-align:right;" onchange="atualizarItemOrcamento('${orc.id}','${it.id}','precoUnitario',this.value)"></div>` : fmtBRL(it.precoUnitario)}</td>
                 <td data-label="Subtotal" class="num"><b>${fmtBRL(it.quantidade*it.precoUnitario)}</b></td>
@@ -539,6 +543,10 @@ function abrirAdicionarProdutoOrcamento(orcamentoId){
         <label>Preço unitário <span class="req">*</span></label>
         <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="oit_precoUnit" value="0,00"></div>
       </div>
+      <div class="field">
+        <label>Descrição <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+        <textarea id="oit_descricao" rows="2" placeholder="Ex: cor, modelo, medida ou outro detalhe que o cliente precise ver no orçamento"></textarea>
+      </div>
     </div>
     <div class="actions" style="margin-top:8px;"><button class="btn btn-secondary btn-sm" onclick="confirmarAdicionarProdutoOrcamento('${orcamentoId}')">+ Adicionar à lista</button></div>
     <div class="modal-actions">
@@ -617,7 +625,8 @@ function confirmarAdicionarProdutoOrcamento(orcamentoId){
     tamanho = txtInput('oit_tamanho');
     if(!tamanho){ showToast('Escolha o tamanho deste produto.', 'erro'); return; }
   }
-  const novoItem = { fichaId: ficha.id, quantidade: qtd, precoUnitario: precoUnit, tamanho, corId, corNome };
+  const descricao = txtInput('oit_descricao') || null;
+  const novoItem = { fichaId: ficha.id, quantidade: qtd, precoUnitario: precoUnit, tamanho, corId, corNome, descricao };
   const r = Store.updateOrcamento(orcamentoId, { itens: [...orc.itens, novoItem] });
   if(r && r.erro){ showToast(r.erro, 'erro'); return; }
   showToast('Produto adicionado ao orçamento.');
@@ -637,6 +646,19 @@ function atualizarItemOrcamento(orcamentoId, itemId, campo, valor){
   const v = parseFloat(valor);
   const novoValor = isNaN(v) || v<0 ? 0 : v;
   const itens = orc.itens.map(it => it.id===itemId ? { ...it, [campo]: novoValor } : it);
+  const r = Store.updateOrcamento(orcamentoId, { itens });
+  if(r && r.erro){ showToast(r.erro, 'erro'); return; }
+  App.rerender();
+}
+/** Edita a descrição (texto livre) de um item direto na tabela — campo
+ * separado de atualizarItemOrcamento porque é texto, não número. Pedido
+ * da Mayara: "as vezes precisa especifiicar melhor o produto para o
+ * cliente enteder" (ver sql/052). */
+function atualizarDescricaoItemOrcamento(orcamentoId, itemId, valor){
+  const orc = Store.getOrcamento(orcamentoId);
+  if(!orc) return;
+  const descricao = (valor||'').trim() || null;
+  const itens = orc.itens.map(it => it.id===itemId ? { ...it, descricao } : it);
   const r = Store.updateOrcamento(orcamentoId, { itens });
   if(r && r.erro){ showToast(r.erro, 'erro'); return; }
   App.rerender();
