@@ -934,6 +934,10 @@ function abrirFormNovaVenda(){
         <div style="flex:1;"><label>Quantidade</label><input type="number" min="0.01" step="0.01" id="vd_qtd" value="1" oninput="_vd_atualizarSubtotalStaging()"></div>
         <div style="flex:1;"><label>Preço unitário</label><div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="vd_precoUnit" value="0.00" oninput="_vd_atualizarSubtotalStaging()"></div></div>
       </div>
+      <div class="field">
+        <label>Descrição deste item <span style="font-weight:400;color:var(--texto-fraco)">(opcional) — detalhe pro cliente</span></label>
+        <input type="text" id="vd_itemDescricao" placeholder="Ex: cor combinada, medida, modelo...">
+      </div>
       <div class="actions" style="margin-top:2px;">
         <span class="small-muted" id="vd_subtotalStaging" style="margin-right:auto;align-self:center;"></span>
         <button class="btn btn-secondary btn-sm" onclick="_vd_adicionarItem()">+ Adicionar item</button>
@@ -1069,14 +1073,16 @@ function _vd_adicionarItem(){
     tamanho = document.getElementById('vd_tamanho').value;
     if(!tamanho){ showToast('Escolha o tamanho deste produto.', 'erro'); return false; }
   }
+  const descricao = txtInput('vd_itemDescricao');
   window._vendaItens.push({
     tipo: ehServico?'servico':'produto', fichaId: ehServico?null:itemId, servicoId: ehServico?itemId:null,
-    nome: nomeItem, quantidade: qtd, precoUnitario: precoUnit, tamanho, corId, corNome
+    nome: nomeItem, quantidade: qtd, precoUnitario: precoUnit, tamanho, corId, corNome, descricao
   });
   if(ficha) _vd_puxarCategoriaDoProduto(ficha);
   document.getElementById('vd_item').value = '';
   document.getElementById('vd_busca').value = '';
   document.getElementById('vd_qtd').value = '1';
+  document.getElementById('vd_itemDescricao').value = '';
   _vd_mudarItem();
   _vd_renderCarrinho();
   _vd_recalcularTotal();
@@ -1110,7 +1116,7 @@ function _vd_renderCarrinho(){
       <tbody>
         ${itens.map((it,idx)=>`
           <tr>
-            <td data-label="Item">${escapeHtml(it.nome)}${it.corNome?` · ${escapeHtml(it.corNome)}`:''}${it.tamanho?` · Tam. ${escapeHtml(it.tamanho)}`:''}</td>
+            <td data-label="Item">${escapeHtml(it.nome)}${it.corNome?` · ${escapeHtml(it.corNome)}`:''}${it.tamanho?` · Tam. ${escapeHtml(it.tamanho)}`:''}${it.descricao?`<div class="small-muted" style="font-size:11px;margin-top:2px;">${escapeHtml(it.descricao)}</div>`:''}</td>
             <td data-label="Qtd" class="num"><input type="number" min="0.01" step="0.01" value="${it.quantidade}" style="width:70px;text-align:right;" onchange="_vd_editarItem(${idx},'quantidade',this.value)"></td>
             <td data-label="Preço unit." class="num"><div class="prefix-wrap" style="justify-content:flex-end;"><span class="prefix">R$</span><input type="number" min="0" step="0.01" value="${it.precoUnitario}" style="width:90px;text-align:right;" onchange="_vd_editarItem(${idx},'precoUnitario',this.value)"></div></td>
             <td data-label="Subtotal" class="num"><b>${fmtBRL(it.quantidade*it.precoUnitario)}</b></td>
@@ -1239,7 +1245,8 @@ async function salvarVendaDireta(){
     }
     return {
       tipo: it.tipo, fichaId: it.fichaId, servicoId: it.servicoId, quantidade: it.quantidade,
-      precoUnitario: Math.max(0, precoFinal), tamanho: it.tamanho, corId: it.corId, corNome: it.corNome
+      precoUnitario: Math.max(0, precoFinal), tamanho: it.tamanho, corId: it.corId, corNome: it.corNome,
+      descricao: it.descricao
     };
   });
 

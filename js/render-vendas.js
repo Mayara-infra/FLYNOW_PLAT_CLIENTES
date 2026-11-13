@@ -159,6 +159,10 @@ function abrirFormLancamento(){
           ${_lanc_htmlOpcoesItem(window._lancTipoItem, state)}
         </select>
       </div>
+      <div class="field" id="lc_itemDescricaoWrap" style="display:none;grid-column:1/-1;">
+        <label>Descrição do produto <span style="font-weight:400;color:var(--texto-fraco)">(opcional) — detalhe pro cliente</span></label>
+        <textarea id="lc_itemDescricao" rows="2" placeholder="Ex: cor combinada, medida, modelo..."></textarea>
+      </div>
       <div class="field" id="lc_qtdWrap" style="display:none;"><label>Quantidade</label><input type="number" min="0.01" step="0.01" id="lc_quantidade" value="1" oninput="_lanc_recalcularValor()"></div>
       <div class="field" id="lc_corWrap" style="display:none;">
         <label>Cor vendida <span class="req">*</span></label>
@@ -288,7 +292,14 @@ function _lanc_mudarItem(){
   const selectCor = document.getElementById('lc_cor');
   const wrapTamanho = document.getElementById('lc_tamanhoWrap');
   const selectTamanho = document.getElementById('lc_tamanho');
+  const wrapItemDescricao = document.getElementById('lc_itemDescricaoWrap');
+  const itemDescricao = document.getElementById('lc_itemDescricao');
   if(wrapQtd) wrapQtd.style.display = itemId ? '' : 'none';
+  // Descrição do produto (generalização de orcamentos_itens.descricao, ver
+  // sql/054) — só faz sentido junto com um item escolhido; some (e limpa) o
+  // texto se a pessoa tirar o item depois de já ter digitado algo.
+  if(wrapItemDescricao) wrapItemDescricao.style.display = itemId ? '' : 'none';
+  if(!itemId && itemDescricao) itemDescricao.value = '';
   if(wrapStatus) wrapStatus.style.display = itemId ? '' : 'none';
   // Status de entrega (pedido da Mayara: Programada/Entregue/Concluída) só
   // faz sentido quando a entrada é mesmo uma venda de produto/serviço — sem
@@ -495,6 +506,11 @@ async function salvarLancamento(){
     // da Mayara).
     const statusEntregaEl = document.getElementById('lc_statusEntrega');
     const statusEntrega = statusEntregaEl ? statusEntregaEl.value : 'programada';
+    // Descrição do produto (generalização de orcamentos_itens.descricao,
+    // ver sql/054) — pedido da Mayara: até aqui esse campo só existia na
+    // tela de Orçamentos; agora também em "Nova entrada".
+    const itemDescricaoEl = document.getElementById('lc_itemDescricao');
+    const itemDescricao = itemDescricaoEl ? txtInput('lc_itemDescricao') : '';
     // O valor final (já com desconto/edição manual considerados) é sempre respeitado —
     // por isso reconstruímos o preço unitário efetivo a partir dele, em vez de aplicar
     // o desconto uma segunda vez dentro de Store.addVenda.
@@ -503,8 +519,8 @@ async function salvarLancamento(){
       data, clienteId, clienteNome: clienteSelecionado ? clienteSelecionado.nome : '', categoriaId, descricao: descricao || nomeItem, formaPagamento: formaPagamentoFinal, formasPagamento, status,
       taxas, desconto, dataPrevistaPagamento, statusEntrega,
       itens: [ehServico
-        ? { tipo:'servico', servicoId: itemId, quantidade, precoUnitario: precoUnitarioEfetivo }
-        : { tipo:'produto', fichaId: itemId, quantidade, precoUnitario: precoUnitarioEfetivo, tamanho, corId, corNome }]
+        ? { tipo:'servico', servicoId: itemId, quantidade, precoUnitario: precoUnitarioEfetivo, descricao: itemDescricao }
+        : { tipo:'produto', fichaId: itemId, quantidade, precoUnitario: precoUnitarioEfetivo, tamanho, corId, corNome, descricao: itemDescricao }]
     });
     // A venda (e a entrada vinculada, quando status='pago') já foi lançada
     // no estado local — mas SÓ fechamos o formulário/confirmamos sucesso
@@ -591,7 +607,9 @@ function abrirDetalheVenda(vendaId){
           if(it.corNome) nome += ` — ${it.corNome}`;
           if(it.tamanho) nome += ` (Tam. ${it.tamanho})`;
           return `<tr>
-            <td data-label="Item">${escapeHtml(nome)}</td>
+            <td data-label="Item">${escapeHtml(nome)}
+              <textarea rows="2" placeholder="Descrição (opcional) — detalhe pro cliente" style="margin-top:4px;width:100%;min-width:170px;font-size:12.5px;" onchange="atualizarDescricaoItemVenda('${venda.id}','${it.id}',this.value)">${escapeHtml(it.descricao||'')}</textarea>
+            </td>
             <td data-label="Qtd." class="num"><input type="number" min="0.01" step="0.01" value="${it.quantidade}" style="width:80px;text-align:right;" onchange="atualizarItemVenda('${venda.id}','${it.id}','quantidade',this.value)"></td>
             <td data-label="Preço unit." class="num"><div class="prefix-wrap" style="justify-content:flex-end;"><span class="prefix">R$</span><input type="number" min="0" step="0.01" value="${it.precoUnitario}" style="width:90px;text-align:right;" onchange="atualizarItemVenda('${venda.id}','${it.id}','precoUnitario',this.value)"></div></td>
             <td data-label="Subtotal" class="num"><b>${fmtBRL(it.quantidade*it.precoUnitario)}</b></td>
@@ -657,6 +675,16 @@ function atualizarItemVenda(vendaId, itemId, campo, valor){
   App.rerender();
   abrirDetalheVenda(vendaId);
 }
+/** Edita a descrição (texto livre) de um item direto na tabela do modal "Ver venda" — mesmo padrão de atualizarDescricaoItemOrcamento (js/render-orcamentos.js), generalizado pra venda (ver sql/054). */
+function atualizarDescricaoItemVenda(vendaId, itemId, valor){
+  const venda = Store.getVenda(vendaId);
+  if(!venda) return;
+  const descricao = (valor||'').trim() || null;
+  const itens = venda.itens.map(it => it.id===itemId ? { ...it, descricao } : it);
+  const r = Store.updateVenda(vendaId, { itens });
+  if(r && r.erro){ showToast(r.erro, 'erro'); abrirDetalheVenda(vendaId); return; }
+  abrirDetalheVenda(vendaId);
+}
 /** Remove um item da venda — mesma regra de sempre: a venda precisa ficar com ao menos 1 item (pra remover tudo, exclui a venda inteira). */
 function removerItemVenda(vendaId, itemId){
   const venda = Store.getVenda(vendaId);
@@ -704,6 +732,10 @@ function abrirAdicionarItemVenda(vendaId){
       <div class="field" style="display:flex;gap:10px;">
         <div style="flex:1;"><label>Quantidade</label><input type="number" min="0.01" step="0.01" id="vei_qtd" value="1"></div>
         <div style="flex:1;"><label>Preço unitário</label><div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0" step="0.01" id="vei_precoUnit" value="0.00"></div></div>
+      </div>
+      <div class="field">
+        <label>Descrição do produto <span style="font-weight:400;color:var(--texto-fraco)">(opcional) — detalhe pro cliente</span></label>
+        <textarea id="vei_descricao" rows="2" placeholder="Ex: cor combinada, medida, modelo..."></textarea>
       </div>
     </div>
     <div class="modal-actions">
@@ -794,7 +826,8 @@ function confirmarAdicionarItemVenda(vendaId){
     tamanho = document.getElementById('vei_tamanho').value;
     if(!tamanho){ showToast('Escolha o tamanho deste produto.', 'erro'); return; }
   }
-  const novoItem = { tipo: ehServico?'servico':'produto', fichaId: ehServico?null:itemId, servicoId: ehServico?itemId:null, quantidade: qtd, precoUnitario: precoUnit, tamanho, corId, corNome };
+  const descricao = txtInput('vei_descricao');
+  const novoItem = { tipo: ehServico?'servico':'produto', fichaId: ehServico?null:itemId, servicoId: ehServico?itemId:null, quantidade: qtd, precoUnitario: precoUnit, tamanho, corId, corNome, descricao };
   const r = Store.updateVenda(vendaId, { itens: [...venda.itens, novoItem] });
   if(r && r.erro){ showToast(r.erro, 'erro'); return; }
   App.rerender();

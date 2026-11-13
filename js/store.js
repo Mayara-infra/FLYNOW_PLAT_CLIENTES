@@ -514,7 +514,10 @@ const Store = {
         // (sql/031), tamanho é texto livre — nunca mais Number().
         tamanho: it.tamanho!=null ? it.tamanho : null,
         // Catálogo Online — cores por produto (Fase 4, parte 76, ver sql/039).
-        corId: it.cor_id || null, corNome: it.cor_nome || null
+        corId: it.cor_id || null, corNome: it.cor_nome || null,
+        // Generalização de orcamentos_itens.descricao (sql/052) pra
+        // qualquer venda (ver sql/054) — pedido da Mayara.
+        descricao: it.descricao || null
       });
     });
     estado.vendas = (vendasRes.data || []).map(v=>({
@@ -2809,7 +2812,13 @@ const Store = {
       // cor for renomeada/removida depois, o histórico não muda (mesmo
       // princípio de precoUnitario).
       corId: it.tipo === 'servico' ? null : (it.corId || null),
-      corNome: it.tipo === 'servico' ? null : (it.corNome || null)
+      corNome: it.tipo === 'servico' ? null : (it.corNome || null),
+      // Generalização do campo de Orçamentos (sql/052) pra qualquer venda
+      // (ver sql/054) — pedido da Mayara: "as vezes precisa especifiicar
+      // melhor o produto para o cliente enteder", agora também em "Nova
+      // entrada"/"Nova venda", e levado de carona ao aprovar um orçamento
+      // (ver Store.aprovarOrcamento), não só quando ainda era orçamento.
+      descricao: it.descricao!=null && String(it.descricao).trim()!=='' ? String(it.descricao).trim() : null
     }));
     // Fase 4, parte 85 — "Vendas" (Orçamentos): frete é opcional e, quando
     // informado, entra na soma do valorTotal (é dinheiro que realmente
@@ -2859,7 +2868,7 @@ const Store = {
       return _sb().from('vendas_itens').insert(itens.map(it=>({
         id: it.id, company_id: companyId, venda_id: id, ficha_id: it.fichaId, servico_id: it.servicoId,
         quantidade: it.quantidade, preco_unitario: it.precoUnitario, tamanho: it.tamanho,
-        cor_id: it.corId, cor_nome: it.corNome
+        cor_id: it.corId, cor_nome: it.corNome, descricao: it.descricao
       })));
     });
     const escritaVenda = _persistir(escrita, 'venda');
@@ -2989,7 +2998,8 @@ const Store = {
       quantidade: Number(it.quantidade)||0, precoUnitario: Number(it.precoUnitario)||0,
       tamanho: it.tipo === 'servico' ? null : (it.tamanho!=null && it.tamanho!=='' ? String(it.tamanho) : null),
       corId: it.tipo === 'servico' ? null : (it.corId || null),
-      corNome: it.tipo === 'servico' ? null : (it.corNome || null)
+      corNome: it.tipo === 'servico' ? null : (it.corNome || null),
+      descricao: it.descricao!=null && String(it.descricao).trim()!=='' ? String(it.descricao).trim() : null
     }));
 
     // -------- Ajuste de estoque: só a DIFERENÇA entre a composição antiga e a nova --------
@@ -3047,7 +3057,7 @@ const Store = {
       return _sb().from('vendas_itens').insert(novosItens.map(it=>({
         id: it.id, company_id: companyId, venda_id: id, ficha_id: it.fichaId, servico_id: it.servicoId,
         quantidade: it.quantidade, preco_unitario: it.precoUnitario, tamanho: it.tamanho,
-        cor_id: it.corId, cor_nome: it.corNome
+        cor_id: it.corId, cor_nome: it.corNome, descricao: it.descricao
       })));
     });
     const escritaVenda = _persistir(escrita, 'venda (edição de itens)');
@@ -3399,7 +3409,15 @@ const Store = {
       descricao: `Venda gerada do orçamento nº ${orc.numero}`,
       itens: orc.itens.map(it=>({
         tipo:'produto', fichaId: it.fichaId, quantidade: it.quantidade, precoUnitario: it.precoUnitario,
-        tamanho: it.tamanho, corId: it.corId, corNome: it.corNome
+        tamanho: it.tamanho, corId: it.corId, corNome: it.corNome,
+        // Correção encontrada ao investigar "não aparece a caixa de
+        // descrição do produto" (pedido da Mayara) — até aqui, a
+        // descrição digitada no item do ORÇAMENTO (sql/052) nunca era
+        // levada pra VENDA gerada na aprovação: a pessoa digitava, via,
+        // aprovava, e a descrição simplesmente desaparecia (nem no
+        // modal "Ver venda" nem no PDF da venda). Agora é levada de
+        // carona, igual aos outros campos do item.
+        descricao: it.descricao || null
       }))
     });
     orc.status = 'aprovado';

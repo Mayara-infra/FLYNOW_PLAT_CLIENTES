@@ -659,7 +659,6 @@ async function gerarPDFVenda(vendaId){
 
     doc.setFont('helvetica','normal'); doc.setFontSize(9.5);
     venda.itens.forEach((it,i)=>{
-      if(y > 740){ doc.addPage(); y = margin; }
       const ehServico = it.tipo==='servico';
       const ficha = ehServico ? null : state.fichas.find(f=>f.id===it.fichaId);
       const servico = ehServico ? state.servicos.find(s=>s.id===it.servicoId) : null;
@@ -667,13 +666,23 @@ async function gerarPDFVenda(vendaId){
       if(it.corNome) nome += ` — ${it.corNome}`;
       if(it.tamanho) nome += ` (Tam. ${it.tamanho})`;
       const nomeCortado = doc.splitTextToSize(nome, 280)[0];
-      const alturaLinha = 20;
+      // Descrição do item (generalização de orcamentos_itens.descricao pra
+      // qualquer venda — ver sql/054), mesmo tratamento multi-linha já usado
+      // em gerarPDFOrcamento (README 106).
+      const linhasDescricao = it.descricao ? doc.splitTextToSize(it.descricao, 280) : [];
+      const alturaLinha = linhasDescricao.length>0 ? (20 + linhasDescricao.length*11) : 20;
+      if(y + alturaLinha > 760){ doc.addPage(); y = margin; }
       if(i%2===1){ doc.setFillColor(250,250,252); doc.rect(margin, y, largGrade, alturaLinha, 'F'); }
       doc.setDrawColor(222,226,232); doc.rect(margin, y, largGrade, alturaLinha);
       doc.setTextColor(120,128,138);
       doc.text(ficha && ficha.codigo ? ficha.codigo : '—', colX.codigo+6, y+13);
       doc.setTextColor(33,31,51);
       doc.text(nomeCortado, colX.produto, y+13);
+      if(linhasDescricao.length>0){
+        doc.setFont('helvetica','italic'); doc.setFontSize(8); doc.setTextColor(140,145,155);
+        doc.text(linhasDescricao, colX.produto, y+24);
+        doc.setFont('helvetica','normal'); doc.setFontSize(9.5);
+      }
       doc.setTextColor(90,100,110);
       doc.text(fmtNum(it.quantidade, it.quantidade%1?2:0), colX.qtd, y+13, {align:'right'});
       doc.text(fmtBRL(it.precoUnitario), colX.preco, y+13, {align:'right'});
