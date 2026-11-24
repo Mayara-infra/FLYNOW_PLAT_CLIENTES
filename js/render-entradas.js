@@ -39,7 +39,7 @@ function renderEntradas(root){
   const valorPrevisto = previstas.reduce((s,l)=>s+(Number(l.parcela.valor)||0), 0);
 
   const vendasMes = Calc.filtrarVendasPorMes(state.vendas, mes, ano);
-  const resumoVendasMes = Calc.resumoVendas(vendasMes);
+  const resumoVendasMes = Calc.resumoVendas(vendasMes, state.entradas);
   const ticketMedioMes = Calc.ticketMedio(vendasMes);
   const vendasFiadoPendentes = vendasMes.filter(v=>v.status==='fiado').sort((a,b)=>b.data.localeCompare(a.data));
 
@@ -162,15 +162,23 @@ function renderEntradas(root){
         <tbody>
           ${vendasFiadoPendentes.map(v=>{
             const cliente = v.clienteId ? state.clientes.find(c=>c.id===v.clienteId) : null;
+            // Pedido da Mayara: "implementar a uma venda que é fiado, a
+            // possibilidade de ir dando baixa... nem sempre ele paga tudo
+            // de uma vez" — quando já tiver algum pagamento parcial
+            // registrado (ver Store.valorPagoVenda), mostra "já pago" e o
+            // saldo que ainda falta, pra não parecer que a venda ainda não
+            // recebeu nada.
+            const jaPago = Store.valorPagoVenda(v.id);
             return `
             <tr>
               <td data-label="Data">${fmtData(v.data+'T00:00:00')}</td>
               <td data-label="Cliente">${cliente?escapeHtml(cliente.nome):'<span class="small-muted">—</span>'}${v.clienteId?` <button class="btn-icon" style="padding:0 2px;" onclick="abrirHistoricoCliente('${v.clienteId}')" title="Ver tudo que este cliente já comprou">🕘</button>`:''}</td>
               <td data-label="Vence em">${_ent_badgeVencimentoFiado(v.dataPrevistaPagamento)}</td>
-              <td data-label="Valor" class="num">${fmtBRL(v.valorTotal)}</td>
+              <td data-label="Valor" class="num">${fmtBRL(v.valorTotal)}${jaPago>0 ? `<div class="small-muted">já pago: ${fmtBRL(jaPago)} · falta: ${fmtBRL(v.valorTotal-jaPago)}</div>` : ''}</td>
               <td data-label="" style="text-align:right;">
                 <button class="btn-icon" onclick="abrirDetalheVenda('${v.id}')" title="Ver venda">👁️</button>
-                <button class="btn btn-secondary btn-sm" onclick="confirmarRecebimentoVenda('${v.id}')">Marcar recebido</button>
+                <button class="btn btn-secondary btn-sm" onclick="abrirRegistrarPagamentoParcial('${v.id}')">Registrar pagamento</button>
+                <button class="btn btn-secondary btn-sm" onclick="confirmarRecebimentoVenda('${v.id}')">Marcar recebido (tudo)</button>
               </td>
             </tr>
           `;}).join('')}

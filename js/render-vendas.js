@@ -83,6 +83,70 @@ async function confirmarRecebimentoVenda(id){
 }
 
 /* =====================================================================
+   PAGAMENTO PARCIAL DE VENDA FIADO — pedido da Mayara: "implementar a uma
+   venda que é fiado, a possibilidade de ir dando baixa de acordo com o
+   valor que o cliente for pagando, nem sempre ele paga tudo de uma vez".
+   Mini-modal simples (mesmo padrão de abrirAdicionarItemVenda acima) —
+   aberto a partir do botão "Registrar pagamento" no card "Vendas fiado
+   ainda não recebidas" (js/render-entradas.js), conforme ela escolheu.
+   Motor: Store.registrarPagamentoParcialVenda (js/store.js) — cada
+   pagamento parcial vira uma Entrada própria, e a venda vira "pago"
+   sozinha quando a soma dos pagamentos bater com o valor total.
+   ===================================================================== */
+function abrirRegistrarPagamentoParcial(vendaId){
+  const venda = Store.getVenda(vendaId);
+  if(!venda){ showToast('Venda não encontrada.', 'erro'); return; }
+  if(venda.status!=='fiado'){ showToast('Esta venda já foi totalmente recebida.', 'erro'); return; }
+  const saldoDevedor = Store.saldoDevedorVenda(vendaId);
+  const jaPago = Store.valorPagoVenda(vendaId);
+  const hoje = new Date().toISOString().substring(0,10);
+  const html = `
+    <button class="modal-close" onclick="Modal.closeCustom()">×</button>
+    <h3>Registrar pagamento parcial</h3>
+    <p class="small-muted" style="margin-top:-6px;">
+      Valor total da venda: <b>${fmtBRL(venda.valorTotal)}</b>
+      ${jaPago>0 ? ` · já pago: <b>${fmtBRL(jaPago)}</b>` : ''}
+      · saldo devedor: <b>${fmtBRL(saldoDevedor)}</b>
+    </p>
+    <div class="form-grid single">
+      <div class="field">
+        <label>Valor pago agora <span class="req">*</span></label>
+        <div class="prefix-wrap"><span class="prefix">R$</span><input type="number" min="0.01" step="0.01" max="${saldoDevedor}" id="pp_valor" value="${saldoDevedor.toFixed(2)}"></div>
+        <span class="small-muted">Deixe o valor cheio pra quitar tudo de uma vez, ou diminua pra registrar só uma parte.</span>
+      </div>
+      <div class="field"><label>Data do pagamento</label><input type="date" id="pp_data" value="${hoje}"></div>
+      <div class="field">
+        <label>Forma de pagamento</label>
+        <select id="pp_formaPagamento">
+          ${FORMAS_PAGAMENTO.map(f=>`<option value="${f}" ${venda.formaPagamento===f?'selected':''}>${f}</option>`).join('')}
+        </select>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="Modal.closeCustom()">Cancelar</button>
+      <button class="btn btn-primary" id="pp_btnSalvar" onclick="confirmarRegistrarPagamentoParcial('${vendaId}')">Registrar</button>
+    </div>
+  `;
+  Modal.openCustom(html);
+}
+async function confirmarRegistrarPagamentoParcial(vendaId){
+  const valor = parseFloat(document.getElementById('pp_valor').value);
+  if(isNaN(valor) || valor<=0){ showToast('Informe um valor de pagamento maior que zero.', 'erro'); return; }
+  const data = document.getElementById('pp_data').value || new Date().toISOString().substring(0,10);
+  const formaPagamento = document.getElementById('pp_formaPagamento').value;
+  const r = Store.registrarPagamentoParcialVenda(vendaId, { valor, data, formaPagamento });
+  if(r && r.erro){ showToast(r.erro, 'erro'); return; }
+  const btn = document.getElementById('pp_btnSalvar');
+  if(btn) btn.disabled = true;
+  // Mesmo motivo de sempre (ver confirmarRecebimentoVenda/salvarLancamento):
+  // só fecha/confirma sucesso depois da gravação de verdade terminar.
+  if(r.entrada && r.entrada._prontoEscrita) await r.entrada._prontoEscrita;
+  Modal.closeCustom();
+  App.rerender();
+  showToast(r.quitada ? 'Pagamento registrado — venda totalmente quitada.' : `Pagamento parcial registrado. Saldo restante: ${fmtBRL(r.saldoDevedor)}.`);
+}
+
+/* =====================================================================
    AJUSTE PÓS-7.2 — "NOVA ENTRADA" ÚNICA
    ---------------------------------------------------------------------
    A usuária pediu (ponto 10 dos ajustes) uma única forma de lançar uma
@@ -579,14 +643,27 @@ function abrirDetalheVenda(vendaId){
   // abaixo da tabela, que editar também atualiza a Entrada já lançada.
   const entradaDaVenda = state.entradas.find(e=>e.vendaId===venda.id) || null;
   const totalItens = venda.itens.reduce((s,it)=>s + (it.quantidade*it.precoUnitario), 0);
+  // Pedido da Mayara: "ir dando baixa de acordo com o valor que o cliente
+  // for pagando" — quando já tem pagamento parcial registrado, mostra
+  // quanto falta aqui também (o botão pra registrar fica na lista de
+  // Entradas, mas o saldo é útil de ver direto no "Ver venda").
+  const jaPagoDetalhe = venda.status==='fiado' ? Store.valorPagoVenda(venda.id) : 0;
   const statusPagamentoHtml = venda.status==='fiado'
-    ? `<span class="badge badge-alerta">Fiado</span>${venda.dataPrevistaPagamento ? ` <span class="small-muted">previsto p/ ${fmtData(venda.dataPrevistaPagamento)}</span>` : ''}`
+    ? `<span class="badge badge-alerta">Fiado</span>${venda.dataPrevistaPagamento ? ` <span class="small-muted">previsto p/ ${fmtData(venda.dataPrevistaPagamento)}</span>` : ''}${jaPagoDetalhe>0 ? `<div class="small-muted">já pago: ${fmtBRL(jaPagoDetalhe)} · falta: ${fmtBRL(venda.valorTotal-jaPagoDetalhe)}</div>` : ''}`
     : `<span class="badge badge-verde">Pago</span>`;
   const html = `
     <button class="modal-close" onclick="Modal.closeCustom()">×</button>
     <h3>Venda de ${fmtData(venda.data)}</h3>
     <div class="form-grid single" style="margin-bottom:10px;">
-      <div class="field"><label>Cliente</label><div>${cliente ? escapeHtml(cliente.nome) : (venda.clienteNome ? escapeHtml(venda.clienteNome) : '<span class="small-muted">Sem cliente identificado</span>')}</div></div>
+      <div class="field"><label>Cliente</label><div>${(()=>{
+        // Correção (relato da Mayara: cliente cadastrado mas some no "Ver
+        // venda") — última tentativa, quando a venda em si não tem nome
+        // resolvido (venda antiga, gravada antes da correção em
+        // Store.addVenda): a Entrada vinculada já mostrou, nesse mesmo
+        // caso, ter o nome certo — pede emprestado dela como fallback.
+        const nome = (cliente ? cliente.nome : '') || venda.clienteNome || (entradaDaVenda ? entradaDaVenda.clienteNome : '');
+        return nome ? escapeHtml(nome) : '<span class="small-muted">Sem cliente identificado</span>';
+      })()}</div></div>
       <div class="field" style="display:flex;gap:18px;">
         <div><label>Status de pagamento</label><div>${statusPagamentoHtml}</div></div>
         <div><label>Status de entrega</label><div>${selectStatusEntregaVendaHtml(venda.statusEntrega, `_venda_mudarStatusEntregaDetalhe('${venda.id}', this.value)`)}</div></div>

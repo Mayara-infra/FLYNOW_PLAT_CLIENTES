@@ -2147,6 +2147,11 @@ const Store = {
    */
   addEntrada(dados, opts){
     const id = uuidv4();
+    // Mesma correção aplicada em Store.addVenda: se veio clienteId sem
+    // clienteNome resolvido, busca o nome na hora em vez de gravar vazio.
+    const clienteNomeResolvidoEntrada = (dados.clienteNome && String(dados.clienteNome).trim()!=='')
+      ? dados.clienteNome
+      : (dados.clienteId ? (this.getCliente(dados.clienteId)?.nome || '') : '');
     const item = {
       id, data: dados.data, valor: dados.valor, categoriaId: dados.categoriaId || null,
       descricao: dados.descricao || '', formaPagamento: dados.formaPagamento || '',
@@ -2156,7 +2161,7 @@ const Store = {
       // Calc.faturamentoPorCliente/topClientesPeriodo). clienteNome continua
       // existindo à parte (texto livre) para entradas antigas/importadas que
       // nunca tiveram um cliente formalmente vinculado.
-      clienteNome: dados.clienteNome || '', clienteId: dados.clienteId || null, vendaId: dados.vendaId || null,
+      clienteNome: clienteNomeResolvidoEntrada, clienteId: dados.clienteId || null, vendaId: dados.vendaId || null,
       contratoId: dados.contratoId || null,
       // Pedido da Mayara: "as vezes o cliente paga em duas ou mais formas de
       // pagamento" — array opcional [{forma,valor}] (ver sql/053). Quando
@@ -2828,11 +2833,22 @@ const Store = {
     // disponível pra qualquer chamador de addVenda.
     const frete = dados.frete!=null && dados.frete!=='' ? Number(dados.frete) : 0;
     const valorTotal = itens.reduce((s,it)=>s + (it.quantidade*it.precoUnitario), 0) + frete;
+    // Correção (relato da Mayara: "está cadastrada o cliente mas ao abrir e
+    // ao gerar o PDF não sai o nome do cliente") — quando quem chamou
+    // addVenda passou clienteId mas não resolveu/passou clienteNome (ex.:
+    // o cliente não estava no array já carregado na tela no momento do
+    // salvamento), busca o nome na hora por conta própria, ao invés de
+    // deixar a venda gravada com clienteNome vazio pra sempre. Mesmo
+    // princípio que já era usado só pra Entrada auto-gerada logo abaixo
+    // (quando status='pago') — agora a própria Venda também se protege.
+    const clienteNomeResolvido = (dados.clienteNome && String(dados.clienteNome).trim()!=='')
+      ? dados.clienteNome
+      : (dados.clienteId ? (this.getCliente(dados.clienteId)?.nome || '') : '');
     const venda = {
       id, data: dados.data, clienteId: dados.clienteId || null, formaPagamento: dados.formaPagamento || '',
       status: dados.status || 'pago', valorTotal, itens, criadoEm: new Date().toISOString(),
       // Ajuste pós-7.2 — campos do form único de "Nova entrada" (todos opcionais).
-      clienteNome: dados.clienteNome || '', categoriaId: dados.categoriaId || null,
+      clienteNome: clienteNomeResolvido, categoriaId: dados.categoriaId || null,
       descricao: dados.descricao || '',
       taxas: dados.taxas!=null && dados.taxas!=='' ? Number(dados.taxas) : null,
       desconto: dados.desconto!=null && dados.desconto!=='' ? Number(dados.desconto) : null,
@@ -2957,6 +2973,76 @@ const Store = {
     return this._state.vendas.find(v=>v.id===id) || null;
   },
   /**
+   * Soma de tudo que já entrou (Entradas) vinculado a esta venda — usada
+   * tanto pra venda 'fiado' com pagamentos PARCIAIS (ver
+   * registrarPagamentoParcialVenda) quanto pra venda 'pago' comum (nesse
+   * caso dá o valor da Entrada única de sempre). De propósito nunca é um
+   * campo novo gravado na venda — é sempre recalculada a partir das
+   * Entradas reais, pra nunca ficar dessincronizada se uma Entrada for
+   * editada/excluída por fora.
+   */
+  valorPagoVenda(id){
+    return this._state.entradas.filter(e=>e.vendaId===id).reduce((s,e)=>s + (Number(e.valor)||0), 0);
+  },
+  /** Quanto ainda falta pra quitar esta venda (nunca negativo). */
+  saldoDevedorVenda(id){
+    const venda = this.getVenda(id);
+    if(!venda) return 0;
+    const saldo = venda.valorTotal - this.valorPagoVenda(id);
+    return Math.max(Math.round(saldo*100)/100, 0);
+  },
+  /**
+   * Registra um pagamento PARCIAL de uma venda 'fiado' — pedido da Mayara:
+   * "implementar a uma venda que é fiado, a possibilidade de ir dando
+   * baixa de acordo com o valor que o cliente for pagando, nem sempre ele
+   * paga tudo de uma vez". Cada pagamento parcial gera sua PRÓPRIA Entrada
+   * (igual já acontecia só no recebimento total, em marcarVendaRecebida),
+   * vinculada a esta venda (vendaId) — "quanto já foi pago" é sempre a
+   * SOMA de todas as Entradas com esse vendaId (ver valorPagoVenda acima),
+   * nunca um novo campo pra manter sincronizado à parte. Quando a soma
+   * bate com o valor total da venda (tolerância de 1 centavo, por causa de
+   * arredondamento), a venda vira 'pago' sozinha — mesmo efeito final de
+   * um recebimento único, só que feito aos poucos.
+   * dados: { valor (obrigatório, >0), data, formaPagamento, formasPagamento }
+   */
+  registrarPagamentoParcialVenda(id, dados){
+    const venda = this.getVenda(id);
+    if(!venda) return {erro:'Venda não encontrada.'};
+    if(venda.status!=='fiado') return {erro:'Esta venda não está mais pendente como fiado.'};
+    const valor = Number(dados && dados.valor) || 0;
+    if(valor<=0) return {erro:'Informe um valor de pagamento maior que zero.'};
+    const saldoDevedor = this.saldoDevedorVenda(id);
+    if(valor - saldoDevedor > 0.01){
+      return {erro:`Esse valor é maior que o saldo devedor desta venda (R$ ${saldoDevedor.toFixed(2).replace('.',',')}).`};
+    }
+    const cliente = venda.clienteId ? this.getCliente(venda.clienteId) : null;
+    const novoSaldo = Math.max(Math.round((saldoDevedor - valor)*100)/100, 0);
+    const quitada = novoSaldo <= 0.01;
+    const entrada = this.addEntrada({
+      data: (dados && dados.data) || new Date().toISOString().substring(0,10),
+      valor,
+      formaPagamento: (dados && dados.formaPagamento) || venda.formaPagamento,
+      formasPagamento: (dados && dados.formasPagamento) || null,
+      clienteNome: venda.clienteNome || (cliente ? cliente.nome : ''),
+      clienteId: venda.clienteId || null,
+      categoriaId: venda.categoriaId,
+      descricao: venda.descricao
+        ? `${venda.descricao} — pagamento parcial${quitada ? ' (quitação)' : ''}`
+        : `Pagamento parcial de venda fiado${quitada ? ' (quitação)' : ''}`,
+      vendaId: id
+    });
+    let escritaVenda = null;
+    if(quitada){
+      venda.status = 'pago';
+      escritaVenda = _persistir(_sb().from('vendas').update({ status:'pago' }).eq('id', id), 'venda (quitação do fiado)');
+    }
+    Object.defineProperty(entrada, '_prontoEscrita', {
+      value: Promise.all([entrada._prontoEscrita, escritaVenda].filter(Boolean)),
+      enumerable:false, configurable:true
+    });
+    return {ok:true, venda, entrada, saldoDevedor: novoSaldo, quitada};
+  },
+  /**
    * Pedido da Mayara: "depois que eu vendi eu quero editar ou adicionar
    * mais um item mesmo depois que finalizado" — até aqui, uma vez
    * registrada (Nova entrada/Nova venda/Aprovar orçamento), os itens de
@@ -3063,9 +3149,17 @@ const Store = {
     const escritaVenda = _persistir(escrita, 'venda (edição de itens)');
 
     // -------- Sincroniza o valor da Entrada vinculada, se já existir (venda paga) --------
+    // Correção (ver Store.registrarPagamentoParcialVenda) — uma venda
+    // 'fiado' com pagamentos PARCIAIS já registrados pode ter VÁRIAS
+    // Entradas vinculadas (uma por pagamento), não mais só uma. Sincronizar
+    // o valorTotal aqui só faz sentido no caso de sempre (venda 'pago' com
+    // exatamente UMA Entrada, a gerada automaticamente) — com mais de uma,
+    // ou ainda 'fiado', a tentativa de "corrigir" sobrescreveria o valor de
+    // um pagamento parcial, bagunçando o que o cliente já pagou de verdade.
     let escritaEntrada = null;
-    const entradaVinculada = this._state.entradas.find(e=>e.vendaId===id);
-    if(entradaVinculada && entradaVinculada.valor !== novoValorTotal){
+    const entradasVinculadas = this._state.entradas.filter(e=>e.vendaId===id);
+    if(entradasVinculadas.length===1 && venda.status==='pago' && entradasVinculadas[0].valor !== novoValorTotal){
+      const entradaVinculada = entradasVinculadas[0];
       entradaVinculada.valor = novoValorTotal;
       escritaEntrada = _persistir(_sb().from('entradas').update({ valor: novoValorTotal }).eq('id', entradaVinculada.id), 'entrada (sincronizada com a edição da venda)');
     }
@@ -3076,16 +3170,31 @@ const Store = {
     });
     return {ok:true, venda};
   },
-  /** Marca uma venda "fiado" como recebida — gera a Entrada nesse momento (data do recebimento). */
+  /**
+   * Marca uma venda "fiado" como totalmente recebida — gera a Entrada
+   * nesse momento (data do recebimento). Correção (ver
+   * registrarPagamentoParcialVenda acima): quando a venda já teve algum
+   * pagamento PARCIAL registrado antes, gera a Entrada só pelo SALDO que
+   * ainda faltava (nunca pelo valorTotal inteiro de novo — isso contaria
+   * o que já foi pago uma segunda vez). Se o saldo já estava zerado (os
+   * parciais já cobriram tudo), só finaliza o status, sem Entrada nova.
+   */
   marcarVendaRecebida(id, dataRecebimento){
     const venda = this.getVenda(id);
     if(!venda || venda.status==='pago') return null;
+    const saldoDevedor = this.saldoDevedorVenda(id);
     venda.status = 'pago';
     const escritaVenda = _persistir(_sb().from('vendas').update({ status:'pago' }).eq('id', id), 'venda (recebimento)');
+    if(saldoDevedor<=0.01){
+      Object.defineProperty(venda, '_prontoEscrita', {
+        value: Promise.all([escritaVenda]), enumerable:false, configurable:true
+      });
+      return venda;
+    }
     const cliente = venda.clienteId ? this.getCliente(venda.clienteId) : null;
     const entradaGerada = this.addEntrada({
       data: dataRecebimento || new Date().toISOString().substring(0,10),
-      valor: venda.valorTotal, formaPagamento: venda.formaPagamento,
+      valor: saldoDevedor, formaPagamento: venda.formaPagamento,
       clienteNome: venda.clienteNome || (cliente ? cliente.nome : ''),
       // Fase 4, parte 88 — mesma correção de addVenda acima: manter o
       // clienteId na Entrada gerada no recebimento do fiado.

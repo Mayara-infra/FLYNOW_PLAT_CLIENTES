@@ -342,29 +342,34 @@ async function _pdfCarregarLogoEmpresa(url){
  * quem chama já filtra isso antes, pra não sobrar célula vazia na grade.
  * Devolve o Y logo abaixo da linha desenhada.
  */
-function _pdfLinhaCelulas(doc, x, y, largura, celulas){
+function _pdfLinhaCelulas(doc, x, y, largura, celulas, opts){
   const n = celulas.length;
   if(n===0) return y;
   const largCel = largura / n;
+  // opts.compacto (pedido da Mayara: "o layout do orçamento fique menor,
+  // está muito grande" — ver gerarPDFOrcamento) encolhe fontes/altura desta
+  // grade SEM mudar o padrão usado por quem chama sem passar opts (Venda,
+  // relatório de Contrato) — evita afetar PDFs que ela não pediu pra mudar.
+  const compacto = !!(opts && opts.compacto);
   // Calcula quantas linhas o valor mais alto de cada célula vai ocupar, pra
   // todas as células da linha terem a mesma altura (grade sempre alinhada).
-  doc.setFont('helvetica','normal'); doc.setFontSize(9.5);
+  doc.setFont('helvetica','normal'); doc.setFontSize(compacto?8.5:9.5);
   let maxLinhas = 1;
   const linhasPorCelula = celulas.map(c=>{
     const linhas = doc.splitTextToSize(String(c.valor||'—'), largCel-16);
     maxLinhas = Math.max(maxLinhas, linhas.length);
     return linhas;
   });
-  const altura = 16 + (maxLinhas*13) + 8;
+  const altura = compacto ? (12 + (maxLinhas*11) + 6) : (16 + (maxLinhas*13) + 8);
 
   doc.setDrawColor(222,226,232);
   celulas.forEach((c,i)=>{
     const cx = x + i*largCel;
     doc.rect(cx, y, largCel, altura);
-    doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor(120,128,138);
-    doc.text(c.label.toUpperCase(), cx+8, y+13);
-    doc.setFont('helvetica','bold'); doc.setFontSize(9.5); doc.setTextColor(33,31,51);
-    doc.text(linhasPorCelula[i], cx+8, y+27);
+    doc.setFont('helvetica','normal'); doc.setFontSize(compacto?7.5:8); doc.setTextColor(120,128,138);
+    doc.text(c.label.toUpperCase(), cx+8, y+(compacto?11:13));
+    doc.setFont('helvetica','bold'); doc.setFontSize(compacto?8.5:9.5); doc.setTextColor(33,31,51);
+    doc.text(linhasPorCelula[i], cx+8, y+(compacto?22:27));
   });
   return y + altura;
 }
@@ -395,31 +400,37 @@ async function gerarPDFOrcamento(orcamentoId){
     // do dataURL já em mãos, não aceita uma URL remota direto.
     const logo = await _pdfCarregarLogoEmpresa(state.meta.logoSistemaUrl);
 
+    // Margens/fontes/espaçamentos reduzidos (pedido da Mayara: "o layout do
+    // orçamento fique menor, está muito grande, pegue tipo metade da
+    // folha a4" — optou por manter a folha A4, só bem mais compacto) —
+    // mesma folha A4, mas com bem menos espaço desperdiçado em cada parte
+    // do documento. _pdfLinhaCelulas(..., {compacto:true}) encolhe só a
+    // grade DESTE pdf, sem mudar Venda/Contrato (ver a função acima).
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({unit:'pt', format:'a4'});
-    const margin = 48; let y = margin;
+    const margin = 36; let y = margin;
     const pageWidth = 595;
 
     /* ---------------- Cabeçalho: logo/dados da empresa + caixinha nº/datas ---------------- */
     let xTextoEmpresa = margin;
     if(logo){
-      const alturaMax = 44, larguraMax = 130;
+      const alturaMax = 36, larguraMax = 108;
       let w = larguraMax, h = w * (logo.h/logo.w);
       if(h > alturaMax){ h = alturaMax; w = h * (logo.w/logo.h); }
       try{ doc.addImage(logo.dataUrl, logo.formato, margin, y, w, h); }catch(e){ console.error('Falha ao desenhar a logo no PDF:', e); }
-      xTextoEmpresa = margin + Math.max(w, 90) + 14;
+      xTextoEmpresa = margin + Math.max(w, 80) + 12;
     }
-    doc.setFont('helvetica','bold'); doc.setFontSize(15); doc.setTextColor(33,31,51);
-    doc.text(state.meta.empresa || 'Empresa não informada', xTextoEmpresa, y+14);
-    let yInfoEmpresa = y + 30;
-    doc.setFont('helvetica','normal'); doc.setFontSize(8.5); doc.setTextColor(120,128,138);
-    if(state.meta.cnpj){ doc.text(`CNPJ: ${state.meta.cnpj}`, xTextoEmpresa, yInfoEmpresa); yInfoEmpresa += 12; }
+    doc.setFont('helvetica','bold'); doc.setFontSize(13); doc.setTextColor(33,31,51);
+    doc.text(state.meta.empresa || 'Empresa não informada', xTextoEmpresa, y+12);
+    let yInfoEmpresa = y + 24;
+    doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor(120,128,138);
+    if(state.meta.cnpj){ doc.text(`CNPJ: ${state.meta.cnpj}`, xTextoEmpresa, yInfoEmpresa); yInfoEmpresa += 10; }
     if(enderecoEmpresa){
-      const linhasEnd = doc.splitTextToSize(enderecoEmpresa, 260);
+      const linhasEnd = doc.splitTextToSize(enderecoEmpresa, 240);
       doc.text(linhasEnd, xTextoEmpresa, yInfoEmpresa);
-      yInfoEmpresa += linhasEnd.length*11;
+      yInfoEmpresa += linhasEnd.length*10;
     }
-    if(state.meta.whatsappCatalogo){ doc.text(`WhatsApp: ${state.meta.whatsappCatalogo}`, xTextoEmpresa, yInfoEmpresa); yInfoEmpresa += 12; }
+    if(state.meta.whatsappCatalogo){ doc.text(`WhatsApp: ${state.meta.whatsappCatalogo}`, xTextoEmpresa, yInfoEmpresa); yInfoEmpresa += 10; }
 
     // Caixinha no topo direito: Orçamento nº / Criado em / Válido até.
     const infoTopo = [
@@ -428,116 +439,129 @@ async function gerarPDFOrcamento(orcamentoId){
     ];
     if(orc.dataValidade) infoTopo.push({ label:'Válido até', valor: fmtData(orc.dataValidade) });
     // Desenha as caixinhas (Orçamento nº / Criado em / Válido até) empilhadas, uma embaixo da outra.
-    const largCaixaTopo = 150;
+    const largCaixaTopo = 128;
     let yCaixa = y;
     infoTopo.forEach(info=>{
-      yCaixa = _pdfLinhaCelulas(doc, pageWidth-margin-largCaixaTopo, yCaixa, largCaixaTopo, [info]);
+      yCaixa = _pdfLinhaCelulas(doc, pageWidth-margin-largCaixaTopo, yCaixa, largCaixaTopo, [info], {compacto:true});
     });
 
-    y = Math.max(yInfoEmpresa, yCaixa, y + (logo?54:24)) + 14;
-    doc.setDrawColor(222,226,232); doc.line(margin, y, pageWidth-margin, y); y += 22;
+    y = Math.max(yInfoEmpresa, yCaixa, y + (logo?44:20)) + 10;
+    doc.setDrawColor(222,226,232); doc.line(margin, y, pageWidth-margin, y); y += 16;
 
-    doc.setFont('helvetica','bold'); doc.setFontSize(12); doc.setTextColor(90,100,110);
+    doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(90,100,110);
     doc.text('ORÇAMENTO', pageWidth/2, y, {align:'center'});
-    y += 20;
+    y += 14;
 
     /* ---------------- Cliente / vendedor / entrega (grade de células) ---------------- */
     const largGrade = pageWidth - margin*2;
     y = _pdfLinhaCelulas(doc, margin, y, largGrade, [
       { label:'Cliente', valor: cliente ? cliente.nome : 'não informado' },
       { label:'Vendedor', valor: vendedor ? vendedor.nome : '—' }
-    ]);
+    ], {compacto:true});
     const celulasLinha2 = [{ label:'Telefone', valor: (cliente && cliente.telefone) ? cliente.telefone : '—' }];
     if(orc.dataEntregaPrevista) celulasLinha2.push({ label:'Entrega prevista', valor: fmtData(orc.dataEntregaPrevista) });
-    y = _pdfLinhaCelulas(doc, margin, y, largGrade, celulasLinha2);
+    y = _pdfLinhaCelulas(doc, margin, y, largGrade, celulasLinha2, {compacto:true});
     if(enderecoCliente){
-      y = _pdfLinhaCelulas(doc, margin, y, largGrade, [{ label:'Endereço do cliente', valor: enderecoCliente }]);
+      y = _pdfLinhaCelulas(doc, margin, y, largGrade, [{ label:'Endereço do cliente', valor: enderecoCliente }], {compacto:true});
     }
-    y += 14;
+    y += 10;
 
     /* ---------------- Tabela de itens (cabeçalho e linhas com borda) ---------------- */
-    const colX = { codigo: margin, produto: margin+56, qtd: 352, preco: 440, subtotal: pageWidth-margin };
+    // Coluna "CÓD." removida (pedido da Mayara: "o codigo o item ta
+    // ultrapassando o nome do produto. Retirar o codigo do orçamento") —
+    // o código do produto ficava a só 56pt do início da coluna PRODUTO,
+    // estourando em cima de nomes/códigos mais longos. PRODUTO agora
+    // começa quase na margem, com bem mais espaço.
+    const colX = { produto: margin+8, qtd: 352, preco: 440, subtotal: pageWidth-margin };
     doc.setFillColor(245,247,250);
-    doc.rect(margin, y, largGrade, 20, 'F');
-    doc.setDrawColor(222,226,232); doc.rect(margin, y, largGrade, 20);
-    doc.setFont('helvetica','bold'); doc.setFontSize(8.5); doc.setTextColor(90,100,110);
-    doc.text('CÓD.', colX.codigo+6, y+13);
-    doc.text('PRODUTO', colX.produto, y+13);
-    doc.text('QTD.', colX.qtd, y+13, {align:'right'});
-    doc.text('PREÇO UNIT.', colX.preco, y+13, {align:'right'});
-    doc.text('SUBTOTAL', colX.subtotal, y+13, {align:'right'});
-    y += 20;
+    doc.rect(margin, y, largGrade, 16, 'F');
+    doc.setDrawColor(222,226,232); doc.rect(margin, y, largGrade, 16);
+    doc.setFont('helvetica','bold'); doc.setFontSize(8); doc.setTextColor(90,100,110);
+    doc.text('PRODUTO', colX.produto, y+11);
+    doc.text('QTD.', colX.qtd, y+11, {align:'right'});
+    doc.text('PREÇO UNIT.', colX.preco, y+11, {align:'right'});
+    doc.text('SUBTOTAL', colX.subtotal, y+11, {align:'right'});
+    y += 16;
 
-    doc.setFont('helvetica','normal'); doc.setFontSize(9.5);
+    doc.setFont('helvetica','normal'); doc.setFontSize(9);
     orc.itens.forEach((it,i)=>{
       const ficha = state.fichas.find(f=>f.id===it.fichaId);
       let nome = ficha ? ficha.nome : 'Produto removido';
       if(it.corNome) nome += ` — ${it.corNome}`;
       if(it.tamanho) nome += ` (Tam. ${it.tamanho})`;
-      const nomeCortado = doc.splitTextToSize(nome, 280)[0];
+      const nomeCortado = doc.splitTextToSize(nome, 290)[0];
       // Descrição opcional do item (ver sql/052) — pedido da Mayara: "as
       // vezes precisa especifiicar melhor o produto para o cliente
       // enteder". Quebra em várias linhas (sem cortar) e aumenta a altura
-      // da linha da tabela pra caber tudo.
-      const linhasDescricao = it.descricao ? doc.splitTextToSize(it.descricao, 280) : [];
-      const alturaLinha = linhasDescricao.length>0 ? (20 + linhasDescricao.length*11) : 20;
-      if(y + alturaLinha > 760){ doc.addPage(); y = margin; }
+      // da linha da tabela pra caber tudo. Pedido da Mayara (parte
+      // seguinte): "quero que a descrição... fique um tom mais forte do
+      // que o produto" — agora em negrito e mais escura/maior que o
+      // próprio nome do produto (ver abaixo), de propósito.
+      const linhasDescricao = it.descricao ? doc.splitTextToSize(it.descricao, 290) : [];
+      const alturaLinha = linhasDescricao.length>0 ? (18 + linhasDescricao.length*12) : 16;
+      if(y + alturaLinha > 780){ doc.addPage(); y = margin; }
       if(i%2===1){ doc.setFillColor(250,250,252); doc.rect(margin, y, largGrade, alturaLinha, 'F'); }
       doc.setDrawColor(222,226,232); doc.rect(margin, y, largGrade, alturaLinha);
-      doc.setTextColor(120,128,138);
-      doc.text(ficha && ficha.codigo ? ficha.codigo : '—', colX.codigo+6, y+13);
       doc.setTextColor(33,31,51);
-      doc.text(nomeCortado, colX.produto, y+13);
+      doc.text(nomeCortado, colX.produto, y+11);
       if(linhasDescricao.length>0){
-        doc.setFont('helvetica','italic'); doc.setFontSize(8); doc.setTextColor(140,145,155);
+        // Mais forte que o produto, de propósito: maior, em negrito e na
+        // cor principal — o nome do produto acima fica mais leve/menor em
+        // comparação (ver escolha explícita da Mayara).
+        doc.setFont('helvetica','bold'); doc.setFontSize(10.5); doc.setTextColor(33,31,51);
         doc.text(linhasDescricao, colX.produto, y+24);
-        doc.setFont('helvetica','normal'); doc.setFontSize(9.5);
+        doc.setFont('helvetica','normal'); doc.setFontSize(9);
       }
       doc.setTextColor(90,100,110);
-      doc.text(fmtNum(it.quantidade, it.quantidade%1?2:0), colX.qtd, y+13, {align:'right'});
-      doc.text(fmtBRL(it.precoUnitario), colX.preco, y+13, {align:'right'});
+      doc.text(fmtNum(it.quantidade, it.quantidade%1?2:0), colX.qtd, y+11, {align:'right'});
+      doc.text(fmtBRL(it.precoUnitario), colX.preco, y+11, {align:'right'});
       doc.setFont('helvetica','bold'); doc.setTextColor(33,31,51);
-      doc.text(fmtBRL(it.quantidade*it.precoUnitario), colX.subtotal, y+13, {align:'right'});
+      doc.text(fmtBRL(it.quantidade*it.precoUnitario), colX.subtotal, y+11, {align:'right'});
       doc.setFont('helvetica','normal');
       y += alturaLinha;
     });
-    y += 18;
+    y += 12;
 
     /* ---------------- Totais (caixinha destacada, alinhada à direita) ---------------- */
-    const largTotais = 230;
+    const largTotais = 210;
     const xTotais = pageWidth - margin - largTotais;
-    doc.setFont('helvetica','normal'); doc.setFontSize(10); doc.setTextColor(90,100,110);
+    doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor(90,100,110);
     doc.text('Total dos itens', xTotais, y);
     doc.text(fmtBRL(totalItens), pageWidth-margin, y, {align:'right'});
-    y += 16;
+    y += 13;
     if(orc.frete>0){
       doc.text('Frete', xTotais, y);
       doc.text(fmtBRL(orc.frete), pageWidth-margin, y, {align:'right'});
-      y += 16;
+      y += 13;
     }
-    y += 4;
+    y += 3;
     doc.setFillColor(245,247,250);
-    doc.rect(xTotais-10, y-15, largTotais+10, 26, 'F');
-    doc.setDrawColor(222,226,232); doc.rect(xTotais-10, y-15, largTotais+10, 26);
-    doc.setFont('helvetica','bold'); doc.setFontSize(12); doc.setTextColor(33,31,51);
-    doc.text('Valor total', xTotais, y+3);
-    doc.text(fmtBRL(total), pageWidth-margin, y+3, {align:'right'});
-    y += 34;
+    doc.rect(xTotais-10, y-13, largTotais+10, 22, 'F');
+    doc.setDrawColor(222,226,232); doc.rect(xTotais-10, y-13, largTotais+10, 22);
+    doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(33,31,51);
+    doc.text('Valor total', xTotais, y+2);
+    doc.text(fmtBRL(total), pageWidth-margin, y+2, {align:'right'});
+    y += 26;
 
     if(orc.observacoes){
-      doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(90,100,110);
-      doc.text('OBSERVAÇÕES', margin, y); y += 14;
+      doc.setFont('helvetica','bold'); doc.setFontSize(8.5); doc.setTextColor(90,100,110);
+      doc.text('OBSERVAÇÕES', margin, y); y += 11;
       doc.setDrawColor(222,226,232);
       const linhasObs = doc.splitTextToSize(orc.observacoes, largGrade-16);
-      const alturaObs = (linhasObs.length*13) + 14;
-      doc.rect(margin, y-11, largGrade, alturaObs);
-      doc.setFont('helvetica','normal'); doc.setFontSize(9.5); doc.setTextColor(33,31,51);
-      doc.text(linhasObs, margin+8, y+2);
-      y += alturaObs + 10;
+      const alturaObs = (linhasObs.length*12) + 10;
+      doc.rect(margin, y-9, largGrade, alturaObs);
+      doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor(33,31,51);
+      doc.text(linhasObs, margin+8, y+1);
+      y += alturaObs + 8;
     }
 
-    doc.setFontSize(8); doc.setTextColor(150,155,165);
-    doc.text('Orçamento gerado automaticamente, sujeito a confirmação de estoque.', margin, 815);
+    // Rodapé logo depois do conteúdo (não mais fixo lá embaixo na folha) —
+    // pedido da Mayara: "o layout do orçamento fique menor... pegue tipo
+    // metade da folha a4". Pra um orçamento curto, isso evita a folha A4
+    // parecer quase vazia embaixo; pra um orçamento longo, cai perto do
+    // fim da página mesmo assim.
+    doc.setFontSize(7.5); doc.setTextColor(150,155,165);
+    doc.text('Orçamento gerado automaticamente, sujeito a confirmação de estoque.', margin, Math.min(y+12, 815));
 
     const nomeArquivoEmpresa = (state.meta.empresa||'orcamento').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,'');
     doc.save(`orcamento-${orc.numero}-${nomeArquivoEmpresa||'flynow'}.pdf`);
@@ -569,6 +593,12 @@ async function gerarPDFVenda(vendaId){
     if(!venda.itens || venda.itens.length===0){ showToast('Esta venda não tem itens.', 'erro'); return; }
     const state = Store.get();
     const cliente = venda.clienteId ? Store.getCliente(venda.clienteId) : null;
+    // Correção (relato da Mayara: cliente cadastrado mas não sai no PDF) —
+    // mesmo fallback do modal "Ver venda" (js/render-vendas.js): venda
+    // antiga sem clienteNome resolvido pede emprestado o nome da Entrada
+    // vinculada, que já mostrou ter o nome certo nesse mesmo caso.
+    const entradaDaVendaPdf = state.entradas.find(e=>e.vendaId===venda.id) || null;
+    const nomeClientePdf = (cliente ? cliente.nome : '') || venda.clienteNome || (entradaDaVendaPdf ? entradaDaVendaPdf.clienteNome : '');
     const totalItens = venda.itens.reduce((s,it)=>s + (it.quantidade*it.precoUnitario), 0);
     const enderecoEmpresa = formatarEnderecoCliente(state.meta);
     const enderecoCliente = cliente ? formatarEnderecoCliente(cliente) : '';
@@ -625,7 +655,7 @@ async function gerarPDFVenda(vendaId){
     /* ---------------- Cliente / forma de pagamento / status (grade de células) ---------------- */
     const largGrade = pageWidth - margin*2;
     y = _pdfLinhaCelulas(doc, margin, y, largGrade, [
-      { label:'Cliente', valor: cliente ? cliente.nome : (venda.clienteNome || 'não informado') },
+      { label:'Cliente', valor: nomeClientePdf || 'não informado' },
       { label:'Telefone', valor: (cliente && cliente.telefone) ? cliente.telefone : '—' }
     ]);
     const statusPagamentoValor = venda.status==='fiado'

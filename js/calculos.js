@@ -718,14 +718,28 @@ const Calc = {
     }).sort((a,b)=>b.quantidade-a.quantidade);
   },
 
-  /** Total vendido (faturamento) e contagem, separando pago x fiado — para indicadores de recebimento. */
-  resumoVendas(vendas){
+  /**
+   * Total vendido (faturamento) e contagem, separando pago x fiado — para
+   * indicadores de recebimento. `entradas` (opcional) — pedido da Mayara:
+   * "dando baixa de acordo com o valor que o cliente for pagando" (ver
+   * Store.registrarPagamentoParcialVenda) — quando informado, "a receber
+   * (fiado)" desconta os pagamentos PARCIAIS já recebidos de cada venda
+   * fiado (pela soma das Entradas vinculadas a ela), mostrando o saldo
+   * real que ainda falta em vez do valor total original da venda.
+   */
+  resumoVendas(vendas, entradas){
     const pagas = (vendas||[]).filter(v=>v.status==='pago');
     const fiado = (vendas||[]).filter(v=>v.status==='fiado');
+    const saldoFiado = v=>{
+      const total = Number(v.valorTotal)||0;
+      if(!entradas) return total;
+      const jaPago = entradas.filter(e=>e.vendaId===v.id).reduce((s,e)=>s + (Number(e.valor)||0), 0);
+      return Math.max(total - jaPago, 0);
+    };
     return {
       totalVendas: vendas.length,
       faturamentoTotal: vendas.reduce((s,v)=>s + (Number(v.valorTotal)||0), 0),
-      totalFiado: fiado.reduce((s,v)=>s + (Number(v.valorTotal)||0), 0),
+      totalFiado: fiado.reduce((s,v)=>s + saldoFiado(v), 0),
       quantidadeFiado: fiado.length,
       totalPago: pagas.reduce((s,v)=>s + (Number(v.valorTotal)||0), 0)
     };
