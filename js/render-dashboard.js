@@ -14,6 +14,7 @@ let _dashChartVendasDia = null;
 let _dashChartDistribuicao = null;
 let _dashChartItensMaisVendidos = null;
 let _dashChartMetaFaturamento = null;
+let _dashChartRelatorioAnualProdutos = null;
 
 /* ---------------------------------------------------------------
    PLUGIN DE DATA LABELS (Chart.js) — desenha o valor de cada
@@ -248,6 +249,8 @@ function renderDashboard(root){
         <button class="btn btn-secondary" onclick="abrirEmitirRelatorioFluxoCaixa(${mes}, ${ano})" title="Baixar em PDF as entradas e saídas já cadastradas, escolhendo o dia ou o período">📄 Emitir relatório</button>
       </div>
     </div>
+
+    ${modoPeriodo==='ano' ? renderRelatorioAnualCard(ano, { pFaturamento, pGastos, pLucro, pVendas, pReservaValor, pMovimentacao, pItensMaisVendidos, pRankingGastos }) : ''}
 
     <div class="kpi-grid">
       <div class="kpi-tile"><div class="lbl">Valor em caixa</div><div class="val">${fmtBRL(pSaldoInicial)}</div><div class="sub">${saldoManual?(saldoManual.data?`ponto de partida em ${fmtData(saldoManual.data)} · atualiza sozinho com novas entradas/saídas`:'valor fixo cadastrado em Configurações'):'soma automática de tudo lançado (sem valor cadastrado em Configurações)'} · não muda com o filtro de período</div></div>
@@ -507,6 +510,93 @@ function renderDashboard(root){
   });
 }
 
+/**
+ * Pedido da Mayara: "eu quero criar um dashboard anual. quando eu criar no
+ * ano inteiro eu tenha o comparativo mensal tambem igual dessa planilha.
+ * com todos os dados do ano" — um bloco só, destacado, no formato de
+ * relatório (igual à planilha "Relatório Anual" que ela usava por fora):
+ * KPIs do ano, tabela "Movimentação Geral" mês a mês, gráfico de produtos
+ * mais vendidos e ranking dos 5 maiores gastos. Aparece só no modo "Ano
+ * inteiro" — no modo "Mês" o Dashboard continua exatamente como sempre foi.
+ * Nenhum número novo é calculado aqui: tudo vem dos mesmos `p*` já
+ * calculados em renderDashboard (mesmo princípio de sempre — nunca um
+ * segundo cálculo divergente do resto da tela).
+ */
+function renderRelatorioAnualCard(ano, d){
+  const top5Gastos = (d.pRankingGastos||[]).slice(0,5);
+  return `
+    <div class="card" id="cardRelatorioAnual" style="margin-top:18px;border:1.5px solid var(--acento-600);">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin:-20px -20px 16px;padding:16px 20px;background:var(--azul-900);border-radius:var(--raio) var(--raio) 0 0;">
+        <div>
+          <h2 style="color:#fff;margin:0;">📊 Relatório Anual — ${ano}</h2>
+          <p style="color:var(--acento-500);margin:2px 0 0;font-size:12.5px;">Todos os dados de ${ano}, mês a mês</p>
+        </div>
+        <button class="btn btn-secondary btn-sm" onclick="gerarPDFRelatorioAnual(${ano})">📄 Baixar relatório anual em PDF</button>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-tile highlight"><div class="lbl">Faturamento total</div><div class="val">${fmtBRL(d.pFaturamento)}</div></div>
+        <div class="kpi-tile"><div class="lbl">Total de custos</div><div class="val">${fmtBRL(d.pGastos)}</div></div>
+        <div class="kpi-tile ${d.pLucro<0?'warn':''}"><div class="lbl">Lucro líquido</div><div class="val">${fmtBRL(d.pLucro)}</div></div>
+        <div class="kpi-tile"><div class="lbl">Total de vendas</div><div class="val">${d.pVendas.length}</div></div>
+        <div class="kpi-tile"><div class="lbl">Reservas acumuladas</div><div class="val">${d.pReservaValor>0 ? fmtBRL(d.pReservaValor) : '—'}</div></div>
+      </div>
+
+      <div style="margin-top:18px;">
+        <b style="font-size:13px;">Movimentação Geral</b>
+        <table class="data-table" style="margin-top:6px;">
+          <thead><tr><th>Mês</th><th class="num">Entrada</th><th class="num">Saída</th><th class="num">Lucro</th><th class="num">Vendas</th></tr></thead>
+          <tbody>
+            ${d.pMovimentacao.map(l=>{
+              const semMovimento = l.entradas===0 && l.saidas===0;
+              const classeLinha = semMovimento ? '' : (l.lucro>=0 ? 'linha-lucro-positivo' : 'linha-lucro-negativo');
+              return `
+              <tr class="${classeLinha}">
+                <td data-label="Mês">${l.label}</td>
+                <td data-label="Entrada" class="num">${fmtBRL(l.entradas)}</td>
+                <td data-label="Saída" class="num">${fmtBRL(l.saidas)}</td>
+                <td data-label="Lucro" class="num">${fmtBRL(l.lucro)}</td>
+                <td data-label="Vendas" class="num">${l.vendas}</td>
+              </tr>
+            `;}).join('')}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="charts-grid" style="margin-top:18px;">
+        <div>
+          <b style="font-size:13px;">Resumo dos produtos mais vendidos</b>
+          <div id="wrapRelatorioAnualProdutos" style="margin-top:6px;">
+            ${d.pItensMaisVendidos.length===0
+              ? `<p class="small-muted" style="padding:20px 0;">Nenhuma venda registrada em ${ano} ainda.</p>`
+              : `<canvas id="chartRelatorioAnualProdutos" height="220"></canvas>`}
+          </div>
+        </div>
+        <div>
+          <b style="font-size:13px;">🔝 Top 5 maiores gastos</b>
+          ${top5Gastos.length===0
+            ? `<p class="small-muted" style="margin-top:6px;">Nenhum gasto registrado em ${ano} ainda.</p>`
+            : `
+            <table class="data-table" style="margin-top:6px;">
+              <thead><tr><th></th><th>Categoria</th><th class="num">Valor</th><th class="num">%</th></tr></thead>
+              <tbody>
+                ${top5Gastos.map((l,i)=>`
+                  <tr>
+                    <td data-label="">${i+1}º</td>
+                    <td data-label="Categoria">${escapeHtml(l.categoria.nome)}</td>
+                    <td data-label="Valor" class="num"><b>${fmtBRL(l.realizado)}</b></td>
+                    <td data-label="%" class="num">${fmtPct(l.percentual)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          `}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 // Paleta fixa para o pontinho colorido de cada categoria em "Resumo dos seus
 // gastos" — só identidade visual (facilita bater o olho e achar a categoria),
 // não tem nenhum significado de fixo/variável nem entra em cálculo nenhum.
@@ -666,6 +756,26 @@ function _renderGraficosDashboard(d){
       data:{
         labels: d.pItensMaisVendidos.map(p=>p.nome),
         datasets:[{ data: d.pItensMaisVendidos.map(p=>p.quantidade), backgroundColor: CORES_ITENS }]
+      },
+      options:{
+        plugins:{ legend:{position:'bottom', labels:{boxWidth:11, font:{size:11}}} }
+      }
+    });
+  }
+
+  // Doughnut "Resumo dos produtos mais vendidos" do bloco Relatório Anual —
+  // só existe quando o Dashboard está no modo "Ano inteiro" (a canvas só é
+  // desenhada nesse modo, ver renderRelatorioAnualCard).
+  if(_dashChartRelatorioAnualProdutos){ _dashChartRelatorioAnualProdutos.destroy(); _dashChartRelatorioAnualProdutos=null; }
+  const elProdutosAnual = document.getElementById('chartRelatorioAnualProdutos');
+  if(elProdutosAnual && d.pItensMaisVendidos && d.pItensMaisVendidos.length>0){
+    const CORES_ITENS_ANUAL = ['#6E74B0','#98A0D0','#2F2D40','#D64545','#E8A33D','#3D9E6E','#4E9BD6'];
+    window._flynowChartFormatters['chartRelatorioAnualProdutos'] = fmtLabelInteiro;
+    _dashChartRelatorioAnualProdutos = new Chart(elProdutosAnual, {
+      type:'doughnut',
+      data:{
+        labels: d.pItensMaisVendidos.map(p=>p.nome),
+        datasets:[{ data: d.pItensMaisVendidos.map(p=>p.quantidade), backgroundColor: CORES_ITENS_ANUAL }]
       },
       options:{
         plugins:{ legend:{position:'bottom', labels:{boxWidth:11, font:{size:11}}} }
