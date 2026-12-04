@@ -661,8 +661,18 @@ function abrirDetalheVenda(vendaId){
         // resolvido (venda antiga, gravada antes da correção em
         // Store.addVenda): a Entrada vinculada já mostrou, nesse mesmo
         // caso, ter o nome certo — pede emprestado dela como fallback.
-        const nome = (cliente ? cliente.nome : '') || venda.clienteNome || (entradaDaVenda ? entradaDaVenda.clienteNome : '');
-        return nome ? escapeHtml(nome) : '<span class="small-muted">Sem cliente identificado</span>';
+        const nomeFallback = venda.clienteNome || (entradaDaVenda ? entradaDaVenda.clienteNome : '');
+        // Pedido da Mayara (tela de Fiados): "eu consiga editar os fiados,
+        // nomes [...] tudo". Quando a venda está vinculada a um cadastro
+        // de Clientes, o nome mostrado vem DO CADASTRO (cliente.nome) —
+        // um campo editável aqui não refletiria nada na tela (o cadastro
+        // sempre tem prioridade), então mostra o nome do cadastro + um
+        // lápis que abre a edição de verdade (Clientes), pra nunca ficar
+        // os dois dessincronizados. Sem cadastro vinculado, edita livre.
+        if(cliente){
+          return `${escapeHtml(cliente.nome)} <button class="btn-icon" style="padding:0 2px;" onclick="abrirFormCliente('${cliente.id}')" title="Editar nome no cadastro de Clientes">✏️</button>`;
+        }
+        return `<input type="text" value="${escapeHtml(nomeFallback)}" placeholder="Nome do cliente" style="max-width:260px;" onchange="atualizarClienteNomeVenda('${venda.id}', this.value)">`;
       })()}</div></div>
       <div class="field" style="display:flex;gap:18px;">
         <div><label>Status de pagamento</label><div>${statusPagamentoHtml}</div></div>
@@ -706,13 +716,67 @@ function abrirDetalheVenda(vendaId){
       ${venda.desconto>0 ? `<div class="small-muted">Desconto (informativo): -${fmtBRL(venda.desconto)}</div>` : ''}
       <div style="font-weight:700;font-size:16px;margin-top:4px;">Valor total: ${fmtBRL(venda.valorTotal)}</div>
     </div>
-    ${venda.descricao ? `<div class="field" style="margin-top:12px;"><label>Descrição</label><div>${escapeHtml(venda.descricao)}</div></div>` : ''}
+    <div class="field" style="margin-top:12px;">
+      <label>Notas <span style="font-weight:400;color:var(--texto-fraco)">(opcional)</span></label>
+      <textarea rows="2" placeholder="Observação sobre esta venda..." onchange="atualizarDescricaoVenda('${venda.id}', this.value)">${escapeHtml(venda.descricao||'')}</textarea>
+    </div>
+    ${_venda_htmlHistoricoAlteracoes(venda.id)}
     <div class="modal-actions">
       <button class="btn btn-secondary" onclick="Modal.closeCustom()">Fechar</button>
       <button class="btn btn-primary" onclick="gerarPDFVenda('${venda.id}')">📄 Gerar PDF</button>
     </div>
   `;
   Modal.openCustom(html);
+}
+/** Edita o nome do cliente direto no "Ver venda" — só aparece como campo
+ * editável quando a venda NÃO está vinculada a um cadastro de Clientes
+ * (ver abrirDetalheVenda acima); vinculada, o lápis abre o cadastro em
+ * vez. Pedido da Mayara (tela de Fiados): "eu consiga editar os fiados,
+ * nomes [...] tudo". */
+function atualizarClienteNomeVenda(vendaId, valor){
+  const r = Store.updateVenda(vendaId, { clienteNome: valor });
+  if(r && r.erro){ showToast(r.erro, 'erro'); abrirDetalheVenda(vendaId); return; }
+  App.rerender();
+  abrirDetalheVenda(vendaId);
+}
+/** Edita as notas/descrição da venda direto no "Ver venda" — campo livre.
+ * Pedido da Mayara (tela de Fiados): "[...] notas [...] tudo". */
+function atualizarDescricaoVenda(vendaId, valor){
+  const r = Store.updateVenda(vendaId, { descricao: valor });
+  if(r && r.erro){ showToast(r.erro, 'erro'); abrirDetalheVenda(vendaId); return; }
+  abrirDetalheVenda(vendaId);
+}
+/** Pedido da Mayara (tela de Fiados): "que fique registrado as
+ * alterações" — lista tudo que já foi mudado nesta venda (cliente/notas/
+ * produtos/valor), mais recente primeiro. Usa a trilha genérica
+ * Store.listarAuditoriaRegistro/Store._registrarAuditoria (tabela
+ * "auditoria", já existia desde a Etapa 1, nunca usada até agora — ver
+ * js/store.js). */
+function _venda_htmlHistoricoAlteracoes(vendaId){
+  const historico = Store.listarAuditoriaRegistro('vendas', vendaId);
+  const rotulos = { cliente:'Cliente', notas:'Notas', produtos:'Produtos', valorTotal:'Valor total' };
+  return `
+    <div style="margin-top:16px;">
+      <label>📜 Histórico de alterações${historico.length>0 ? ` (${historico.length})` : ''}</label>
+      ${historico.length===0 ? `<p class="small-muted">Nenhuma alteração registrada ainda.</p>` : `
+      <div style="max-height:170px;overflow-y:auto;border:1px solid var(--borda);border-radius:8px;padding:8px 10px;">
+        ${historico.map(h=>{
+          const quando = (()=>{ try{ return new Date(h.criadoEm).toLocaleString('pt-BR', {dateStyle:'short', timeStyle:'short'}); }catch(e){ return '—'; } })();
+          const quem = Store.nomeUsuario(h.userId);
+          const antes = h.dadosAntes || {}, depois = h.dadosDepois || {};
+          const mudancas = Object.keys(depois).map(campo=>{
+            const rotulo = rotulos[campo] || campo;
+            if(campo==='valorTotal') return `${rotulo}: ${fmtBRL(antes[campo]||0)} → ${fmtBRL(depois[campo]||0)}`;
+            return `${rotulo}: "${antes[campo]||'—'}" → "${depois[campo]||'—'}"`;
+          }).join(' · ');
+          return `<div class="small-muted" style="padding:5px 0;border-bottom:1px solid var(--borda);">
+            <b>${escapeHtml(quando)}</b> — ${escapeHtml(quem)}<br>${escapeHtml(mudancas)}
+          </div>`;
+        }).join('')}
+      </div>
+      `}
+    </div>
+  `;
 }
 /** Pedido da Mayara: mudar o status de entrega direto neste modal "Ver
  * venda", sem precisar fechar e abrir outra tela — mesmo campo de

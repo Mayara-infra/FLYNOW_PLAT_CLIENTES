@@ -207,11 +207,15 @@ const ATENDENTE_NAV_GROUPS = [
   ]}
 ];
 /** Rotas que o Atendente de caixa pode acessar — usado como reforço visual em App.render() (a proteção real é o RLS). */
-const ATENDENTE_ROTAS_PERMITIDAS = ['entradas','vendas','orcamentos','saidas','clientes','insumos','fichas','movimentacoes-estoque','controle-estoque','lista-compras','categorias','cartoes','catalogo'];
+const ATENDENTE_ROTAS_PERMITIDAS = ['entradas','vendas','fiados','orcamentos','saidas','clientes','insumos','fichas','movimentacoes-estoque','controle-estoque','lista-compras','categorias','cartoes','catalogo'];
 const TITULOS = {
   'dashboard':['Dashboard','Visão geral do seu negócio'],
   'entradas':['Entradas','Registre suas vendas e entradas — tudo o que entrou na empresa, num lugar só'],
   'vendas':['Entradas','Registre suas vendas e entradas — tudo o que entrou na empresa, num lugar só'],
+  // Pedido da Mayara: "quero que quando clique, abra uma tela grande e não
+  // uma janela" — tela cheia (ver js/render-fiados.js), aberta a partir do
+  // KPI "🧾 Fiados" da tela de Entradas (não tem item fixo no menu lateral).
+  'fiados':['🧾 Fiados','Consolidado de todas as vendas fiado — em aberto, vencido e concluído — com filtro por status e cliente'],
   // Fase 4, parte 85 — orçamento: monta uma venda com vários produtos (um
   // documento pra imprimir/mandar pro cliente), que vira venda de verdade
   // (desconta estoque, gera Entrada) só quando aprovado.
@@ -523,6 +527,7 @@ const App = {
         // "vendas" não é mais uma tela separada (Ajuste 7 — fundida com Entradas):
         // mantido como alias para não quebrar links/atalhos antigos com #/vendas.
         case 'vendas': renderEntradas(root); break;
+        case 'fiados': renderFiados(root); break;
         case 'contratos': renderContratos(root); break;
         case 'caixinhas': renderCaixinhas(root); break;
         case 'insumos': renderInsumos(root); break;

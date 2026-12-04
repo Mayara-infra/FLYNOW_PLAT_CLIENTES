@@ -51,6 +51,12 @@ function estadoPadrao(){
     custosFixos: [],
     taxas: [],
     notificacoes: [],
+    // Pedido da Mayara (tela de Fiados, "quero que fique registrado as
+    // alterações"): trilha de auditoria genérica de edições feitas pela
+    // própria empresa (não confundir com admin_audit_logs, que é só do
+    // painel interno da FLYNOW) — tabela "auditoria" já existia desde a
+    // Etapa 1 mas nunca tinha sido usada por nenhuma tela até agora.
+    auditoria: [],
     // Etapa 2
     categorias: [],
     // Catálogo Online — frete por localidade (Fase 4, parte 75, ver sql/038).
@@ -164,6 +170,7 @@ const Store = {
     if(!this._state.comprasCartao) this._state.comprasCartao = [];
     if(!this._state.fretes) this._state.fretes = [];
     if(!this._state.orcamentos) this._state.orcamentos = [];
+    if(!this._state.auditoria) this._state.auditoria = [];
     if(this._state.meta.catalogoPermiteRetirada==null) this._state.meta.catalogoPermiteRetirada = true;
     // Ajuste 19, ponto 2 — recalculado a cada leitura (nunca persistido)
     // para nunca depender de passar por addEntrada/updateEntrada: cobre
@@ -179,7 +186,7 @@ const Store = {
     const sb = _sb();
     const estado = estadoPadrao();
 
-    const [empresaRes, insumosRes, histRes, itensPreparoRes, fichasRes, itensRes, custosRes, taxasRes, notifRes, categoriasRes, categoriasProdutoRes, entradasRes, saidasRes, planejadoRes, clientesRes, vendasRes, vendasItensRes, servicosRes, servicosItensRes, metasRes, reservasRes, contratosRes, contratosParcelasRes, caixinhasRes, caixinhasLancamentosRes, usuariosEmpresaRes, lojasRes, movimentosEstoqueRes, combosRes, combosItensRes, cartoesRes, comprasCartaoRes, fichasVariacoesRes, fichasFotosRes, fretesRes, fichasCoresRes, orcamentosRes, orcamentosItensRes] = await Promise.all([
+    const [empresaRes, insumosRes, histRes, itensPreparoRes, fichasRes, itensRes, custosRes, taxasRes, notifRes, categoriasRes, categoriasProdutoRes, entradasRes, saidasRes, planejadoRes, clientesRes, vendasRes, vendasItensRes, servicosRes, servicosItensRes, metasRes, reservasRes, contratosRes, contratosParcelasRes, caixinhasRes, caixinhasLancamentosRes, usuariosEmpresaRes, lojasRes, movimentosEstoqueRes, combosRes, combosItensRes, cartoesRes, comprasCartaoRes, fichasVariacoesRes, fichasFotosRes, fretesRes, fichasCoresRes, orcamentosRes, orcamentosItensRes, auditoriaRes] = await Promise.all([
       sb.from('companies').select('nome, faturamento_medio_mensal, segmento_negocio, saldo_inicial_caixa, saldo_inicial_data, saldo_inicial_atualizado_em, catalogo_ativo, catalogo_slug, whatsapp_catalogo, catalogo_logo_url, catalogo_logo_storage_path, catalogo_cor_primaria, catalogo_cor_secundaria, catalogo_slogan, catalogo_logo_pos_x, catalogo_logo_pos_y, catalogo_logo_escala, catalogo_permite_retirada, abas_ocultas, logo_sistema_url, logo_sistema_storage_path, cnpj, endereco_cep, endereco_rua, endereco_numero, endereco_complemento, endereco_bairro, endereco_cidade, endereco_estado').eq('id', companyId).single(),
       sb.from('insumos').select('*').eq('company_id', companyId).order('criado_em', {ascending:true}),
       sb.from('insumos_historico_precos').select('*').eq('company_id', companyId).order('data', {ascending:true}),
@@ -221,7 +228,11 @@ const Store = {
       sb.from('fichas_tecnicas_cores').select('*').eq('company_id', companyId).order('ordem', {ascending:true}),
       // Fase 4, parte 85 — "Vendas" (Orçamentos), ver sql/043.
       sb.from('orcamentos').select('*').eq('company_id', companyId).order('numero', {ascending:false}),
-      sb.from('orcamentos_itens').select('*').eq('company_id', companyId).order('ordem', {ascending:true})
+      sb.from('orcamentos_itens').select('*').eq('company_id', companyId).order('ordem', {ascending:true}),
+      // Tela de Fiados (ver render-fiados.js) — trilha de alterações. A
+      // tabela "auditoria" já existia desde a Etapa 1 (sql/001), só não
+      // era lida/gravada por nenhuma tela até agora.
+      sb.from('auditoria').select('*').eq('company_id', companyId).order('criado_em', {ascending:false})
     ]);
 
     if(empresaRes.data){
@@ -549,6 +560,15 @@ const Store = {
       // reconhecer pela Entrada gerada, mas pode não achar 100% das
       // antigas já quitadas antes da migration).
       foiFiado: v.foi_fiado===true || v.status==='fiado'
+    }));
+
+    // Tela de Fiados — histórico de alterações (ver _registrarAuditoria/
+    // listarAuditoriaRegistro mais abaixo). Já vem ordenado do mais recente
+    // pro mais antigo (order feito na query acima).
+    estado.auditoria = (auditoriaRes.data || []).map(a=>({
+      id: a.id, tabela: a.tabela, registroId: a.registro_id, acao: a.acao,
+      dadosAntes: a.dados_antes || null, dadosDepois: a.dados_depois || null,
+      userId: a.user_id || null, criadoEm: a.criado_em
     }));
 
     // ---------------- Etapa 4 ----------------
@@ -3083,105 +3103,207 @@ const Store = {
    * chamada, então quem chama nunca deve reaproveitar um id de item
    * capturado antes desta função ser chamada outra vez.
    */
+  /**
+   * Monta um dump de auditoria GENÉRICO (grava na tabela "auditoria", já
+   * criada desde a Etapa 1 mas nunca usada por nenhuma tela até a tela de
+   * Fiados pedir "que fique registrado as alterações"). dadosAntes/
+   * dadosDepois trazem só os CAMPOS que de fato mudaram (ex:
+   * {cliente:'João'} / {cliente:'João Silva'}) — nunca o registro inteiro,
+   * pra ficar legível no histórico (ver _fiados_htmlHistorico em
+   * render-vendas.js).
+   */
+  _registrarAuditoria(tabela, registroId, dadosAntes, dadosDepois){
+    const idAud = uuidv4();
+    const userId = (Auth.state && Auth.state.userId) || null;
+    const criadoEm = new Date().toISOString();
+    // Otimista — aparece na tela na hora, sem esperar a escrita no banco.
+    // unshift porque a lista fica sempre do mais recente pro mais antigo
+    // (mesma ordem da query de carregamento, feita com order criado_em desc).
+    this._state.auditoria.unshift({ id: idAud, tabela, registroId, acao:'editar', dadosAntes: dadosAntes||null, dadosDepois: dadosDepois||null, userId, criadoEm });
+    return _persistir(_sb().from('auditoria').insert({
+      id: idAud, company_id: this._companyId, user_id: userId, tabela, registro_id: registroId,
+      acao: 'editar', dados_antes: dadosAntes||null, dados_depois: dadosDepois||null
+    }), 'auditoria (edição)');
+  },
+  /** Histórico de alterações de UM registro específico (ex: uma venda) — já vem do mais recente pro mais antigo. */
+  listarAuditoriaRegistro(tabela, registroId){
+    return (this._state.auditoria||[]).filter(a=>a.tabela===tabela && a.registroId===registroId);
+  },
+  /** Resumo em uma linha dos itens de uma venda, só pra exibir no histórico de auditoria (nunca usado em cálculo nenhum). */
+  _resumoItensParaAuditoria(itens){
+    return (itens||[]).map(it=>{
+      const ficha = it.tipo!=='servico' ? this.getFicha(it.fichaId) : null;
+      const servico = it.tipo==='servico' ? (this._state.servicos||[]).find(s=>s.id===it.servicoId) : null;
+      let nome = ficha ? ficha.nome : (servico ? servico.nome : (it.tipo==='servico' ? 'Serviço removido' : 'Produto removido'));
+      if(it.corNome) nome += ` ${it.corNome}`;
+      if(it.tamanho) nome += ` (${it.tamanho})`;
+      const preco = (Number(it.precoUnitario)||0).toFixed(2).replace('.', ',');
+      return `${nome} ×${it.quantidade} (R$ ${preco})`;
+    }).join('; ');
+  },
+  /**
+   * Edita uma venda já registrada. Pedido original da Mayara: "depois que
+   * eu vendi eu quero editar ou adicionar mais um item mesmo depois que
+   * finalizado" (itens). Pedido novo (tela de Fiados): "eu consiga editar
+   * os fiados, nomes, valor, notas, produtos, tudo" — "valor" continua
+   * sendo só derivado dos itens (confirmado com ela: edita pelos
+   * produtos, o total se recalcula sozinho, nunca um campo de total
+   * sobrescrevível à parte), então esta função ganhou dois campos NOVOS,
+   * opcionais e independentes entre si: clienteNome e descricao (notas).
+   * Qualquer combinação pode vir junto (só itens, só cliente, os três).
+   * Toda mudança de verdade (comparando com o valor anterior) vira uma
+   * linha na auditoria (ver _registrarAuditoria acima).
+   */
   updateVenda(id, dados){
     const venda = this.getVenda(id);
     if(!venda) return {erro:'Venda não encontrada.'};
-    if(!Array.isArray(dados.itens)) return {erro:'Nenhum item informado.'};
-    if(dados.itens.length===0) return {erro:'A venda precisa ter ao menos um item.'};
-    for(const it of dados.itens){
-      if(!(Number(it.quantidade)>0)) return {erro:'Cada item precisa ter uma quantidade maior que zero.'};
-      if(!(Number(it.precoUnitario)>=0)) return {erro:'Cada item precisa ter um preço unitário válido.'};
+    const mudouItens = Array.isArray(dados.itens);
+    const mudouCliente = dados.clienteNome !== undefined;
+    const mudouDescricao = dados.descricao !== undefined;
+    if(!mudouItens && !mudouCliente && !mudouDescricao) return {erro:'Nenhuma alteração informada.'};
+    if(mudouItens){
+      if(dados.itens.length===0) return {erro:'A venda precisa ter ao menos um item.'};
+      for(const it of dados.itens){
+        if(!(Number(it.quantidade)>0)) return {erro:'Cada item precisa ter uma quantidade maior que zero.'};
+        if(!(Number(it.precoUnitario)>=0)) return {erro:'Cada item precisa ter um preço unitário válido.'};
+      }
     }
-    const novosItens = dados.itens.map(it=>({
-      id: uuidv4(),
-      tipo: it.tipo === 'servico' ? 'servico' : 'produto',
-      fichaId: it.tipo === 'servico' ? null : (it.fichaId || null),
-      servicoId: it.tipo === 'servico' ? (it.servicoId || null) : null,
-      quantidade: Number(it.quantidade)||0, precoUnitario: Number(it.precoUnitario)||0,
-      tamanho: it.tipo === 'servico' ? null : (it.tamanho!=null && it.tamanho!=='' ? String(it.tamanho) : null),
-      corId: it.tipo === 'servico' ? null : (it.corId || null),
-      corNome: it.tipo === 'servico' ? null : (it.corNome || null),
-      descricao: it.descricao!=null && String(it.descricao).trim()!=='' ? String(it.descricao).trim() : null
-    }));
 
-    // -------- Ajuste de estoque: só a DIFERENÇA entre a composição antiga e a nova --------
-    // Soma (negativa) o que a venda ANTIGA descontava e (positiva) o que a
-    // NOVA composição desconta, por ficha+cor+tamanho — o saldo líquido é
-    // o único movimento de estoque gerado por produto/variação, em vez de
-    // "devolve tudo" + "desconta tudo" como dois passos separados.
-    const chaveDe = (it) => (it.fichaId||'') + '|' + (it.corId||'') + '|' + (it.tamanho!=null?it.tamanho:'');
-    const deltaPorChave = {};
-    (venda.itens||[]).forEach(it=>{
-      if(it.tipo!=='produto' || !it.fichaId) return;
-      const chave = chaveDe(it);
-      (deltaPorChave[chave] ||= { fichaId: it.fichaId, corId: it.corId, tamanho: it.tamanho, delta: 0 }).delta -= (Number(it.quantidade)||0);
-    });
-    novosItens.forEach(it=>{
-      if(it.tipo!=='produto' || !it.fichaId) return;
-      const chave = chaveDe(it);
-      (deltaPorChave[chave] ||= { fichaId: it.fichaId, corId: it.corId, tamanho: it.tamanho, delta: 0 }).delta += (Number(it.quantidade)||0);
-    });
-    const hoje = new Date().toISOString().substring(0,10);
-    Object.values(deltaPorChave).forEach(({fichaId, corId, tamanho, delta})=>{
-      if(!delta) return;
-      const ficha = this.getFicha(fichaId);
-      if(!ficha) return;
-      const saida = delta>0; // delta>0 = a nova composição vende MAIS desse produto → desconta a diferença; delta<0 → devolve.
-      if(ficha.temVariacao){
-        if(tamanho!=null){
+    // -------- Monta o antes/depois pra auditoria (só os campos que realmente mudaram) --------
+    const dadosAntes = {}, dadosDepois = {};
+    const camposVendaDb = {};
+
+    if(mudouCliente){
+      const nomeAntigo = venda.clienteNome || '';
+      const nomeNovo = (dados.clienteNome||'').trim();
+      if(nomeNovo !== nomeAntigo){ dadosAntes.cliente = nomeAntigo || null; dadosDepois.cliente = nomeNovo || null; }
+      venda.clienteNome = nomeNovo;
+      camposVendaDb.cliente_nome = nomeNovo;
+    }
+    if(mudouDescricao){
+      const notaAntiga = venda.descricao || '';
+      const notaNova = (dados.descricao||'').trim();
+      if(notaNova !== notaAntiga){ dadosAntes.notas = notaAntiga || null; dadosDepois.notas = notaNova || null; }
+      venda.descricao = notaNova;
+      camposVendaDb.descricao = notaNova;
+    }
+
+    let novosItens = null, novoValorTotal = venda.valorTotal;
+    if(mudouItens){
+      novosItens = dados.itens.map(it=>({
+        id: uuidv4(),
+        tipo: it.tipo === 'servico' ? 'servico' : 'produto',
+        fichaId: it.tipo === 'servico' ? null : (it.fichaId || null),
+        servicoId: it.tipo === 'servico' ? (it.servicoId || null) : null,
+        quantidade: Number(it.quantidade)||0, precoUnitario: Number(it.precoUnitario)||0,
+        tamanho: it.tipo === 'servico' ? null : (it.tamanho!=null && it.tamanho!=='' ? String(it.tamanho) : null),
+        corId: it.tipo === 'servico' ? null : (it.corId || null),
+        corNome: it.tipo === 'servico' ? null : (it.corNome || null),
+        descricao: it.descricao!=null && String(it.descricao).trim()!=='' ? String(it.descricao).trim() : null
+      }));
+
+      // -------- Ajuste de estoque: só a DIFERENÇA entre a composição antiga e a nova --------
+      // Soma (negativa) o que a venda ANTIGA descontava e (positiva) o que a
+      // NOVA composição desconta, por ficha+cor+tamanho — o saldo líquido é
+      // o único movimento de estoque gerado por produto/variação, em vez de
+      // "devolve tudo" + "desconta tudo" como dois passos separados.
+      const chaveDe = (it) => (it.fichaId||'') + '|' + (it.corId||'') + '|' + (it.tamanho!=null?it.tamanho:'');
+      const deltaPorChave = {};
+      (venda.itens||[]).forEach(it=>{
+        if(it.tipo!=='produto' || !it.fichaId) return;
+        const chave = chaveDe(it);
+        (deltaPorChave[chave] ||= { fichaId: it.fichaId, corId: it.corId, tamanho: it.tamanho, delta: 0 }).delta -= (Number(it.quantidade)||0);
+      });
+      novosItens.forEach(it=>{
+        if(it.tipo!=='produto' || !it.fichaId) return;
+        const chave = chaveDe(it);
+        (deltaPorChave[chave] ||= { fichaId: it.fichaId, corId: it.corId, tamanho: it.tamanho, delta: 0 }).delta += (Number(it.quantidade)||0);
+      });
+      const hoje = new Date().toISOString().substring(0,10);
+      Object.values(deltaPorChave).forEach(({fichaId, corId, tamanho, delta})=>{
+        if(!delta) return;
+        const ficha = this.getFicha(fichaId);
+        if(!ficha) return;
+        const saida = delta>0; // delta>0 = a nova composição vende MAIS desse produto → desconta a diferença; delta<0 → devolve.
+        if(ficha.temVariacao){
+          if(tamanho!=null){
+            this.addMovimentoEstoque({
+              data: hoje, tipoMovimento: saida?'saida':'entrada', origem: saida?'venda':'ajuste', origemVendaId: id,
+              fichaId, quantidade: Math.abs(delta), tamanho, corId,
+              observacao: `Ajuste automático por edição da venda (tamanho ${tamanho})`
+            });
+          }
+        }else if(ficha.estoqueQtd!=null){
           this.addMovimentoEstoque({
             data: hoje, tipoMovimento: saida?'saida':'entrada', origem: saida?'venda':'ajuste', origemVendaId: id,
-            fichaId, quantidade: Math.abs(delta), tamanho, corId,
-            observacao: `Ajuste automático por edição da venda (tamanho ${tamanho})`
+            fichaId, quantidade: Math.abs(delta),
+            observacao: 'Ajuste automático por edição da venda'
           });
         }
-      }else if(ficha.estoqueQtd!=null){
-        this.addMovimentoEstoque({
-          data: hoje, tipoMovimento: saida?'saida':'entrada', origem: saida?'venda':'ajuste', origemVendaId: id,
-          fichaId, quantidade: Math.abs(delta),
-          observacao: 'Ajuste automático por edição da venda'
-        });
-      }
-    });
+      });
 
-    // -------- Recalcula o total (mesma conta de addVenda: itens + frete, nunca taxas/desconto) --------
-    const totalItens = novosItens.reduce((s,it)=>s + (it.quantidade*it.precoUnitario), 0);
-    const novoValorTotal = totalItens + (venda.frete||0);
-    venda.itens = novosItens;
-    venda.valorTotal = novoValorTotal;
+      // -------- Recalcula o total (mesma conta de addVenda: itens + frete, nunca taxas/desconto) --------
+      const totalItens = novosItens.reduce((s,it)=>s + (it.quantidade*it.precoUnitario), 0);
+      novoValorTotal = totalItens + (venda.frete||0);
+      if(novoValorTotal !== venda.valorTotal){ dadosAntes.valorTotal = venda.valorTotal; dadosDepois.valorTotal = novoValorTotal; }
+      const resumoAntigo = this._resumoItensParaAuditoria(venda.itens);
+      const resumoNovo = this._resumoItensParaAuditoria(novosItens);
+      if(resumoAntigo !== resumoNovo){ dadosAntes.produtos = resumoAntigo; dadosDepois.produtos = resumoNovo; }
+      venda.itens = novosItens;
+      venda.valorTotal = novoValorTotal;
+      camposVendaDb.valor_total = novoValorTotal;
+    }
 
     const companyId = this._companyId;
-    let escrita = _sb().from('vendas').update({ valor_total: novoValorTotal }).eq('id', id);
-    escrita = escrita.then(async r=>{
-      if(r.error) return r;
-      const del = await _sb().from('vendas_itens').delete().eq('venda_id', id);
-      if(del.error) return del;
-      return _sb().from('vendas_itens').insert(novosItens.map(it=>({
-        id: it.id, company_id: companyId, venda_id: id, ficha_id: it.fichaId, servico_id: it.servicoId,
-        quantidade: it.quantidade, preco_unitario: it.precoUnitario, tamanho: it.tamanho,
-        cor_id: it.corId, cor_nome: it.corNome, descricao: it.descricao
-      })));
-    });
-    const escritaVenda = _persistir(escrita, 'venda (edição de itens)');
+    let escrita = Object.keys(camposVendaDb).length>0
+      ? _sb().from('vendas').update(camposVendaDb).eq('id', id)
+      : Promise.resolve({error:null});
+    if(mudouItens){
+      escrita = escrita.then(async r=>{
+        if(r.error) return r;
+        const del = await _sb().from('vendas_itens').delete().eq('venda_id', id);
+        if(del.error) return del;
+        return _sb().from('vendas_itens').insert(novosItens.map(it=>({
+          id: it.id, company_id: companyId, venda_id: id, ficha_id: it.fichaId, servico_id: it.servicoId,
+          quantidade: it.quantidade, preco_unitario: it.precoUnitario, tamanho: it.tamanho,
+          cor_id: it.corId, cor_nome: it.corNome, descricao: it.descricao
+        })));
+      });
+    }
+    const escritaVenda = _persistir(escrita, 'venda (edição)');
 
-    // -------- Sincroniza o valor da Entrada vinculada, se já existir (venda paga) --------
+    // -------- Sincroniza a(s) Entrada(s) vinculada(s), se existirem --------
     // Correção (ver Store.registrarPagamentoParcialVenda) — uma venda
     // 'fiado' com pagamentos PARCIAIS já registrados pode ter VÁRIAS
     // Entradas vinculadas (uma por pagamento), não mais só uma. Sincronizar
-    // o valorTotal aqui só faz sentido no caso de sempre (venda 'pago' com
+    // o VALOR aqui só faz sentido no caso de sempre (venda 'pago' com
     // exatamente UMA Entrada, a gerada automaticamente) — com mais de uma,
     // ou ainda 'fiado', a tentativa de "corrigir" sobrescreveria o valor de
     // um pagamento parcial, bagunçando o que o cliente já pagou de verdade.
-    let escritaEntrada = null;
+    // O NOME do cliente, diferente do valor, não tem esse risco de "contar
+    // duas vezes" — sincroniza em TODAS as Entradas vinculadas.
+    const escritasEntradas = [];
     const entradasVinculadas = this._state.entradas.filter(e=>e.vendaId===id);
-    if(entradasVinculadas.length===1 && venda.status==='pago' && entradasVinculadas[0].valor !== novoValorTotal){
+    if(mudouItens && entradasVinculadas.length===1 && venda.status==='pago' && entradasVinculadas[0].valor !== novoValorTotal){
       const entradaVinculada = entradasVinculadas[0];
       entradaVinculada.valor = novoValorTotal;
-      escritaEntrada = _persistir(_sb().from('entradas').update({ valor: novoValorTotal }).eq('id', entradaVinculada.id), 'entrada (sincronizada com a edição da venda)');
+      escritasEntradas.push(_persistir(_sb().from('entradas').update({ valor: novoValorTotal }).eq('id', entradaVinculada.id), 'entrada (sincronizada com a edição da venda)'));
+    }
+    if(mudouCliente){
+      entradasVinculadas.forEach(e=>{
+        if(e.clienteNome !== venda.clienteNome){
+          e.clienteNome = venda.clienteNome;
+          escritasEntradas.push(_persistir(_sb().from('entradas').update({ cliente_nome: venda.clienteNome }).eq('id', e.id), 'entrada (nome do cliente sincronizado)'));
+        }
+      });
     }
 
+    const escritaAuditoria = Object.keys(dadosDepois).length>0
+      ? this._registrarAuditoria('vendas', id, dadosAntes, dadosDepois)
+      : null;
+
     Object.defineProperty(venda, '_prontoEscrita', {
-      value: Promise.all([escritaVenda, escritaEntrada].filter(Boolean)),
+      value: Promise.all([escritaVenda, ...escritasEntradas, escritaAuditoria].filter(Boolean)),
       enumerable:false, configurable:true
     });
     return {ok:true, venda};
