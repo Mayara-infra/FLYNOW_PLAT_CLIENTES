@@ -433,11 +433,15 @@ async function gerarPDFOrcamento(orcamentoId){
     if(state.meta.whatsappCatalogo){ doc.text(`WhatsApp: ${state.meta.whatsappCatalogo}`, xTextoEmpresa, yInfoEmpresa); yInfoEmpresa += 10; }
 
     // Caixinha no topo direito: Orçamento nº / Criado em / Válido até.
+    // Correção (relato da Mayara: PDF mostrava um dia a menos na data de
+    // entrega/validade) — mesmo truque de render-orcamentos.js: soma
+    // 'T00:00:00' antes do fmtData, pra new Date() entender a data "solta"
+    // (AAAA-MM-DD) como meia-noite no fuso LOCAL, não em UTC.
     const infoTopo = [
       { label:'Orçamento nº', valor: String(orc.numero) },
-      { label:'Criado em', valor: fmtData(orc.dataEmissao) }
+      { label:'Criado em', valor: orc.dataEmissao ? fmtData(orc.dataEmissao+'T00:00:00') : fmtData(orc.dataEmissao) }
     ];
-    if(orc.dataValidade) infoTopo.push({ label:'Válido até', valor: fmtData(orc.dataValidade) });
+    if(orc.dataValidade) infoTopo.push({ label:'Válido até', valor: fmtData(orc.dataValidade+'T00:00:00') });
     // Desenha as caixinhas (Orçamento nº / Criado em / Válido até) empilhadas, uma embaixo da outra.
     const largCaixaTopo = 128;
     let yCaixa = y;
@@ -459,7 +463,7 @@ async function gerarPDFOrcamento(orcamentoId){
       { label:'Vendedor', valor: vendedor ? vendedor.nome : '—' }
     ], {compacto:true});
     const celulasLinha2 = [{ label:'Telefone', valor: (cliente && cliente.telefone) ? cliente.telefone : '—' }];
-    if(orc.dataEntregaPrevista) celulasLinha2.push({ label:'Entrega prevista', valor: fmtData(orc.dataEntregaPrevista) });
+    if(orc.dataEntregaPrevista) celulasLinha2.push({ label:'Entrega prevista', valor: fmtData(orc.dataEntregaPrevista+'T00:00:00') });
     y = _pdfLinhaCelulas(doc, margin, y, largGrade, celulasLinha2, {compacto:true});
     if(enderecoCliente){
       y = _pdfLinhaCelulas(doc, margin, y, largGrade, [{ label:'Endereço do cliente', valor: enderecoCliente }], {compacto:true});

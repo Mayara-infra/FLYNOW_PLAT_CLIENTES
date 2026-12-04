@@ -151,8 +151,8 @@ function renderListaOrcamentos(){
           <tr style="cursor:pointer;" onclick="App.navigate('orcamentos','${o.id}')">
             <td data-label="Nº"><b>${o.numero}</b></td>
             <td data-label="Cliente">${cliente?escapeHtml(cliente.nome):'<span class="small-muted">Sem cliente</span>'}</td>
-            <td data-label="Emissão">${fmtData(o.dataEmissao)}</td>
-            <td data-label="Validade">${o.dataValidade?fmtData(o.dataValidade):'<span class="small-muted">—</span>'}${vencido?' <span class="badge badge-alerta" title="Data de validade já passou">vencido</span>':''}</td>
+            <td data-label="Emissão">${o.dataEmissao?fmtData(o.dataEmissao+'T00:00:00'):fmtData(o.dataEmissao)}</td>
+            <td data-label="Validade">${o.dataValidade?fmtData(o.dataValidade+'T00:00:00'):'<span class="small-muted">—</span>'}${vencido?' <span class="badge badge-alerta" title="Data de validade já passou">vencido</span>':''}</td>
             <td data-label="Total" class="num">${fmtBRL(_orcamentoTotal(o))}</td>
             <td data-label="Status" onclick="event.stopPropagation();">${_orcamentoStatusSelectHtml(o)}</td>
             <td data-label="Status de entrega" onclick="event.stopPropagation();">${vendaDoOrcamento ? selectStatusEntregaVendaHtml(vendaDoOrcamento.statusEntrega, `_venda_mudarStatusEntregaLista('${vendaDoOrcamento.id}', this.value)`) : '<span class="small-muted">—</span>'}</td>
@@ -380,7 +380,7 @@ function renderOrcamentoDetalhe(root, id){
             ${orc.arquivado ? `<span class="badge badge-neutro" title="Some da lista principal de Vendas">📦 Arquivado</span>` : ''}
             ${vencido ? `<span class="badge badge-alerta" title="Data de validade já passou">⚠️ validade vencida</span>` : ''}
           </h2>
-          <p>${cliente?`Cliente: <b>${escapeHtml(cliente.nome)}</b>${cliente.telefone?` · ${escapeHtml(cliente.telefone)}`:''}`:'<span style="color:var(--erro)">Sem cliente selecionado</span>'} · Emitido em ${fmtData(orc.dataEmissao)}${(()=>{ const v = orc.criadoPor ? (state.usuariosEmpresa||[]).find(u=>u.id===orc.criadoPor) : null; return v ? ` · Vendedor: ${escapeHtml(v.nome)}` : ''; })()}</p>
+          <p>${cliente?`Cliente: <b>${escapeHtml(cliente.nome)}</b>${cliente.telefone?` · ${escapeHtml(cliente.telefone)}`:''}`:'<span style="color:var(--erro)">Sem cliente selecionado</span>'} · Emitido em ${orc.dataEmissao?fmtData(orc.dataEmissao+'T00:00:00'):fmtData(orc.dataEmissao)}${(()=>{ const v = orc.criadoPor ? (state.usuariosEmpresa||[]).find(u=>u.id===orc.criadoPor) : null; return v ? ` · Vendedor: ${escapeHtml(v.nome)}` : ''; })()}</p>
           ${cliente && formatarEnderecoCliente(cliente) ? `<p class="small-muted" style="margin-top:2px;">📍 ${escapeHtml(formatarEnderecoCliente(cliente))}</p>` : ''}
         </div>
         <div class="actions">
@@ -388,10 +388,20 @@ function renderOrcamentoDetalhe(root, id){
         </div>
       </div>
 
+      <!-- Correção (relato da Mayara): "quando coloco pra entregar dia 15/12,
+           salva o dia anterior (14/12)". Causa: dataValidade/dataEntregaPrevista
+           são datas "soltas" (string "AAAA-MM-DD", sem hora), e new Date(string
+           sem hora) é interpretado como meia-noite em UTC — exibir isso com
+           toLocaleDateString (fuso LOCAL) pode voltar um dia quando o fuso
+           local está atrás de UTC (ex: Brasil). Corrigido só na EXIBIÇÃO,
+           sempre somando 'T00:00:00' antes de passar pro fmtData (faz o
+           Date entender como meia-noite no fuso LOCAL, não em UTC) — mesmo
+           truque já usado em render-entradas.js pra datas de fiado. O valor
+           salvo no banco nunca muda, só como ele é mostrado na tela/PDF. -->
       ${orc.dataValidade || orc.dataEntregaPrevista ? `
       <div class="result-grid" style="margin-top:4px;">
-        ${orc.dataValidade ? `<div class="kpi-tile"><div class="lbl">Validade</div><div class="val" style="${vencido?'color:var(--erro)':''}">${fmtData(orc.dataValidade)}</div></div>` : ''}
-        ${orc.dataEntregaPrevista ? `<div class="kpi-tile"><div class="lbl">Entrega prevista</div><div class="val">${fmtData(orc.dataEntregaPrevista)}</div></div>` : ''}
+        ${orc.dataValidade ? `<div class="kpi-tile"><div class="lbl">Validade</div><div class="val" style="${vencido?'color:var(--erro)':''}">${fmtData(orc.dataValidade+'T00:00:00')}</div></div>` : ''}
+        ${orc.dataEntregaPrevista ? `<div class="kpi-tile"><div class="lbl">Entrega prevista</div><div class="val">${fmtData(orc.dataEntregaPrevista+'T00:00:00')}</div></div>` : ''}
         ${orc.frete>0 ? `<div class="kpi-tile"><div class="lbl">Frete</div><div class="val">${fmtBRL(orc.frete)}</div></div>` : ''}
       </div>` : ''}
       ${orc.observacoes ? `<p class="small-muted" style="margin-top:10px;white-space:pre-wrap;">${escapeHtml(orc.observacoes)}</p>` : ''}
