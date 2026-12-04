@@ -187,8 +187,19 @@ function _lanc_htmlOpcoesItem(tipo, state){
   // (mesmo padrão de acentuação/maiúscula já usado em outras listas do
   // sistema, ex.: Fichas Técnicas e Insumos).
   const listaOrdenada = lista.slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR',{sensitivity:'base'}));
+  // Pedido da Mayara: "nas vendas e entradas, ao escolher o produto, já
+  // veja o preço" — cada opção do <select> agora mostra o preço ao lado
+  // do nome, sem precisar escolher pra só então ver o preço aparecer no
+  // campo "Preço unitário" (mesmo padrão já usado no "Adicionar produto"
+  // do Orçamento). Produto usa o mesmo preço que já era sugerido ao
+  // escolher (_precoSugeridoOuAtual — preço de venda atual, ou a
+  // estimativa da precificação quando ainda não há preço cadastrado);
+  // serviço usa o valor cadastrado dele.
   return `<option value="">${rotuloVazio}</option>` +
-    listaOrdenada.map(x=>`<option value="${x.id}" data-busca="${escapeHtml(x.nome.toLowerCase())}">${escapeHtml(x.nome)}</option>`).join('');
+    listaOrdenada.map(x=>{
+      const preco = tipo==='servico' ? (Number(x.valor)||0) : _precoSugeridoOuAtual(x);
+      return `<option value="${x.id}" data-busca="${escapeHtml(x.nome.toLowerCase())}">${escapeHtml(x.nome)} — ${fmtBRL(preco)}</option>`;
+    }).join('');
 }
 function abrirFormLancamento(){
   const state = Store.get();
