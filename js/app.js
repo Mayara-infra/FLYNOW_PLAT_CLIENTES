@@ -251,8 +251,15 @@ const TITULOS = {
 const Modal = {
   open(id){ document.getElementById(id).classList.add('open'); },
   close(id){ document.getElementById(id).classList.remove('open'); },
-  openCustom(html){
-    document.getElementById('modalGeralBox').innerHTML = html;
+  openCustom(html, opts){
+    const box = document.getElementById('modalGeralBox');
+    box.innerHTML = html;
+    // `opts.wide` — pedido da Mayara (tela "Fiados"): alguns modais
+    // precisam de mais espaço que o padrão (600px) pra caber uma tabela
+    // com várias colunas sem ficar espremida. Classe sempre reaplicada
+    // (nunca só adicionada) pra não vazar "wide" pra um modal comum
+    // aberto logo depois.
+    box.classList.toggle('wide', !!(opts && opts.wide));
     this.open('modalGeral');
   },
   closeCustom(){ this.close('modalGeral'); }

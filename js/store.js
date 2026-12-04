@@ -540,7 +540,15 @@ const Store = {
       dataPrevistaPagamento: v.data_prevista_pagamento || null,
       statusEntrega: v.status_entrega || 'programada',
       // Pagamento dividido em mais de uma forma (ver sql/053) — pedido da Mayara.
-      formasPagamento: Array.isArray(v.formas_pagamento) ? v.formas_pagamento : null
+      formasPagamento: Array.isArray(v.formas_pagamento) ? v.formas_pagamento : null,
+      // "Um local FIADOS" (ver sql/055) — se uma venda ainda está com
+      // status='fiado', ela OBVIAMENTE foi fiado, mesmo numa linha antiga
+      // de antes desta coluna existir (foi_fiado null/undefined no banco);
+      // só pra venda já 'pago' é que dependemos mesmo da coluna gravada
+      // (sql/055 faz um backfill best-effort nas linhas antigas que dá pra
+      // reconhecer pela Entrada gerada, mas pode não achar 100% das
+      // antigas já quitadas antes da migration).
+      foiFiado: v.foi_fiado===true || v.status==='fiado'
     }));
 
     // ---------------- Etapa 4 ----------------
@@ -2844,9 +2852,17 @@ const Store = {
     const clienteNomeResolvido = (dados.clienteNome && String(dados.clienteNome).trim()!=='')
       ? dados.clienteNome
       : (dados.clienteId ? (this.getCliente(dados.clienteId)?.nome || '') : '');
+    const statusInicialVenda = dados.status || 'pago';
     const venda = {
       id, data: dados.data, clienteId: dados.clienteId || null, formaPagamento: dados.formaPagamento || '',
-      status: dados.status || 'pago', valorTotal, itens, criadoEm: new Date().toISOString(),
+      status: statusInicialVenda, valorTotal, itens, criadoEm: new Date().toISOString(),
+      // Pedido da Mayara: "um local FIADOS, onde fica consolidado todos os
+      // fiados cadastrados" — precisa reconhecer uma venda que FOI fiado
+      // mesmo depois de já ter sido totalmente recebida (venda.status vira
+      // 'pago' nesse momento, perdendo o rastro). Gravado uma única vez na
+      // criação, nunca apagado depois (nem marcarVendaRecebida nem
+      // registrarPagamentoParcialVenda mexem nisso) — ver sql/055.
+      foiFiado: statusInicialVenda==='fiado',
       // Ajuste pós-7.2 — campos do form único de "Nova entrada" (todos opcionais).
       clienteNome: clienteNomeResolvido, categoriaId: dados.categoriaId || null,
       descricao: dados.descricao || '',
@@ -2878,7 +2894,7 @@ const Store = {
       data_prevista_pagamento: venda.dataPrevistaPagamento,
       status_entrega: venda.statusEntrega,
       forma_pagamento: venda.formaPagamento, formas_pagamento: venda.formasPagamento,
-      status: venda.status, valor_total: venda.valorTotal
+      status: venda.status, valor_total: venda.valorTotal, foi_fiado: venda.foiFiado
     }).then(async r=>{
       if(r.error) return r;
       return _sb().from('vendas_itens').insert(itens.map(it=>({

@@ -1719,6 +1719,58 @@ const Calc = {
   },
 
   /* ---------------------------------------------------------------
+     FIADOS — pedido da Mayara: "um local FIADOS, onde fica consolidado
+     todos os fiados cadastrados, em status, em aberto, concluido,
+     vencido. e que eu consiga filtrar". Junta TODA venda que já foi
+     fiado algum dia (v.foiFiado, ver Store.addVenda/sql/055),
+     independente do mês/ano — não é uma tela filtrada por período como
+     o resto do sistema, é um registro histórico completo.
+  --------------------------------------------------------------- */
+  /**
+   * Status calculado de um fiado para esta tela (nunca gravado — sempre
+   * derivado na hora, a partir do status real da venda e da data prevista):
+   * - 'concluido': venda.status==='pago' (foi recebida, total ou só os
+   *   parciais que cobriram tudo — não importa como, já está quitada).
+   * - 'vencido': ainda 'fiado' E tem data prevista de pagamento E ela já
+   *   passou (mesmo limiar de Calc.diasParaVencer usado no badge da tela
+   *   de Entradas — nunca um segundo cálculo de atraso divergente).
+   * - 'aberto': ainda 'fiado' e não vencido (sem data prevista, ou data
+   *   prevista ainda não chegou).
+   */
+  statusFiado(venda){
+    if(venda.status==='pago') return 'concluido';
+    if(venda.dataPrevistaPagamento){
+      const dias = this.diasParaVencer(venda.dataPrevistaPagamento);
+      if(dias!=null && dias<0) return 'vencido';
+    }
+    return 'aberto';
+  },
+  /**
+   * Lista consolidada de todas as vendas que já foram fiado, com o status
+   * calculado e quanto já foi pago/falta pagar (via Store.valorPagoVenda/
+   * saldoDevedorVenda — nunca um número novo e divergente). `filtroStatus`
+   * ('todos'|'aberto'|'vencido'|'concluido') e `buscaCliente` (texto livre,
+   * sem acento/case) são opcionais — sem eles, devolve tudo. Mais recente
+   * primeiro.
+   */
+  listarFiados(state, filtroStatus, buscaCliente){
+    const normaliza = (s)=> (s||'').toString().normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
+    const busca = normaliza(buscaCliente);
+    return (state.vendas||[])
+      .filter(v=>v.foiFiado)
+      .map(v=>{
+        const cliente = v.clienteId ? (state.clientes||[]).find(c=>c.id===v.clienteId) : null;
+        const nomeCliente = (cliente ? cliente.nome : '') || v.clienteNome || '';
+        const valorPago = Store.valorPagoVenda(v.id);
+        const saldoDevedor = Store.saldoDevedorVenda(v.id);
+        return { venda: v, nomeCliente, status: this.statusFiado(v), valorPago, saldoDevedor };
+      })
+      .filter(f => !filtroStatus || filtroStatus==='todos' || f.status===filtroStatus)
+      .filter(f => !busca || normaliza(f.nomeCliente).includes(busca))
+      .sort((a,b)=> b.venda.data.localeCompare(a.venda.data));
+  },
+
+  /* ---------------------------------------------------------------
      PONTO DE EQUILÍBRIO DO NEGÓCIO (Dashboard)
      Fórmula clássica: Custos Fixos ÷ Margem de Contribuição (%). Usa os
      MESMOS números reais já classificados em Categorias (Gastos fixos x
